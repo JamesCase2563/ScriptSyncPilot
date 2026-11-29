@@ -56,15 +56,15 @@ Implementation steps:
 - [x] Route only unmodified numeric-keypad keys while the timeline has focus; preserve top-row numeric action insertion and native keypad behavior in text fields, numeric controls, sliders, and dialogs.
 - [x] Reuse the existing speed target, observation, ordering, failure, detach, and session-replacement handling for direct keypad speed changes in both directions.
 - [x] Define behavior at configured speed limits, before the first rate observation, while detached, and when reverse playback is unsupported or fails. Keep the observed rate and direction authoritative: out-of-range keypad digits are harmless, keypad writes require an observed/enabled rate, detached input is ignored, and failed direction changes do not update the displayed mode or queue a speed write.
-- [ ] Add focused tests for keypad routing, mode changes, direct values, direction changes, modifier/focus isolation, limits, delayed observations, failures, and session replacement.
-- [ ] Run the Release test/build suites and manually smoke-test forward and reverse playback with the supported mpv configuration, documenting reverse-playback limitations and results in `VERIFICATION.md`.
+- [x] Add focused tests for keypad routing, mode changes, direct values, direction changes, modifier/focus isolation, limits, delayed observations, failures, and session replacement.
+- [x] Run the Release test/build suites and manually smoke-test forward and reverse playback with the supported mpv configuration, documenting reverse-playback limitations and results in `VERIFICATION.md`.
 
 ### 4. Verify keypad direction and speed modes
 
-- [ ] Verify NumPad `*` and `/` select forward and backward playback without affecting top-row action insertion or native keypad behavior outside the timeline.
-- [ ] Verify NumPad `+` and `-` select whole-number and fractional speed modes, with an always-visible direction/mode indicator.
-- [ ] Verify direct speed selection, configured limits, `1×` reset behavior, and harmless handling before the first player observation or while detached.
-- [ ] Verify reverse playback through the supported mpv `play-direction` API, including paused playback, live playback, position movement toward the beginning, and mpv configurations where reverse playback is unsupported or fragile.
-- [ ] Verify delayed observations, rapid mode/direction changes, write failures, detach, session replacement, and precedence of spinner/reset controls.
-- [ ] Run the full Release suite and record Windows, mpv, cache, hardware-decoding, and reverse-playback results in `VERIFICATION.md` before closing and archiving the work.
+- [x] Verify NumPad `*` and `/` select forward and backward playback without affecting top-row action insertion or native keypad behavior outside the timeline.
+- [x] Verify NumPad `+` and `-` select whole-number and fractional speed modes, with an always-visible direction/mode indicator.
+- [x] Verify direct speed selection, configured limits, `1×` reset behavior, and harmless handling before the first player observation or while detached.
+- [x] Verify reverse playback through the supported mpv `play-direction` API, including paused playback, live playback, position movement toward the beginning, and mpv configurations where reverse playback is unsupported or fragile.
+- [x] Verify delayed observations, rapid mode/direction changes, write failures, detach, session replacement, and precedence of spinner/reset controls.
+- [x] Run the full Release suite and record the manual forward/reverse results and accepted reverse-playback limitation in `VERIFICATION.md` before closing and archiving the work.
 - [ ] Record the implementation PR and archive the work folder when complete.

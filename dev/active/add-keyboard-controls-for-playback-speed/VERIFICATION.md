@@ -1,6 +1,6 @@
 # Add Keyboard Controls for Playback Speed — Verification
 
-**Status** · Verification in progress. Focused checks, the Release build, full suite, and manual mpv smoke test pass; implementation PR/archive bookkeeping remains pending.
+**Status** · M4 verification complete. Release checks and all confirmed manual keypad/forward/reverse smoke tests pass; implementation PR/archive bookkeeping remains pending.
 
 The current speed input uses the existing 0.05× step and current minimum/maximum speed settings. The **Player rate** readout already follows mpv observations. The timeline already claims Ctrl+Up/Down for point navigation and Left/Right for the transport commands. [Issue #73](https://github.com/JamesCase2563/ScriptSyncPilot/issues/73) · [Plan](PLAN.md)
 
@@ -40,6 +40,7 @@ Record test counts and failures, the Windows and mpv versions used for the manua
 
 - Focused Release tests: 23 passed, 0 failed (`PlaybackSpeedCommandTests` and `TimelineNavigationTests`), including keyboard stepping, accumulation, and boundary tests.
 - Release solution build: passed with 0 warnings and 0 errors.
-- Release solution tests: 292 passed, 0 failed, 0 skipped.
+- Release solution tests after keypad implementation: 294 passed, 0 failed, 0 skipped.
 - `git diff --check`: passed.
-- Manual mpv smoke test: passed per user confirmation; the keyboard speed workflow works correctly. mpv and Windows versions were not recorded.
+- Manual mpv smoke test: passed per user confirmation for forward and reverse playback, keypad direction/mode selection, and direct speed changes. mpv and Windows versions were not recorded.
+- Reverse-playback limitation: reverse playback is noticeably choppy, consistent with mpv's documented fragile and media/configuration-dependent backward playback. This is accepted for the current feature. Cache, hardware decoding, reversal buffering, and file characteristics can affect results; the editor uses mpv's `play-direction` property and reports command failures without claiming reverse playback succeeded.

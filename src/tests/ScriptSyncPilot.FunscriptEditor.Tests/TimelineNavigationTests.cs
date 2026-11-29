@@ -212,6 +212,7 @@ public sealed class TimelineNavigationTests
         Assert.IsTrue(IsInputKey(timeline, Keys.Multiply));
         Assert.IsFalse(IsInputKey(timeline, Keys.D1));
         Assert.IsFalse(IsInputKey(timeline, Keys.Control | Keys.NumPad1));
+        Assert.IsFalse(IsInputKey(timeline, Keys.Shift | Keys.Multiply));
         Assert.IsTrue(IsInputKey(timeline, Keys.Control | Keys.Enter));
         Assert.IsFalse(IsInputKey(timeline, Keys.Enter));
         Assert.IsTrue(IsInputKey(timeline, Keys.Left), "Existing playback stepping remains an input key.");
@@ -279,6 +280,22 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(0, seeks.Count);
         Assert.AreEqual(2, script.Actions.Count);
         form.Close();
+    }
+
+    [STATestMethod]
+    public void KeypadModeIndicator_TracksWholeAndFractionModes()
+    {
+        using var form = new MainForm(new EditorSettings());
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        var mode = GetField<Label>(form, "_keypadModeLabel");
+        var handler = typeof(MainForm).GetMethod("OnKeypadKeyRequested", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Assert.IsTrue(mode.Text.Contains("forward, whole"));
+        handler.Invoke(form, [Keys.Subtract]);
+        Assert.IsTrue(mode.Text.Contains("forward, fraction"));
+        handler.Invoke(form, [Keys.Add]);
+        Assert.IsTrue(mode.Text.Contains("forward, whole"));
+        Assert.IsTrue(timeline.TabStop);
     }
 
     [STATestMethod]

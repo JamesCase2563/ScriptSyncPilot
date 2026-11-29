@@ -235,6 +235,19 @@ public sealed class PlaybackSpeedCommandTests
     }
 
     [TestMethod]
+    public void KeypadSpeedMapping_CoversWholeFractionalAndLimitBehavior()
+    {
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(3, true, 0.10m, 5.00m, 2, out var whole));
+        Assert.AreEqual(3.00m, whole);
+        Assert.IsFalse(MainForm.TryMapKeypadSpeed(6, true, 0.10m, 5.00m, 2, out _));
+
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(2, false, 0.10m, 5.00m, 2, out var fraction));
+        Assert.AreEqual(0.20m, fraction);
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(0, false, 0.10m, 5.00m, 2, out var reset));
+        Assert.AreEqual(1.00m, reset);
+    }
+
+    [TestMethod]
     public async Task SendPlaybackSpeedAsync_ReportsCurrentSessionFailureWithoutThrowing()
     {
         var session = new object();

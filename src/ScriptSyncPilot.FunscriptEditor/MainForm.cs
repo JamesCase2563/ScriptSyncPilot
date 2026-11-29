@@ -447,9 +447,9 @@ public sealed class MainForm : Form
             && (digit < 1 || digit > Math.Floor((double)_speedInput.Maximum)))
             return;
 
-        var speed = _keypadSpeedMode == KeypadSpeedMode.WholeNumber ? digit : digit / 10m;
-        if (digit == 0) speed = 1.0m;
-        speed = decimal.Round(Math.Clamp(speed, _speedInput.Minimum, _speedInput.Maximum), _speedInput.DecimalPlaces);
+        if (!TryMapKeypadSpeed(digit, _keypadSpeedMode == KeypadSpeedMode.WholeNumber,
+                _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var speed))
+            return;
 
         if (!await SetPlaybackDirectionAsync(_keypadPlaybackDirection == KeypadPlaybackDirection.Forward))
         {
@@ -461,6 +461,25 @@ public sealed class MainForm : Form
         if (_keyboardSpeedWriteActive) return;
         _keyboardSpeedWriteActive = true;
         _ = DrainKeyboardSpeedAsync(session, _keyboardSpeedGeneration);
+    }
+
+    internal static bool TryMapKeypadSpeed(
+        int digit,
+        bool wholeNumberMode,
+        decimal minimum,
+        decimal maximum,
+        int decimalPlaces,
+        out decimal speed)
+    {
+        speed = digit == 0 ? 1.0m : wholeNumberMode ? digit : digit / 10m;
+        if (digit is < 0 or > 9 || (wholeNumberMode && digit > Math.Floor((double)maximum)))
+        {
+            speed = 0;
+            return false;
+        }
+
+        speed = decimal.Round(Math.Clamp(speed, minimum, maximum), decimalPlaces);
+        return true;
     }
 
     private Control BuildTimelineFooter()

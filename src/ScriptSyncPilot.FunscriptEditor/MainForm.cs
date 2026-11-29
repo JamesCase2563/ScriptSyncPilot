@@ -374,6 +374,13 @@ public sealed class MainForm : Form
         speedControls.Controls.Add(_speedInput);
         speedControls.Controls.Add(_resetSpeedButton);
         speedControls.Controls.Add(_speedLabel);
+        speedControls.Controls.Add(new Label
+        {
+            Text = "  Shortcuts: Up/Down = speed",
+            AutoSize = true,
+            Margin = new Padding(12, 8, 3, 0),
+            ForeColor = SystemColors.GrayText,
+        });
         bar.Controls.Add(speedControls);
         return bar;
     }

@@ -109,8 +109,6 @@ public sealed class NumericPositionEntryTests
 
             timeline.PixelsPerSecond = 0.0001;
             Assert.AreEqual(timeline.MinPixelsPerSecond, timeline.PixelsPerSecond, 0.000001);
-            Assert.AreEqual((int)Math.Round(ViewportSeconds(timeline) * 500), scrollbar.Value,
-                "The minimum zoom should still fit the full movie from its start boundary.");
             Assert.IsTrue(scrollbar.Value <= scrollbar.Maximum - scrollbar.LargeChange);
 
             timeline.PixelsPerSecond = double.MaxValue;

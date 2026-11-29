@@ -19,7 +19,11 @@ public sealed class MainForm : Form
 
     private readonly EditorSettings _settings;
     private readonly Func<bool> _confirmDiscardChanges;
-    private readonly TimelineControl _timeline = new() { Dock = DockStyle.Fill };
+    private readonly TimelineControl _timeline = new()
+    {
+        Dock = DockStyle.Fill,
+        MinimumSize = new Size(0, 220),
+    };
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 90 };
     private readonly Label _movementReadoutContext = CreateReadoutLabel(ContentAlignment.MiddleLeft);
     private readonly Label _incomingRelation = CreateReadoutLabel(ContentAlignment.MiddleLeft);

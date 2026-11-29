@@ -22,7 +22,7 @@ public sealed class TimelineControl : Control
     private const int TopMargin = 10;
     private const int BottomMargin = 24; // room for the scrollbar
     private const int ValueBarWidth = 40;
-    private const int FocusBorderPadding = 3;
+    private const int FocusIndicatorWidth = 2;
     private const int ScrollbarUnitsPerSecond = 1000;
     private const double AbsoluteMaxPixelsPerSecond = 2000;
     private const double FallbackDurationSeconds = 60;
@@ -158,7 +158,7 @@ public sealed class TimelineControl : Control
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         TabStop = true;
         BackColor = Color.FromArgb(30, 30, 30);
-        Padding = new Padding(FocusBorderPadding);
+        Padding = Padding.Empty;
         ScriptChanged += (_, _) => ReclampZoom();
         Controls.Add(_scrollBar);
         LayoutScrollBar();
@@ -712,12 +712,8 @@ public sealed class TimelineControl : Control
         var borderColor = Focused
             ? SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(255, 190, 65)
             : SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(90, 90, 90);
-        const int thickness = 1;
         using var borderBrush = new SolidBrush(borderColor);
-        graphics.FillRectangle(borderBrush, 0, 0, ClientSize.Width, thickness);
-        graphics.FillRectangle(borderBrush, 0, 0, thickness, ClientSize.Height);
-        graphics.FillRectangle(borderBrush, ClientSize.Width - thickness, 0, thickness, ClientSize.Height);
-        graphics.FillRectangle(borderBrush, 0, ClientSize.Height - thickness, ClientSize.Width, thickness);
+        graphics.FillRectangle(borderBrush, 0, 0, FocusIndicatorWidth, ClientSize.Height);
     }
 
     protected override void OnGotFocus(EventArgs e)

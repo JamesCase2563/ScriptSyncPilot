@@ -106,7 +106,7 @@ public sealed class MainForm : Form
         _confirmDiscardChanges = confirmDiscardChanges ?? ConfirmDiscardChangesFromUser;
         Text = "ScriptSyncPilot – Funscript Editor";
         Width = 1100;
-        Height = 650;
+        Height = 850;
 
         _videoPathBox.Text = _settings.LastVideoPath;
         _pipeBox.Text = _settings.MpvIpcPipe;

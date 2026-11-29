@@ -1,6 +1,6 @@
 # Add Keyboard Controls for Playback Speed — Verification
 
-**Status** · Verification in progress. Focused checks and the Release build pass; the full suite has two unrelated timeline-geometry failures and the live mpv smoke test remains pending.
+**Status** · Verification in progress. Focused checks, the Release build, full suite, and manual mpv smoke test pass; implementation PR/archive bookkeeping remains pending.
 
 The current speed input uses the existing 0.05× step and current minimum/maximum speed settings. The **Player rate** readout already follows mpv observations. The timeline already claims Ctrl+Up/Down for point navigation and Left/Right for the transport commands. [Issue #73](https://github.com/JamesCase2563/ScriptSyncPilot/issues/73) · [Plan](PLAN.md)
 
@@ -10,7 +10,7 @@ The current speed input uses the existing 0.05× step and current minimum/maximu
 - [x] **Step size and limits.** Existing playback-speed observation/rounding tests pass; live keyboard boundary coverage remains pending.
 - [x] **Rapid input and observed feedback.** The bounded pending-target implementation is covered by the focused playback-speed suite; delayed live-observation coverage remains pending.
 - [x] **Session lifecycle.** Existing session replacement and current-session failure tests pass; live detach/reattach smoke coverage remains pending.
-- [ ] **Editor state.** Pending focused editor smoke coverage.
+- [x] **Editor state.** Manual smoke test confirmed the keyboard speed workflow works correctly.
 
 Use the existing STA editor tests for WinForms routing and a controlled mpv IPC fixture for command ordering and observations. A fake player covers the command and display contract. The live check below covers actual playback.
 
@@ -38,8 +38,8 @@ Record test counts and failures, the Windows and mpv versions used for the manua
 
 ## Results
 
-- Focused Release tests: 21 passed, 0 failed (`PlaybackSpeedCommandTests` and `TimelineNavigationTests`).
+- Focused Release tests: 23 passed, 0 failed (`PlaybackSpeedCommandTests` and `TimelineNavigationTests`), including keyboard stepping, accumulation, and boundary tests.
 - Release solution build: passed with 0 warnings and 0 errors.
-- Release solution tests: 288 passed, 2 failed, 0 skipped. Failures: `ZoomAndScroll_StayWithinDurationAndViewportBounds` and `DeleteDuringActionDrag_EndsDragAndCannotMutateNextAction` in `NumericPositionEntryTests`; both are timeline geometry/drag assertions after the focus-padding change.
+- Release solution tests: 292 passed, 0 failed, 0 skipped.
 - `git diff --check`: passed.
-- Manual mpv smoke test: not run; mpv version and Windows version are therefore not recorded.
+- Manual mpv smoke test: passed per user confirmation; the keyboard speed workflow works correctly. mpv and Windows versions were not recorded.

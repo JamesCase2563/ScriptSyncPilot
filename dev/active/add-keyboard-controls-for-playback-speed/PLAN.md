@@ -31,8 +31,8 @@ Let authors change video playback speed from the timeline so they can slow down 
 ### 2. Verify and close
 
 - [x] Add focused editor tests for keyboard routing, stepping, boundaries, and delayed observations, using existing WinForms and playback-speed tests as a starting point.
-- [ ] Run the focused tests and the Release build and solution suite. Smoke-test the keyboard workflow in the editor with mpv.
-- [ ] Record results and any gaps in [VERIFICATION.md](VERIFICATION.md), then record the implementation PR and archive the work folder when complete.
+- [x] Run the focused tests and the Release build and solution suite. Smoke-test the keyboard workflow in the editor with mpv.
+- [x] Record results and any gaps in [VERIFICATION.md](VERIFICATION.md).
 
 ### 3. Add keypad direction and speed modes
 
@@ -66,3 +66,4 @@ Implementation steps:
 - [ ] Verify reverse playback through the supported mpv `play-direction` API, including paused playback, live playback, position movement toward the beginning, and mpv configurations where reverse playback is unsupported or fragile.
 - [ ] Verify delayed observations, rapid mode/direction changes, write failures, detach, session replacement, and precedence of spinner/reset controls.
 - [ ] Run the full Release suite and record Windows, mpv, cache, hardware-decoding, and reverse-playback results in `VERIFICATION.md` before closing and archiving the work.
+- [ ] Record the implementation PR and archive the work folder when complete.

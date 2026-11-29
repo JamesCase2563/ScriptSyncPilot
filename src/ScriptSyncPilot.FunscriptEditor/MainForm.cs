@@ -80,6 +80,10 @@ public sealed class MainForm : Form
     private string? _activePipe;
     private bool _syncingZoom;
     private bool _syncingSpeed;
+    private decimal? _pendingKeyboardSpeed;
+    private MpvSession? _pendingKeyboardSpeedSession;
+    private bool _keyboardSpeedWriteActive;
+    private long _keyboardSpeedGeneration;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -141,9 +145,17 @@ public sealed class MainForm : Form
         _playPauseButton.Click += async (_, _) => await TogglePlayPauseAsync();
         _speedInput.ValueChanged += async (_, _) =>
         {
-            if (!_syncingSpeed) await SetPlaybackSpeedAsync((double)_speedInput.Value);
+            if (!_syncingSpeed)
+            {
+                ClearPendingKeyboardSpeed();
+                await SetPlaybackSpeedAsync((double)_speedInput.Value);
+            }
         };
-        _resetSpeedButton.Click += async (_, _) => await SetPlaybackSpeedAsync(1.0);
+        _resetSpeedButton.Click += async (_, _) =>
+        {
+            ClearPendingKeyboardSpeed();
+            await SetPlaybackSpeedAsync(1.0);
+        };
         _back10SButton.Click += async (_, _) => await StepAsync(-10);
         _back1SButton.Click += async (_, _) => await StepAsync(-1);
         _backFrameButton.Click += async (_, _) => await StepFrameAsync(forward: false);
@@ -843,6 +855,7 @@ public sealed class MainForm : Form
         _forward10SButton.Enabled = enabled;
         if (!enabled)
         {
+            ClearPendingKeyboardSpeed();
             _speedInput.Enabled = false;
             _resetSpeedButton.Enabled = false;
             _speedLabel.Text = "Player rate: unknown";
@@ -955,6 +968,14 @@ public sealed class MainForm : Form
                         _speedLabel.Text = $"Player rate: {speed:G}x";
                         _speedInput.Enabled = true;
                         _resetSpeedButton.Enabled = true;
+                        if (_pendingKeyboardSpeedSession is not null
+                            && ReferenceEquals(_pendingKeyboardSpeedSession, session)
+                            && _pendingKeyboardSpeed is { } pending
+                            && _speedInput.Value == pending)
+                        {
+                            _pendingKeyboardSpeed = null;
+                            _pendingKeyboardSpeedSession = null;
+                        }
                     }
                     finally { _syncingSpeed = false; }
                 });
@@ -1091,14 +1112,51 @@ public sealed class MainForm : Form
         if (_mpv is null || !_speedInput.Enabled || direction is not (-1 or 1))
             return Task.CompletedTask;
 
-        var current = _speedInput.Value;
+        var current = _pendingKeyboardSpeed ?? _speedInput.Value;
         var requested = decimal.Round(
             current + direction * _speedInput.Increment,
             _speedInput.DecimalPlaces);
         var clamped = Math.Clamp(requested, _speedInput.Minimum, _speedInput.Maximum);
         if (clamped == current) return Task.CompletedTask;
 
-        return SetPlaybackSpeedAsync((double)clamped);
+        _pendingKeyboardSpeed = clamped;
+        _pendingKeyboardSpeedSession = _mpv;
+        var generation = _keyboardSpeedGeneration;
+        if (_keyboardSpeedWriteActive) return Task.CompletedTask;
+
+        _keyboardSpeedWriteActive = true;
+        return DrainKeyboardSpeedAsync(_pendingKeyboardSpeedSession, generation);
+    }
+
+    private async Task DrainKeyboardSpeedAsync(MpvSession session, long generation)
+    {
+        decimal? sent = null;
+        while (ReferenceEquals(_mpv, session) && generation == _keyboardSpeedGeneration)
+        {
+            var target = _pendingKeyboardSpeed;
+            if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session)) break;
+            if (target == sent) break;
+
+            sent = target;
+            if (!await SetPlaybackSpeedAsync((double)target.Value, session))
+            {
+                if (generation == _keyboardSpeedGeneration) ClearPendingKeyboardSpeed();
+                break;
+            }
+
+            if (_pendingKeyboardSpeed == sent) break;
+        }
+
+        if (generation == _keyboardSpeedGeneration)
+            _keyboardSpeedWriteActive = false;
+    }
+
+    private void ClearPendingKeyboardSpeed()
+    {
+        _pendingKeyboardSpeed = null;
+        _pendingKeyboardSpeedSession = null;
+        _keyboardSpeedGeneration++;
+        _keyboardSpeedWriteActive = false;
     }
 
     private void OnPatternDialogKeyDown(KeyEventArgs e)
@@ -1139,12 +1197,12 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task SetPlaybackSpeedAsync(double speed)
+    private async Task<bool> SetPlaybackSpeedAsync(double speed, MpvSession? expectedSession = null)
     {
         var session = _mpv;
-        if (session is null || _isClosing) return;
+        if (session is null || _isClosing || (expectedSession is not null && !ReferenceEquals(session, expectedSession))) return false;
         var token = _lifetimeCts.Token;
-        await SendPlaybackSpeedAsync(
+        return await SendPlaybackSpeedAsync(
             session,
             (capturedSession, cancellationToken) => capturedSession.SetSpeedAsync(speed, cancellationToken),
             token,
@@ -1152,7 +1210,7 @@ public sealed class MainForm : Form
             Log);
     }
 
-    internal static async Task SendPlaybackSpeedAsync<TSession>(
+    internal static async Task<bool> SendPlaybackSpeedAsync<TSession>(
         TSession session,
         Func<TSession, CancellationToken, Task> sendSpeed,
         CancellationToken cancellationToken,
@@ -1162,10 +1220,12 @@ public sealed class MainForm : Form
         try
         {
             await sendSpeed(session, cancellationToken);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
         {
             if (canReportFailure(session)) reportFailure($"Speed change failed: {ex.Message}");
+            return false;
         }
     }
 

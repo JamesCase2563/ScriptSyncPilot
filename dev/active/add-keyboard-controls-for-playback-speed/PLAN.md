@@ -30,7 +30,7 @@ Let authors change video playback speed from the timeline so they can slow down 
 
 ### 2. Verify and close
 
-- [ ] Add focused editor tests for keyboard routing, stepping, boundaries, and delayed observations, using existing WinForms and playback-speed tests as a starting point.
+- [x] Add focused editor tests for keyboard routing, stepping, boundaries, and delayed observations, using existing WinForms and playback-speed tests as a starting point.
 - [ ] Run the focused tests and the Release build and solution suite. Smoke-test the keyboard workflow in the editor with mpv.
 - [ ] Record results and any gaps in [VERIFICATION.md](VERIFICATION.md), then record the implementation PR and archive the work folder when complete.
 
@@ -57,3 +57,12 @@ Implementation steps:
 - [ ] Define behavior at configured speed limits, before the first rate observation, while detached, and when reverse playback is unsupported or fails. Keep the observed rate and direction authoritative.
 - [ ] Add focused tests for keypad routing, mode changes, direct values, direction changes, modifier/focus isolation, limits, delayed observations, failures, and session replacement.
 - [ ] Run the Release test/build suites and manually smoke-test forward and reverse playback with the supported mpv configuration, documenting reverse-playback limitations and results in `VERIFICATION.md`.
+
+### 4. Verify keypad direction and speed modes
+
+- [ ] Verify NumPad `*` and `/` select forward and backward playback without affecting top-row action insertion or native keypad behavior outside the timeline.
+- [ ] Verify NumPad `+` and `-` select whole-number and fractional speed modes, with an always-visible direction/mode indicator.
+- [ ] Verify direct speed selection, configured limits, `1×` reset behavior, and harmless handling before the first player observation or while detached.
+- [ ] Verify reverse playback through the supported mpv `play-direction` API, including paused playback, live playback, position movement toward the beginning, and mpv configurations where reverse playback is unsupported or fragile.
+- [ ] Verify delayed observations, rapid mode/direction changes, write failures, detach, session replacement, and precedence of spinner/reset controls.
+- [ ] Run the full Release suite and record Windows, mpv, cache, hardware-decoding, and reverse-playback results in `VERIFICATION.md` before closing and archiving the work.

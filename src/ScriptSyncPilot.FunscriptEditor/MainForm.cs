@@ -1120,11 +1120,9 @@ public sealed class MainForm : Form
             return Task.CompletedTask;
 
         var current = _pendingKeyboardSpeed ?? _speedInput.Value;
-        var requested = decimal.Round(
-            current + direction * _speedInput.Increment,
-            _speedInput.DecimalPlaces);
-        var clamped = Math.Clamp(requested, _speedInput.Minimum, _speedInput.Maximum);
-        if (clamped == current) return Task.CompletedTask;
+        if (!TryCalculateKeyboardSpeed(current, direction, _speedInput.Increment,
+                _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var clamped))
+            return Task.CompletedTask;
 
         _pendingKeyboardSpeed = clamped;
         _pendingKeyboardSpeedSession = _mpv;
@@ -1133,6 +1131,20 @@ public sealed class MainForm : Form
 
         _keyboardSpeedWriteActive = true;
         return DrainKeyboardSpeedAsync(_pendingKeyboardSpeedSession, generation);
+    }
+
+    internal static bool TryCalculateKeyboardSpeed(
+        decimal current,
+        int direction,
+        decimal increment,
+        decimal minimum,
+        decimal maximum,
+        int decimalPlaces,
+        out decimal target)
+    {
+        target = decimal.Round(current + direction * increment, decimalPlaces);
+        target = Math.Clamp(target, minimum, maximum);
+        return target != current;
     }
 
     private async Task DrainKeyboardSpeedAsync(MpvSession session, long generation)

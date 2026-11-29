@@ -1112,7 +1112,8 @@ public sealed class TimelineControl : Control
         var modifiers = keyData & Keys.Modifiers;
         var pointNavigationKey = ((keyCode is Keys.Up or Keys.Down) && modifiers == Keys.Control)
             || (keyCode == Keys.Enter && modifiers == Keys.Control);
-        return pointNavigationKey || keyCode == Keys.Delete || keyCode == Keys.Left || keyCode == Keys.Right
+        var playbackSpeedKey = (keyCode is Keys.Up or Keys.Down) && modifiers == Keys.None;
+        return pointNavigationKey || playbackSpeedKey || keyCode == Keys.Delete || keyCode == Keys.Left || keyCode == Keys.Right
             || base.IsInputKey(keyData);
     }
 

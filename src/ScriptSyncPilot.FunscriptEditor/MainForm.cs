@@ -1052,31 +1052,38 @@ public sealed class MainForm : Form
     {
         // Playback stepping belongs to the timeline context. Let text fields,
         // numeric inputs, sliders, and other focused controls handle their own keys.
-        if (!_timeline.Focused || _mpv is null) return;
+        if (!_timeline.Focused) return;
         switch (e.KeyCode)
         {
-            case Keys.Left when e.Control:
+            case Keys.Left when e.Control && _mpv is not null:
                 _ = StepAsync(-10);
                 break;
-            case Keys.Right when e.Control:
+            case Keys.Right when e.Control && _mpv is not null:
                 _ = StepAsync(10);
                 break;
-            case Keys.Left when e.Shift:
+            case Keys.Left when e.Shift && _mpv is not null:
                 _ = StepAsync(-1);
                 break;
-            case Keys.Right when e.Shift:
+            case Keys.Right when e.Shift && _mpv is not null:
                 _ = StepAsync(1);
                 break;
-            case Keys.Left:
+            case Keys.Left when _mpv is not null:
                 _ = StepFrameAsync(forward: false);
                 break;
-            case Keys.Right:
+            case Keys.Right when _mpv is not null:
                 _ = StepFrameAsync(forward: true);
+                break;
+            case Keys.Up:
+            case Keys.Down:
+                // Reserved for timeline playback-speed control. Consume the
+                // unmodified arrows in this context so they do not continue
+                // through WinForms' default processing.
                 break;
             default:
                 return;
         }
         e.Handled = true;
+        e.SuppressKeyPress = true;
     }
 
     private void OnPatternDialogKeyDown(KeyEventArgs e)

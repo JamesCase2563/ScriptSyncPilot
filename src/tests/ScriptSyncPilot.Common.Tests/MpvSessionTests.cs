@@ -98,6 +98,18 @@ public sealed class MpvSessionTests
     }
 
     [TestMethod]
+    public async Task SetPlayDirection_WritesTheExistingPropertyCommandPath()
+    {
+        using var endpoint = new PipeEndpoint();
+        await endpoint.ConnectAndDrainAsync();
+
+        await endpoint.Session.SetPlayDirectionAsync(forward: true, endpoint.Token);
+        await endpoint.AssertCommandAsync("set_property", "play-direction", "forward");
+        await endpoint.Session.SetPlayDirectionAsync(forward: false, endpoint.Token);
+        await endpoint.AssertCommandAsync("set_property", "play-direction", "backward");
+    }
+
+    [TestMethod]
     public async Task ExistingPropertiesAndPlaybackCommands_RetainMediaTimeSemantics()
     {
         using var endpoint = new PipeEndpoint();

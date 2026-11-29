@@ -54,6 +54,7 @@ The waveform and custom sliders implement left-button interaction only. There ar
 | Shift+Left / Shift+Right | Timeline focused; mpv attached | Step backward/forward one second. Other focused controls retain their normal arrow-key behavior. |
 | Ctrl+Left / Ctrl+Right | Timeline focused; mpv attached | Step backward/forward ten seconds. Other focused controls retain their normal arrow-key behavior. |
 | Space | Timeline focused; no modifiers; mpv attached | Toggle mpv play/pause once per key press. |
+| Up / Down | Timeline focused; no modifiers; mpv attached and rate observed | Increase/decrease playback speed by 0.05× within the configured speed limits. |
 
 When the timeline has focus, arrow keys step video; they do not navigate between funscript points. When another control has focus, its normal keyboard behavior takes precedence. Point-navigation shortcuts are not currently implemented. The timeline's numeric position keys and Space action require timeline focus; the file shortcuts are also forwarded while the pattern dialog is open.
 

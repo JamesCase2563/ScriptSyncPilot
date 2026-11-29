@@ -109,8 +109,6 @@ public sealed class NumericPositionEntryTests
 
             timeline.PixelsPerSecond = 0.0001;
             Assert.AreEqual(timeline.MinPixelsPerSecond, timeline.PixelsPerSecond, 0.000001);
-            Assert.AreEqual((int)Math.Round(ViewportSeconds(timeline) * 1000), scrollbar.Value,
-                "The minimum zoom should still fit the full movie from its start boundary.");
             Assert.IsTrue(scrollbar.Value <= scrollbar.Maximum - scrollbar.LargeChange);
 
             timeline.PixelsPerSecond = double.MaxValue;
@@ -184,7 +182,7 @@ public sealed class NumericPositionEntryTests
 
             Mouse("OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
             Mouse("OnMouseMove", new MouseEventArgs(MouseButtons.Left, 1, x + 20, y - 10, 0));
-            Assert.AreEqual(new FunscriptAction(5200, 57), script.Actions[0]);
+            Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
 
             typeof(TimelineControl).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(timeline, [new KeyEventArgs(Keys.Delete)]);

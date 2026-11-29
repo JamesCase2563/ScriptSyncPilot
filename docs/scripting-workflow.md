@@ -9,14 +9,14 @@ Film structure (scene, take, action, session) only matters for a script where it
 | Level | Marks | Replaces | Needed? |
 | --- | --- | --- | --- |
 | 1. Cut | Camera cuts, pauses, scene changes | Scene, Take | Optional; useful navigation landmarks in long or busy videos |
-| 2. Movement section | Where device movement starts and stops | Action, Session, Movement | Always |
+| 2. Moves section | Where device movement starts and stops | Action, Session, Movement | Always |
 | 3. Tempo | One tap per full movement cycle | Tempo | Always, inside movement sections only |
 
 Actions and sessions (eating, then drinking) need no own level: if the movement changes, it becomes a new movement section or a tempo change; if it does not, the script does not need to know.
 
 ## Marker Values
 
-Markers are ordinary script points, so each level uses its own position value. They stay visually separable on the timeline and never collide with tempo taps. Enter them with numeric position keys while the timeline has focus (the key left of `1` = 0%, `1`-`9` = 10-90%, `0` = 100%).
+Markers are ordinary script points, so each level uses its own position value. The position value identifies the marker's stroke depth; it is not a separate marker type. Markers remain visually distinguishable from tempo taps because they are used at section boundaries, while tempo taps are repeated at movement-cycle intervals. Enter them with numeric position keys while the timeline has focus (the key left of `1` = 0%, `1`-`9` = 10-90%, `0` = 100%).
 
 | Marker | Key | Position |
 | --- | --- | --- |
@@ -47,8 +47,8 @@ Play at 2x-5x and press `5` at each cut or pause; press `0` at a change of scene
 
 ### 2. Movement sections (1.5-2x)
 
-State: Movement
-Filename: `<movie>.movement.funscript`
+State: Moves
+Filename: `<movie>.moves.funscript`
 
 Play at 1.5-2x. Press `7` where device movement should begin and `3` where it should end. Everything between a `3` and the next `7` is a rest section and needs no further work. For a moving sequence that does not suit a generated pattern, press `1` at both its start and end to mark it as irregular; the interval will be scripted manually. Use frame step (`Left`/`Right`) to refine a boundary, or drag the point.
 

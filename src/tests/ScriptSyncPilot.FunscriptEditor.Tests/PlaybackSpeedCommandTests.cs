@@ -208,6 +208,46 @@ public sealed class PlaybackSpeedCommandTests
     }
 
     [TestMethod]
+    public void KeyboardSpeedStep_UsesRoundedIncrementAndConfiguredBounds()
+    {
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.234m, 1, 0.05m, 0.10m, 5.00m, 2, out var up));
+        Assert.AreEqual(1.28m, up);
+
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.234m, -1, 0.05m, 0.10m, 5.00m, 2, out var down));
+        Assert.AreEqual(1.18m, down);
+
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(4.99m, 1, 0.05m, 0.10m, 5.00m, 2, out var maximum));
+        Assert.AreEqual(5.00m, maximum);
+        Assert.IsFalse(MainForm.TryCalculateKeyboardSpeed(5.00m, 1, 0.05m, 0.10m, 5.00m, 2, out _));
+
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(0.11m, -1, 0.05m, 0.10m, 5.00m, 2, out var minimum));
+        Assert.AreEqual(0.10m, minimum);
+        Assert.IsFalse(MainForm.TryCalculateKeyboardSpeed(0.10m, -1, 0.05m, 0.10m, 5.00m, 2, out _));
+    }
+
+    [TestMethod]
+    public void KeyboardSpeedStep_CanAccumulateAgainstLatestPendingTarget()
+    {
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.00m, 1, 0.05m, 0.10m, 5.00m, 2, out var first));
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(first, 1, 0.05m, 0.10m, 5.00m, 2, out var second));
+        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(second, 1, 0.05m, 0.10m, 5.00m, 2, out var third));
+        Assert.AreEqual(1.15m, third);
+    }
+
+    [TestMethod]
+    public void KeypadSpeedMapping_CoversWholeFractionalAndLimitBehavior()
+    {
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(3, true, 0.10m, 5.00m, 2, out var whole));
+        Assert.AreEqual(3.00m, whole);
+        Assert.IsFalse(MainForm.TryMapKeypadSpeed(6, true, 0.10m, 5.00m, 2, out _));
+
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(2, false, 0.10m, 5.00m, 2, out var fraction));
+        Assert.AreEqual(0.20m, fraction);
+        Assert.IsTrue(MainForm.TryMapKeypadSpeed(0, false, 0.10m, 5.00m, 2, out var reset));
+        Assert.AreEqual(1.00m, reset);
+    }
+
+    [TestMethod]
     public async Task SendPlaybackSpeedAsync_ReportsCurrentSessionFailureWithoutThrowing()
     {
         var session = new object();

@@ -7,7 +7,7 @@ ScriptSyncPilot is distributed as source code. There is currently no installer, 
 - Windows x64. The applications use Windows Forms and target Windows.
 - The .NET 10 SDK.
 - The .NET 10 Windows Desktop Runtime to run framework-dependent builds.
-- mpv for video playback. HandySync also requires internet access and available Handy services. Its initial supported device scope is limited to the models and firmware recorded in [tested environments](../dev/archive/2026-11-production-readiness/TESTED-ENVIRONMENTS.md); vendor minimums do not establish compatibility with an untested device.
+- mpv for video playback. The project does not currently pin a project-specific mpv minimum version; keypad reverse playback requires an mpv build exposing the `play-direction` property. HandySync also requires internet access and available Handy services. Its initial supported device scope is limited to the models and firmware recorded in [tested environments](../dev/archive/2026-11-production-readiness/TESTED-ENVIRONMENTS.md); vendor minimums do not establish compatibility with an untested device.
 
 The application projects now target `net10.0-windows`. .NET 10 is an LTS release supported through November 14, 2028, subject to installing the latest servicing update. Verify the target in CI and on the documented environment before publishing a stable release. Check [Microsoft's .NET release support dates](https://learn.microsoft.com/en-us/dotnet/core/releases-and-support) and [current .NET downloads](https://dotnet.microsoft.com/download/dotnet) when preparing each release.
 

@@ -155,6 +155,10 @@ public sealed class MpvSession : IDisposable
         return SendAsync(new { command = new object[] { "set_property", "speed", speed } }, ct);
     }
 
+    /// <summary>Sets mpv's playback direction without changing the speed magnitude.</summary>
+    public Task SetPlayDirectionAsync(bool forward, CancellationToken ct) =>
+        SendAsync(new { command = new object[] { "set_property", "play-direction", forward ? "forward" : "backward" } }, ct);
+
     private async Task SendAsync(object command, CancellationToken ct)
     {
         await _writeGate.WaitAsync(ct);

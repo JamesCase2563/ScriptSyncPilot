@@ -66,6 +66,7 @@ public sealed class TimelineControl : Control
     public event EventHandler? NavigationAvailabilityChanged;
     public event Action<TimelineMovementReadout?>? MovementReadoutChanged;
     public event EventHandler? SpeedColorScaleChanged;
+    public event Action<Keys>? KeypadKeyRequested;
 
     [System.ComponentModel.Browsable(false)]
     public bool SpeedColoringEnabled => _speedColoringEnabled;
@@ -1031,6 +1032,14 @@ public sealed class TimelineControl : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (Focused && e.Modifiers == Keys.None && IsKeypadKey(e.KeyCode))
+        {
+            KeypadKeyRequested?.Invoke(e.KeyCode);
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+
         if (Focused && e.Modifiers == Keys.Control && e.KeyCode == Keys.Up)
         {
             NavigateToPreviousAction();
@@ -1109,9 +1118,15 @@ public sealed class TimelineControl : Control
         var pointNavigationKey = ((keyCode is Keys.Up or Keys.Down) && modifiers == Keys.Control)
             || (keyCode == Keys.Enter && modifiers == Keys.Control);
         var playbackSpeedKey = (keyCode is Keys.Up or Keys.Down) && modifiers == Keys.None;
-        return pointNavigationKey || playbackSpeedKey || keyCode == Keys.Delete || keyCode == Keys.Left || keyCode == Keys.Right
+        var keypadKey = IsKeypadKey(keyCode) && modifiers == Keys.None;
+        return pointNavigationKey || playbackSpeedKey || keypadKey || keyCode == Keys.Delete || keyCode == Keys.Left || keyCode == Keys.Right
             || base.IsInputKey(keyData);
     }
+
+    internal static bool IsKeypadKey(Keys key) => key is
+        Keys.NumPad0 or Keys.NumPad1 or Keys.NumPad2 or Keys.NumPad3 or Keys.NumPad4 or
+        Keys.NumPad5 or Keys.NumPad6 or Keys.NumPad7 or Keys.NumPad8 or Keys.NumPad9 or
+        Keys.Add or Keys.Subtract or Keys.Multiply or Keys.Divide;
 
     private void Seek(int x)
     {

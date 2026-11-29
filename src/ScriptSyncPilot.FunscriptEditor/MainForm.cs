@@ -11,6 +11,9 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// </summary>
 public sealed class MainForm : Form
 {
+    private enum KeypadPlaybackDirection { Forward, Backward }
+    private enum KeypadSpeedMode { WholeNumber, Fractional }
+
     private const double SeekPositionToleranceSeconds = 0.0005;
     private const int PendingSeekVerificationDelayMs = 200;
     private const int PendingSeekVerificationTimeoutMs = 2500;
@@ -56,6 +59,7 @@ public sealed class MainForm : Form
     };
     private readonly Button _resetSpeedButton = new() { Text = "1x", AutoSize = true, Enabled = false, AccessibleName = "Reset playback speed to normal" };
     private readonly Label _speedLabel = new() { AutoSize = true, Text = "Player rate: unknown", MinimumSize = new Size(140, 0), Margin = new Padding(6, 8, 3, 0) };
+    private readonly Label _keypadModeLabel = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 3, 0), AccessibleName = "Keypad playback mode" };
     private readonly TrackBar _zoomSlider = new() { Minimum = 5, Maximum = 2000, TickStyle = TickStyle.None, Value = 100 };
     private readonly Button _centerPlayheadButton = new() { Text = "Center Playhead", AutoSize = true, AccessibleDescription = "Center the current playhead and resume timeline follow." };
 
@@ -84,6 +88,8 @@ public sealed class MainForm : Form
     private string? _activePipe;
     private bool _syncingZoom;
     private bool _syncingSpeed;
+    private KeypadPlaybackDirection _keypadPlaybackDirection = KeypadPlaybackDirection.Forward;
+    private KeypadSpeedMode _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
     private decimal? _pendingKeyboardSpeed;
     private MpvSession? _pendingKeyboardSpeedSession;
     private bool _keyboardSpeedWriteActive;
@@ -123,6 +129,7 @@ public sealed class MainForm : Form
         KeyDown += OnFormKeyDown;
 
         _timeline.SeekRequested += OnSeekRequested;
+        _timeline.KeypadKeyRequested += OnKeypadKeyRequested;
         _timeline.PlayPauseRequested += async (_, _) => await TogglePlayPauseAsync();
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.ScriptChanged += (_, _) => UpdateTitle();
@@ -171,6 +178,7 @@ public sealed class MainForm : Form
         _nextPointButton.Click += (_, _) => _timeline.NavigateToNextAction();
         _timeline.NavigationAvailabilityChanged += (_, _) => UpdatePointNavigationButtons();
         UpdatePointNavigationButtons();
+        UpdateKeypadModeIndicator();
 
         foreach (var button in new[] { _launchButton, _attachButton, _playPauseButton, _resetSpeedButton,
             _back10SButton, _back1SButton, _backFrameButton, _forwardFrameButton, _forward1SButton, _forward10SButton,
@@ -378,6 +386,7 @@ public sealed class MainForm : Form
         speedControls.Controls.Add(_speedInput);
         speedControls.Controls.Add(_resetSpeedButton);
         speedControls.Controls.Add(_speedLabel);
+        speedControls.Controls.Add(_keypadModeLabel);
         speedControls.Controls.Add(new Label
         {
             Text = "  Shortcuts: Up/Down = speed",
@@ -387,6 +396,71 @@ public sealed class MainForm : Form
         });
         bar.Controls.Add(speedControls);
         return bar;
+    }
+
+    private void UpdateKeypadModeIndicator()
+    {
+        var direction = _keypadPlaybackDirection == KeypadPlaybackDirection.Forward ? "forward" : "backward";
+        var mode = _keypadSpeedMode == KeypadSpeedMode.WholeNumber ? "whole" : "fraction";
+        _keypadModeLabel.Text = $"  Keypad: {direction}, {mode}";
+    }
+
+    private void OnKeypadKeyRequested(Keys key)
+    {
+        switch (key)
+        {
+            case Keys.Multiply:
+                _ = SetKeypadDirectionAsync(KeypadPlaybackDirection.Forward);
+                break;
+            case Keys.Divide:
+                _ = SetKeypadDirectionAsync(KeypadPlaybackDirection.Backward);
+                break;
+            case Keys.Add:
+                _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
+                break;
+            case Keys.Subtract:
+                _keypadSpeedMode = KeypadSpeedMode.Fractional;
+                break;
+            default:
+                if (key is >= Keys.NumPad0 and <= Keys.NumPad9)
+                    _ = ApplyKeypadSpeedAsync((int)key - (int)Keys.NumPad0);
+                return;
+        }
+
+        UpdateKeypadModeIndicator();
+    }
+
+    private async Task SetKeypadDirectionAsync(KeypadPlaybackDirection direction)
+    {
+        if (_mpv is null || !_speedInput.Enabled) return;
+        if (!await SetPlaybackDirectionAsync(direction == KeypadPlaybackDirection.Forward)) return;
+        _keypadPlaybackDirection = direction;
+        UpdateKeypadModeIndicator();
+    }
+
+    private async Task ApplyKeypadSpeedAsync(int digit)
+    {
+        var session = _mpv;
+        if (session is null || !_speedInput.Enabled || digit is < 0 or > 9) return;
+
+        if (_keypadSpeedMode == KeypadSpeedMode.WholeNumber
+            && (digit < 1 || digit > Math.Floor((double)_speedInput.Maximum)))
+            return;
+
+        var speed = _keypadSpeedMode == KeypadSpeedMode.WholeNumber ? digit : digit / 10m;
+        if (digit == 0) speed = 1.0m;
+        speed = decimal.Round(Math.Clamp(speed, _speedInput.Minimum, _speedInput.Maximum), _speedInput.DecimalPlaces);
+
+        if (!await SetPlaybackDirectionAsync(_keypadPlaybackDirection == KeypadPlaybackDirection.Forward))
+        {
+            ClearPendingKeyboardSpeed();
+            return;
+        }
+
+        QueueKeyboardSpeedTarget(speed, session);
+        if (_keyboardSpeedWriteActive) return;
+        _keyboardSpeedWriteActive = true;
+        _ = DrainKeyboardSpeedAsync(session, _keyboardSpeedGeneration);
     }
 
     private Control BuildTimelineFooter()
@@ -1128,13 +1202,38 @@ public sealed class MainForm : Form
                 _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var clamped))
             return Task.CompletedTask;
 
-        _pendingKeyboardSpeed = clamped;
-        _pendingKeyboardSpeedSession = _mpv;
+        var session = _mpv;
+        if (session is null) return Task.CompletedTask;
+        QueueKeyboardSpeedTarget(clamped, session);
         var generation = _keyboardSpeedGeneration;
         if (_keyboardSpeedWriteActive) return Task.CompletedTask;
 
         _keyboardSpeedWriteActive = true;
-        return DrainKeyboardSpeedAsync(_pendingKeyboardSpeedSession, generation);
+        return DrainKeyboardSpeedAsync(session, generation);
+    }
+
+    private void QueueKeyboardSpeedTarget(decimal target, MpvSession? session)
+    {
+        if (session is null) return;
+        _pendingKeyboardSpeed = target;
+        _pendingKeyboardSpeedSession = session;
+    }
+
+    private async Task<bool> SetPlaybackDirectionAsync(bool forward)
+    {
+        var session = _mpv;
+        if (session is null || _isClosing) return false;
+        try
+        {
+            await session.SetPlayDirectionAsync(forward, _lifetimeCts.Token);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
+        {
+            if (!_isClosing && ReferenceEquals(_mpv, session))
+                Log($"Playback direction change failed: {ex.Message}");
+            return false;
+        }
     }
 
     internal static bool TryCalculateKeyboardSpeed(

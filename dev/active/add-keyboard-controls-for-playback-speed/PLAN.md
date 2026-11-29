@@ -38,7 +38,7 @@ Let authors change video playback speed from the timeline so they can slow down 
 
 Extend the timeline workflow so the numeric keypad can select playback direction, speed mode, and a direct speed magnitude without conflicting with the existing top-row action-entry keys.
 
-Proposed keypad behavior:
+Keypad behavior (timeline-focused, unmodified NumPad keys only):
 
 - NumPad `*` selects forward playback direction.
 - NumPad `/` selects backward playback direction.
@@ -46,15 +46,16 @@ Proposed keypad behavior:
 - NumPad `-` selects fractional speed mode.
 - In whole-number mode, NumPad `1`–`5` select `1×`–`5×`.
 - In fractional mode, NumPad `1`–`9` select `0.1×`–`0.9×`.
-- NumPad `0` resets to `1×` or is otherwise harmless when no valid fractional value is selected; settle this behavior before implementation.
+- NumPad `0` resets playback speed to `1×` in either mode.
+- Direction and speed mode remain selected until changed, and the active direction/mode is shown beside the speed controls.
 
 Implementation steps:
 
-- [ ] Confirm the minimum supported mpv version and expose the existing session API needed to set `play-direction` (`forward`/`backward`) without creating a second playback-control path.
-- [ ] Add bounded keypad mode state in `MainForm` for direction and whole/fraction selection, with a visible indicator near the speed controls so the active mode is never implicit.
-- [ ] Route only unmodified numeric-keypad keys while the timeline has focus; preserve top-row numeric action insertion and native keypad behavior in text fields, numeric controls, sliders, and dialogs.
-- [ ] Reuse the existing speed target, observation, ordering, failure, detach, and session-replacement handling for direct keypad speed changes in both directions.
-- [ ] Define behavior at configured speed limits, before the first rate observation, while detached, and when reverse playback is unsupported or fails. Keep the observed rate and direction authoritative.
+- [x] Confirm the minimum supported mpv version and expose the existing session API needed to set `play-direction` (`forward`/`backward`) without creating a second playback-control path. No project-specific mpv minimum is currently pinned; the API requires an mpv build exposing `play-direction`.
+- [x] Add bounded keypad mode state in `MainForm` for direction and whole/fraction selection, with a visible indicator near the speed controls so the active mode is never implicit.
+- [x] Route only unmodified numeric-keypad keys while the timeline has focus; preserve top-row numeric action insertion and native keypad behavior in text fields, numeric controls, sliders, and dialogs.
+- [x] Reuse the existing speed target, observation, ordering, failure, detach, and session-replacement handling for direct keypad speed changes in both directions.
+- [x] Define behavior at configured speed limits, before the first rate observation, while detached, and when reverse playback is unsupported or fails. Keep the observed rate and direction authoritative: out-of-range keypad digits are harmless, keypad writes require an observed/enabled rate, detached input is ignored, and failed direction changes do not update the displayed mode or queue a speed write.
 - [ ] Add focused tests for keypad routing, mode changes, direct values, direction changes, modifier/focus isolation, limits, delayed observations, failures, and session replacement.
 - [ ] Run the Release test/build suites and manually smoke-test forward and reverse playback with the supported mpv configuration, documenting reverse-playback limitations and results in `VERIFICATION.md`.
 

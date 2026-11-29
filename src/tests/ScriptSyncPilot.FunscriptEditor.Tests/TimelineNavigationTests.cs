@@ -208,6 +208,10 @@ public sealed class TimelineNavigationTests
         Assert.IsTrue(IsInputKey(timeline, Keys.Control | Keys.Down));
         Assert.IsTrue(IsInputKey(timeline, Keys.Up));
         Assert.IsTrue(IsInputKey(timeline, Keys.Down));
+        Assert.IsTrue(IsInputKey(timeline, Keys.NumPad1));
+        Assert.IsTrue(IsInputKey(timeline, Keys.Multiply));
+        Assert.IsFalse(IsInputKey(timeline, Keys.D1));
+        Assert.IsFalse(IsInputKey(timeline, Keys.Control | Keys.NumPad1));
         Assert.IsTrue(IsInputKey(timeline, Keys.Control | Keys.Enter));
         Assert.IsFalse(IsInputKey(timeline, Keys.Enter));
         Assert.IsTrue(IsInputKey(timeline, Keys.Left), "Existing playback stepping remains an input key.");

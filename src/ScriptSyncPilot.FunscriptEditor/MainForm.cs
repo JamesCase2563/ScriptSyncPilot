@@ -88,6 +88,7 @@ public sealed class MainForm : Form
     private string? _activePipe;
     private bool _syncingZoom;
     private bool _syncingSpeed;
+    private double? _observedPlaybackSpeed;
     private KeypadPlaybackDirection _keypadPlaybackDirection = KeypadPlaybackDirection.Forward;
     private KeypadSpeedMode _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
     private decimal? _pendingKeyboardSpeed;
@@ -159,12 +160,14 @@ public sealed class MainForm : Form
             if (!_syncingSpeed)
             {
                 ClearPendingKeyboardSpeed();
+                _observedPlaybackSpeed = (double)_speedInput.Value;
                 await SetPlaybackSpeedAsync((double)_speedInput.Value);
             }
         };
         _resetSpeedButton.Click += async (_, _) =>
         {
             ClearPendingKeyboardSpeed();
+            _observedPlaybackSpeed = 1.0;
             await SetPlaybackSpeedAsync(1.0);
         };
         _back10SButton.Click += async (_, _) => await StepAsync(-10);
@@ -960,6 +963,7 @@ public sealed class MainForm : Form
         if (!enabled)
         {
             ClearPendingKeyboardSpeed();
+            _observedPlaybackSpeed = null;
             _speedInput.Enabled = false;
             _resetSpeedButton.Enabled = false;
             _speedLabel.Text = "Player rate: unknown";
@@ -1067,6 +1071,7 @@ public sealed class MainForm : Form
                     _syncingSpeed = true;
                     try
                     {
+                        _observedPlaybackSpeed = speed;
                         _speedInput.Value = decimal.Round((decimal)Math.Clamp(speed,
                             (double)_speedInput.Minimum, (double)_speedInput.Maximum), _speedInput.DecimalPlaces);
                         _speedLabel.Text = $"Player rate: {speed:G}x";
@@ -1199,9 +1204,11 @@ public sealed class MainForm : Form
                 _ = StepFrameAsync(forward: true);
                 break;
             case Keys.Up:
+                if (e.Modifiers != Keys.None) return;
                 _ = AdjustPlaybackSpeedAsync(direction: 1);
                 break;
             case Keys.Down:
+                if (e.Modifiers != Keys.None) return;
                 _ = AdjustPlaybackSpeedAsync(direction: -1);
                 break;
             default:
@@ -1216,7 +1223,13 @@ public sealed class MainForm : Form
         if (_mpv is null || !_speedInput.Enabled || direction is not (-1 or 1))
             return Task.CompletedTask;
 
-        var current = _pendingKeyboardSpeed ?? _speedInput.Value;
+        var current = _pendingKeyboardSpeed
+            ?? (_observedPlaybackSpeed is { } observed
+                ? decimal.Round((decimal)observed, _speedInput.DecimalPlaces)
+                : _speedInput.Value);
+        if ((current > _speedInput.Maximum && direction > 0)
+            || (current < _speedInput.Minimum && direction < 0))
+            return Task.CompletedTask;
         if (!TryCalculateKeyboardSpeed(current, direction, _speedInput.Increment,
                 _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var clamped))
             return Task.CompletedTask;

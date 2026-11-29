@@ -7,6 +7,7 @@
 ### 1. Modified Up/Down keys also adjust playback speed
 
 **Severity:** Medium  
+**Status:** Fix Proposed
 **Location:** `src/ScriptSyncPilot.FunscriptEditor/MainForm.cs:1201-1205`
 
 `OnFormKeyDown` switches on `e.KeyCode`, which excludes modifier state. Because `KeyPreview` is enabled, Ctrl+Up/Down and Shift/Alt+Up/Down reach this handler while the timeline is focused and are treated as plain arrow keys.
@@ -18,6 +19,7 @@ This can simultaneously adjust playback speed and invoke timeline point navigati
 ### 2. Out-of-range observed speeds use the clamped spinner value as the keyboard baseline
 
 **Severity:** Medium  
+**Status:** Fix Proposed
 **Location:** `src/ScriptSyncPilot.FunscriptEditor/MainForm.cs:1067-1072`, `1219-1221`
 
 Mpv observations outside the configured speed range are stored in the readout but the spinner is clamped to the supported minimum/maximum. `AdjustPlaybackSpeedAsync` uses `_speedInput.Value` as the keyboard baseline, so it loses the actual observed rate.

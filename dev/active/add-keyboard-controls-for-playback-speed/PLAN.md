@@ -24,7 +24,7 @@ Let authors change video playback speed from the timeline so they can slow down 
 ### 1. Route the keys and reuse playback controls
 
 - [x] Add plain Up/Down to the timeline's WinForms input-key routing. Handle them in the timeline playback context and suppress further processing once handled.
-- [ ] Keep speed adjustment in `MainForm` and reuse the existing speed input settings, `SetPlaybackSpeedAsync`, and current-session observation and error handling. Keep the mpv command in the existing session API.
+- [x] Keep speed adjustment in `MainForm` and reuse the existing speed input settings, `SetPlaybackSpeedAsync`, and current-session observation and error handling. Keep the mpv command in the existing session API.
 - [ ] Track the latest keyboard target while writes or observations are pending. Keep rapid input ordered, use bounded pending state, and prevent an intermediate observation from losing later steps. Rebase on a later external rate and clear pending keyboard state on failure, detach, or replacement. A newer spinner change or 1× reset should take precedence over queued keyboard changes.
 - [ ] Add an Up/Down shortcut hint to the existing speed controls and document the shortcut in the editor architecture after implementation.
 

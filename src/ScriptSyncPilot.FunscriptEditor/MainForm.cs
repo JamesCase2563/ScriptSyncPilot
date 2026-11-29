@@ -1074,16 +1074,31 @@ public sealed class MainForm : Form
                 _ = StepFrameAsync(forward: true);
                 break;
             case Keys.Up:
+                _ = AdjustPlaybackSpeedAsync(direction: 1);
+                break;
             case Keys.Down:
-                // Reserved for timeline playback-speed control. Consume the
-                // unmodified arrows in this context so they do not continue
-                // through WinForms' default processing.
+                _ = AdjustPlaybackSpeedAsync(direction: -1);
                 break;
             default:
                 return;
         }
         e.Handled = true;
         e.SuppressKeyPress = true;
+    }
+
+    private Task AdjustPlaybackSpeedAsync(int direction)
+    {
+        if (_mpv is null || !_speedInput.Enabled || direction is not (-1 or 1))
+            return Task.CompletedTask;
+
+        var current = _speedInput.Value;
+        var requested = decimal.Round(
+            current + direction * _speedInput.Increment,
+            _speedInput.DecimalPlaces);
+        var clamped = Math.Clamp(requested, _speedInput.Minimum, _speedInput.Maximum);
+        if (clamped == current) return Task.CompletedTask;
+
+        return SetPlaybackSpeedAsync((double)clamped);
     }
 
     private void OnPatternDialogKeyDown(KeyEventArgs e)

@@ -53,7 +53,7 @@ No product decisions remain open for the initial filmstrip scope.
 - [x] Support bounded frame-accurate requests and preserve exact PTS/frame metadata for every selectable thumbnail.
 - [x] Coalesce duplicate requests and discard results from obsolete media/session/range generations. Requests now include range generation metadata, duplicate work is removed before dispatch, superseded batches are cancelled, and callbacks can reject late results after cancellation.
 - [x] Keep image ownership/disposal explicit so repeated zooming and scrolling cannot leak bitmaps. Filmstrip frames are owned by the cache, and replacement, eviction, clear, and disposal release their bitmaps exactly once.
-- [ ] Add deterministic tests for cache hits, eviction, request coalescing, cancellation, stale results, failures, and disposal.
+- [x] Add deterministic tests for cache hits, eviction, request coalescing, cancellation, stale results, failures, and disposal.
 
 ### 3. Integrate the filmstrip with the timeline
 

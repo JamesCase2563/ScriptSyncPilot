@@ -47,6 +47,45 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public async Task Scheduler_DoesNotPublishStaleResultAfterReplacement()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var accepted = 0;
+
+        var first = scheduler.ScheduleAsync(
+            [new FilmstripFrameRequest(source, 0, 1, "NoSbs", 1)],
+            async (_, token) =>
+            {
+                started.SetResult();
+                await release.Task;
+                if (scheduler.IsCurrent(token)) Interlocked.Increment(ref accepted);
+            });
+        await started.Task;
+
+        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
+        release.SetResult();
+        await first;
+
+        Assert.AreEqual(0, accepted);
+    }
+
+    [TestMethod]
+    public async Task Scheduler_PropagatesWorkerFailureAndCanBeReused()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            scheduler.ScheduleAsync(
+                [new FilmstripFrameRequest(source, 0, 1, "NoSbs")],
+                static (_, _) => Task.FromException(new InvalidOperationException("decode failed"))));
+
+        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
+    }
+
+    [TestMethod]
     public async Task Scheduler_RespectsConcurrencyLimit()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(2);

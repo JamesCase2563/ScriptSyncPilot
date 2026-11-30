@@ -40,6 +40,27 @@ public sealed class FilmstripFrameCacheTests
     }
 
     [TestMethod]
+    public void Cache_HitReturnsTheOwnedFrameAndRefreshesLruOrder()
+    {
+        using var cache = new FilmstripFrameCache(2);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var first = CreateFrame(source, 0);
+        var second = CreateFrame(source, 1);
+        var third = CreateFrame(source, 2);
+        var firstKey = Key(source, 0);
+
+        cache.Put(firstKey, first);
+        cache.Put(Key(source, 1), second);
+
+        Assert.IsTrue(cache.TryGet(firstKey, out var hit));
+        Assert.AreSame(first, hit);
+        cache.Put(Key(source, 2), third);
+
+        Assert.IsTrue(second.IsDisposed, "The cache hit should refresh the first frame's LRU position.");
+        Assert.IsTrue(first.IsDisposed == false);
+    }
+
+    [TestMethod]
     public void Cache_ReplacingKeyDisposesOldFrameAndReturnsNewestFrame()
     {
         using var cache = new FilmstripFrameCache(1);
@@ -57,6 +78,18 @@ public sealed class FilmstripFrameCacheTests
 
         cache.Clear();
         Assert.IsTrue(replacement.IsDisposed);
+    }
+
+    [TestMethod]
+    public void Cache_DisposeIsIdempotentAndRejectsFurtherUse()
+    {
+        using var cache = new FilmstripFrameCache(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        cache.Put(Key(source, 0), CreateFrame(source, 0));
+        cache.Dispose();
+        cache.Dispose();
+
+        Assert.ThrowsException<ObjectDisposedException>(() => cache.Clear());
     }
 
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>

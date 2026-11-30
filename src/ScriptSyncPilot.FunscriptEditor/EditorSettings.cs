@@ -10,6 +10,8 @@ public sealed class EditorSettings
     public string LastScriptPath { get; set; } = "";
     public string MpvPath { get; set; } = "mpv";
     public string MpvIpcPipe { get; set; } = @"\\.\pipe\vrheadtrack";
+    public string FfmpegPath { get; set; } = "ffmpeg";
+    public bool VideoThumbnailsEnabled { get; set; } = true;
     public bool SpeedColoringEnabled { get; set; } = true;
     public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
     public double ManualSpeedMinimumPpS { get; set; } = 0;

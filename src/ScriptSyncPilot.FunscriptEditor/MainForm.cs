@@ -60,6 +60,7 @@ public sealed class MainForm : Form
     private readonly Button _resetSpeedButton = new() { Text = "1x", AutoSize = true, Enabled = false, AccessibleName = "Reset playback speed to normal" };
     private readonly Label _speedLabel = new() { AutoSize = true, Text = "Player rate: unknown", MinimumSize = new Size(140, 0), Margin = new Padding(6, 8, 3, 0) };
     private readonly Label _keypadModeLabel = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 3, 0), AccessibleName = "Keypad playback mode" };
+    private readonly Label _thumbnailStatusLabel = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 3, 0), AccessibleName = "Video thumbnail status" };
     private readonly TrackBar _zoomSlider = new() { Minimum = 5, Maximum = 2000, TickStyle = TickStyle.None, Value = 100 };
     private readonly Button _centerPlayheadButton = new() { Text = "Center Playhead", AutoSize = true, AccessibleDescription = "Center the current playhead and resume timeline follow." };
 
@@ -89,6 +90,7 @@ public sealed class MainForm : Form
     private bool _syncingZoom;
     private bool _syncingSpeed;
     private double? _observedPlaybackSpeed;
+    private bool _ffmpegAvailable;
     private KeypadPlaybackDirection _keypadPlaybackDirection = KeypadPlaybackDirection.Forward;
     private KeypadSpeedMode _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
     private decimal? _pendingKeyboardSpeed;
@@ -125,6 +127,7 @@ public sealed class MainForm : Form
         Controls.Add(BuildFilesBar());
         Controls.Add(_log);
         Controls.Add(BuildMenu());
+        UpdateThumbnailAvailability();
 
         KeyPreview = true;
         KeyDown += OnFormKeyDown;
@@ -255,7 +258,30 @@ public sealed class MainForm : Form
         edit.DropDownItems.Add(new ToolStripSeparator());
         edit.DropDownItems.Add("Movement Speed Preferences…", null, (_, _) => OpenMovementSpeedPreferences());
         menu.Items.Add(edit);
+        var view = new ToolStripMenuItem("View");
+        var thumbnails = new ToolStripMenuItem("Enable video thumbnails")
+        {
+            CheckOnClick = true,
+            Checked = _settings.VideoThumbnailsEnabled,
+        };
+        thumbnails.CheckedChanged += (_, _) =>
+        {
+            _settings.VideoThumbnailsEnabled = thumbnails.Checked;
+            UpdateThumbnailAvailability();
+        };
+        view.DropDownItems.Add(thumbnails);
+        menu.Items.Add(view);
         return menu;
+    }
+
+    private void UpdateThumbnailAvailability()
+    {
+        _ffmpegAvailable = FfmpegDiscovery.TryResolve(_settings.FfmpegPath, out _);
+        _thumbnailStatusLabel.Text = !_settings.VideoThumbnailsEnabled
+            ? "  Thumbnails: off"
+            : _ffmpegAvailable
+                ? "  Thumbnails: ready"
+                : "  Thumbnails: unavailable (FFmpeg not found)";
     }
 
     private void OpenMovementSpeedPreferences()
@@ -390,6 +416,7 @@ public sealed class MainForm : Form
         speedControls.Controls.Add(_resetSpeedButton);
         speedControls.Controls.Add(_speedLabel);
         speedControls.Controls.Add(_keypadModeLabel);
+        speedControls.Controls.Add(_thumbnailStatusLabel);
         speedControls.Controls.Add(new Label
         {
             Text = "  Shortcuts: Up/Down = speed",

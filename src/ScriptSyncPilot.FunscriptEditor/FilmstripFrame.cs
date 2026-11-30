@@ -15,14 +15,18 @@ internal sealed class FilmstripFrame : IDisposable
     public FilmstripFrame(
         double timestampSeconds,
         Bitmap image,
-        FilmstripSourceIdentity source)
+        FilmstripSourceIdentity source,
+        long frameIndex = -1)
     {
         if (!double.IsFinite(timestampSeconds) || timestampSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(timestampSeconds));
+        if (frameIndex < -1)
+            throw new ArgumentOutOfRangeException(nameof(frameIndex));
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(source);
 
         TimestampSeconds = timestampSeconds;
+        FrameIndex = frameIndex;
         Image = image;
         Width = image.Width;
         Height = image.Height;
@@ -30,6 +34,7 @@ internal sealed class FilmstripFrame : IDisposable
     }
 
     public double TimestampSeconds { get; }
+    public long FrameIndex { get; }
     public Bitmap Image { get; }
     public int Width { get; }
     public int Height { get; }

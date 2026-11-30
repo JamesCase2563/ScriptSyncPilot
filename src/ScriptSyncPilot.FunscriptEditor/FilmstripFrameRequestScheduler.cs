@@ -6,6 +6,74 @@ internal readonly record struct FilmstripFrameRequest(
     double SampleIntervalSeconds,
     string PresentationMode);
 
+internal sealed record FilmstripFrameRangeRequest
+{
+    private FilmstripFrameRangeRequest(
+        FilmstripSourceIdentity source,
+        double startSeconds,
+        double endSeconds,
+        int maximumFrames,
+        string presentationMode)
+    {
+        Source = source;
+        StartSeconds = startSeconds;
+        EndSeconds = endSeconds;
+        MaximumFrames = maximumFrames;
+        PresentationMode = presentationMode;
+    }
+
+    public FilmstripSourceIdentity Source { get; }
+    public double StartSeconds { get; }
+    public double EndSeconds { get; }
+    public int MaximumFrames { get; }
+    public string PresentationMode { get; }
+
+    public static FilmstripFrameRangeRequest Create(
+        FilmstripSourceIdentity source,
+        double startSeconds,
+        double endSeconds,
+        int maximumFrames,
+        string presentationMode)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(presentationMode);
+        if (!double.IsFinite(startSeconds) || startSeconds < 0
+            || !double.IsFinite(endSeconds) || endSeconds < startSeconds)
+            throw new ArgumentOutOfRangeException(nameof(startSeconds));
+        if (maximumFrames <= 0) throw new ArgumentOutOfRangeException(nameof(maximumFrames));
+        return new(source, startSeconds, endSeconds, maximumFrames, presentationMode);
+    }
+}
+
+internal static class FilmstripFrameSequence
+{
+    public static IReadOnlyList<FilmstripFrame> Validate(
+        FilmstripFrameRangeRequest request,
+        IReadOnlyList<FilmstripFrame> frames)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(frames);
+        if (frames.Count > request.MaximumFrames)
+            throw new InvalidDataException("The frame source exceeded the bounded request.");
+
+        double previousTimestamp = double.NegativeInfinity;
+        long previousIndex = -1;
+        foreach (var frame in frames)
+        {
+            if (frame.Source != request.Source
+                || frame.TimestampSeconds < request.StartSeconds
+                || frame.TimestampSeconds > request.EndSeconds
+                || frame.TimestampSeconds < previousTimestamp
+                || (frame.FrameIndex >= 0 && frame.FrameIndex <= previousIndex))
+                throw new InvalidDataException("The frame source returned invalid or stale frame metadata.");
+            previousTimestamp = frame.TimestampSeconds;
+            if (frame.FrameIndex >= 0) previousIndex = frame.FrameIndex;
+        }
+
+        return frames;
+    }
+}
+
 internal static class FilmstripFrameRequestPlanner
 {
     public static IReadOnlyList<FilmstripFrameRequest> PlanVisibleRange(

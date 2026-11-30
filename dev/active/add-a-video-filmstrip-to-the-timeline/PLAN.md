@@ -50,7 +50,7 @@ No product decisions remain open for the initial filmstrip scope.
 
 - [x] Implement a bounded cache keyed by media identity and normalized timestamp/sample interval.
 - [x] Schedule only visible or near-visible frame requests, with cancellation and bounded concurrency.
-- [ ] Support bounded frame-accurate requests and preserve exact PTS/frame metadata for every selectable thumbnail.
+- [x] Support bounded frame-accurate requests and preserve exact PTS/frame metadata for every selectable thumbnail.
 - [ ] Coalesce duplicate requests and discard results from obsolete media/session/range generations.
 - [ ] Keep image ownership/disposal explicit so repeated zooming and scrolling cannot leak bitmaps.
 - [ ] Add deterministic tests for cache hits, eviction, request coalescing, cancellation, stale results, failures, and disposal.
@@ -90,3 +90,7 @@ No product decisions remain open for the initial filmstrip scope.
 
 - [ ] If frame-accurate extraction is too slow in verification, investigate stable time-bucket thumbnails as a performance fallback.
 - [ ] Keep approximate thumbnails visibly distinct and never use them as exact frame-authoring targets without an explicit user action and exact-frame request.
+
+### Optional future investigations
+
+- Investigate a frame-accurate detail mode that extracts every source video frame within the visible waveform range. The author would zoom in until individual thumbnails are readable; retain exact PTS/frame metadata, cancellation, and hard bounds for frame count, memory, and extraction time.

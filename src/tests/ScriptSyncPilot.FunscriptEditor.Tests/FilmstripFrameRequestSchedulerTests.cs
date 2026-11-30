@@ -1,3 +1,4 @@
+using System.Drawing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.FunscriptEditor;
 
@@ -66,6 +67,34 @@ public sealed class FilmstripFrameRequestSchedulerTests
 
         Assert.IsTrue(maximum <= 2, $"Maximum concurrency was {maximum}.");
     }
+
+    [TestMethod]
+    public void FrameRange_RejectsUnboundedOrReversedRequests()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            FilmstripFrameRangeRequest.Create(source, 2, 1, 10, "NoSbs"));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            FilmstripFrameRangeRequest.Create(source, 0, 1, 0, "NoSbs"));
+    }
+
+    [TestMethod]
+    public void FrameSequence_PreservesExactTimestampAndFrameOrder()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 2);
+        var request = FilmstripFrameRangeRequest.Create(source, 1, 2, 3, "NoSbs");
+        using var first = CreateFrame(source, 1.001, 30);
+        using var second = CreateFrame(source, 1.034, 31);
+
+        var frames = FilmstripFrameSequence.Validate(request, [first, second]);
+
+        Assert.AreEqual(1.001, frames[0].TimestampSeconds, 0.000001);
+        Assert.AreEqual(30L, frames[0].FrameIndex);
+        Assert.AreEqual(31L, frames[1].FrameIndex);
+    }
+
+    private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp, long index) =>
+        new(timestamp, new Bitmap(4, 2), source, index);
 
     private static void InterlockedMax(ref int target, int value)
     {

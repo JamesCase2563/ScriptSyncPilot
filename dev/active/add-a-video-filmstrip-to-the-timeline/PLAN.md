@@ -23,10 +23,12 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 
 - Use a persistent FFmpeg thumbnail worker for extraction. Keep mpv responsible for playback and selected-frame seeking; do not use mpv screenshots as the filmstrip extraction path.
 - Use 16:9 thumbnail images with a minimum target of approximately 130×73px and an initial filmstrip row of approximately 84–90px. Preserve SBS usability by cropping the selected eye to 16:9 before scaling rather than shrinking the full side-by-side frame into one tile.
+- Use an explicit filmstrip layout choice of `No SBS`, `Left`, `Right`, `Top`, or `Bottom`; default to `No SBS` and remember only the last global choice, not per-movie preferences.
+- Use 6px horizontal spacing, 4–6px vertical padding, an 84–90px row, a 2px selection border with a subtle overlay and timestamp affordance, and horizontal scrolling at narrow widths; never shrink thumbnails below 130px.
 
 ## Remaining decisions to settle before implementation
 
-- Define the final filmstrip row spacing, selected-frame styling, narrow-window behavior, and configured SBS eye choice; the initial size/aspect decision is recorded above.
+- Define any remaining implementation details for the settled row spacing, selected-frame styling, narrow-window behavior, and configured SBS eye choice; the product decisions are recorded above.
 - Decide whether extraction requests are keyed by exact frame timestamp or a stable sampling interval derived from zoom.
 - Define cancellation and stale-result rules when the user scrolls, zooms, changes media, detaches, or closes the editor.
 - Decide whether frame selection pauses an already-playing session or only seeks while preserving its prior pause state.

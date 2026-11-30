@@ -55,7 +55,47 @@ Use a 16:9 thumbnail tile with a minimum image size of approximately **130×73 p
 
 The tile width should not be reduced below 130px on the normal 1920×1080, 55-inch-at-4m workflow. If the window becomes narrower, prefer horizontal scrolling or fewer visible samples over shrinking thumbnails below the minimum. A user-controlled larger thumbnail size may be added later.
 
-For side-by-side 3D sources, do not scale the complete SBS image into a 16:9 tile: that would make each eye unnaturally narrow. The extraction/display pipeline should crop the selected eye region to a 16:9 frame before scaling to the tile. The initial implementation should define a single configured eye choice, with left-eye as the default unless the existing player configuration provides a more authoritative choice. Automatic SBS detection and eye switching can remain follow-up work.
+For stereo sources, do not scale the complete two-eye image into a 16:9 tile: that would make each eye unnaturally narrow. The extraction/display pipeline should crop the selected eye region to a 16:9 frame before scaling to the tile. SBS/layout correction is opt-in; ordinary single-view video is the default.
+
+## Layout and SBS decisions
+
+### Row spacing
+
+- **Compact:** 2–4px gaps and 4px outer padding. Maximizes thumbnail count but can feel crowded.
+- **Comfortable:** 6–8px gaps and 6px outer padding. Easier to distinguish and select frames; recommended.
+- **Card-style:** 10–12px gaps with labels beneath each thumbnail. Clear, but consumes too much timeline height.
+
+Decision: use 6px horizontal spacing, 4–6px vertical padding, and an 84–90px filmstrip row.
+
+### Selected-frame styling
+
+- **Accent border only:** Minimal distraction, but potentially hard to see.
+- **Accent border plus translucent overlay:** Clear while preserving the image; recommended.
+- **Enlarged selected thumbnail:** More obvious, but can disrupt alignment and cause layout movement.
+- **Border plus timestamp label:** Best for authoring accuracy when combined with a tooltip or small timestamp label.
+
+Decision: use a 2px accent border, a subtle overlay, and a visible timestamp tooltip or compact label. Selection must never modify the script by itself.
+
+### Narrow-window behavior
+
+- Shrinking below 130px preserves visible quantity but violates the minimum visibility target.
+- Keeping 130px minimum and horizontally scrolling preserves usability; recommended.
+- Reducing sample density preserves the visible time range but can make context sparse.
+- Hiding the filmstrip below a minimum window width is simple, but loses the feature.
+
+Decision: keep thumbnails at least 130px wide, use horizontal scrolling, and reduce sample density rather than shrinking tiles.
+
+### SBS eye choice
+
+- **No SBS correction:** Treat the source as an ordinary video; this is the default.
+- **Left eye:** Crop the left half of a side-by-side source.
+- **Right eye:** Crop the right half of a side-by-side source.
+- **Top eye:** Crop the top half of a top-and-bottom source.
+- **Bottom eye:** Crop the bottom half of a top-and-bottom source.
+- **Both eyes side-by-side:** Preserve source information but make each eye too narrow for a 130×73 tile; not planned initially.
+- **Automatic detection:** Convenient, but unreliable across containers and player configurations; not planned initially.
+
+Recommended initial behavior: provide an explicit `No SBS`, `Left`, `Right`, `Top`, and `Bottom` choice. Default to `No SBS`, persist the last global choice for the editor, and do not introduce per-movie preference storage yet.
 
 ## Initial implementation shape
 

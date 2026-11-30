@@ -18,6 +18,8 @@ internal enum FilmstripFrameVisualState
 internal sealed class FilmstripControl : Control
 {
     public const int DefaultHeight = 88;
+    public const int ThumbnailWidth = 130;
+    public const int ThumbnailHeight = 73;
     private const int MaximumTrackedFrameStates = 1024;
     private double _viewStartSeconds;
     private double _pixelsPerSecond = 100;
@@ -128,12 +130,16 @@ internal sealed class FilmstripControl : Control
         var lastSecond = Math.Min(_durationSeconds, _viewStartSeconds + bounds.Width / _pixelsPerSecond);
         for (var second = firstSecond; second <= lastSecond; second++)
         {
-            var x = (int)Math.Round((second - _viewStartSeconds) * _pixelsPerSecond);
-            if (x < 0 || x >= bounds.Width) continue;
+            var centerX = (int)Math.Round((second - _viewStartSeconds) * _pixelsPerSecond);
+            if (centerX + ThumbnailWidth / 2 < 0 || centerX - ThumbnailWidth / 2 >= bounds.Width) continue;
             var state = _unavailable
                 ? FilmstripFrameVisualState.Unavailable
                 : _states.GetValueOrDefault(second * 1000, FilmstripFrameVisualState.Loading);
-            var tile = new Rectangle(x + 2, 8, Math.Max(1, (int)Math.Round(_pixelsPerSecond) - 4), bounds.Height - 16);
+            var tile = new Rectangle(
+                centerX - ThumbnailWidth / 2,
+                Math.Max(0, (bounds.Height - ThumbnailHeight) / 2),
+                ThumbnailWidth,
+                ThumbnailHeight);
             if (_frames.TryGetValue(second * 1000, out var frame) && !frame.IsDisposed)
             {
                 e.Graphics.DrawImage(frame.Image, tile);
@@ -149,7 +155,7 @@ internal sealed class FilmstripControl : Control
             }
             using var fill = new SolidBrush(GetStateColor(state));
             e.Graphics.FillRectangle(fill, tile);
-            e.Graphics.DrawLine(marker, x, 8, x, bounds.Height - 8);
+            e.Graphics.DrawLine(marker, centerX, tile.Top, centerX, tile.Bottom);
             if (_selectedTimestampMilliseconds == second * 1000)
             {
                 using var selectedPen = new Pen(SystemColors.Highlight, 2);

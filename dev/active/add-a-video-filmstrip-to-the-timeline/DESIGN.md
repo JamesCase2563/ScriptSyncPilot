@@ -2,9 +2,9 @@
 
 **Issue** · [#78 — Add a Video Filmstrip to the Timeline](https://github.com/JamesCase2563/ScriptSyncPilot/issues/78)
 
-**Status** · Decision recommendation
+**Status** · Decision recorded
 
-## Recommendation
+## Decision 1 — extraction strategy
 
 Use a persistent FFmpeg thumbnail worker for filmstrip extraction. Keep mpv as the playback/navigation authority, but do not use mpv screenshots as the thumbnail-generation mechanism.
 
@@ -13,6 +13,8 @@ The responsibilities should remain separate:
 - FFmpeg extracts timestamped, low-resolution thumbnail frames.
 - The editor caches and paints those frames beside the timeline.
 - mpv IPC remains responsible for seeking or navigating playback when a thumbnail is selected.
+
+This decision is accepted for implementation. FFmpeg should be run as a long-lived worker for the current media file, with bounded request queues, cancellation, visible-range prefetch, and explicit process disposal. The worker should not launch one process per thumbnail.
 
 ## Options considered
 

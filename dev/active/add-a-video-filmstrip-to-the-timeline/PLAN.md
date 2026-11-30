@@ -19,9 +19,12 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 - Handle missing media, unsupported extraction, malformed frames, slow extraction, and mpv/player detachment without blocking ordinary timeline editing.
 - Keep the filmstrip optional and visually subordinate to the script track; it must not obscure action points, playhead, value bar, or scrollbar interaction.
 
-## Open decisions to settle before implementation
+## Settled decisions
 
-- Choose the thumbnail source: mpv screenshots over IPC, a local frame-extraction process, or another existing media path. Prefer reuse over introducing a second decoder unless the existing path cannot provide bounded timestamped frames.
+- Use a persistent FFmpeg thumbnail worker for extraction. Keep mpv responsible for playback and selected-frame seeking; do not use mpv screenshots as the filmstrip extraction path.
+
+## Remaining decisions to settle before implementation
+
 - Define the filmstrip row height, thumbnail aspect ratio, spacing, selected-frame styling, and behavior at narrow windows.
 - Decide whether extraction requests are keyed by exact frame timestamp or a stable sampling interval derived from zoom.
 - Define cancellation and stale-result rules when the user scrolls, zooms, changes media, detaches, or closes the editor.
@@ -32,7 +35,7 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 ### 1. Establish the media-frame contract
 
 - [ ] Inspect the current mpv/session and editor lifecycle APIs for an appropriate timestamped-frame request path.
-- [ ] Select and document the supported extraction strategy, required external capabilities, and failure contract.
+- [x] Select and document the supported extraction strategy, required external capabilities, and failure contract: use a persistent FFmpeg worker with bounded requests and cancellation; mpv remains the playback/navigation authority.
 - [ ] Define a small frame model containing timestamp, image payload/reference, dimensions, and source/session identity.
 - [ ] Define cancellation, stale-result, detach, replacement, and disposal behavior before adding UI state.
 

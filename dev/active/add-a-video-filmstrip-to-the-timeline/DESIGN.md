@@ -49,6 +49,21 @@ At the default display zoom, render the full aspect-preserving frame. At higher 
 
 A future enhancement may allow horizontal or vertical crop positioning. The first implementation should use centered cropping to keep the interaction predictable and bounded.
 
+## Decision 3 — frame-accurate extraction
+
+The initial implementation uses frame-accurate extraction only. Every selectable thumbnail carries exact media timestamp/frame identity, and clicking a frame seeks to that stored timestamp and moves the marker to that exact authoring location.
+
+Prefer decoding one bounded contiguous range and returning PTS/frame-index metadata rather than launching one FFmpeg process per frame. Keep the requested range bounded so frame-accurate extraction cannot make the worker unbounded.
+
+If frame-accurate extraction proves too slow during verification, approximate overview thumbnails derived from stable time buckets may be investigated as an optional performance fallback. They must remain visibly distinct from exact selectable frames and must never silently become authoring targets.
+
+## Decision 4 — cancellation, stale results, and pause state
+
+- Assign a monotonically increasing generation to each media/range request. Cancel the previous request when the visible range, zoom, media, SBS choice, or editor lifecycle makes it obsolete.
+- Keep at most a bounded active request and a small prefetch queue. Accept results only when their generation, media identity, and request parameters still match the current state; discard stale results without repainting.
+- Reuse cached frames that remain valid for the current media and extraction settings. Dispose obsolete worker processes and image payloads.
+- Preserve the player’s pause state when a thumbnail is selected: a paused player remains paused, and a playing player continues playing after the exact seek. Selection never toggles play/pause or edits the script.
+
 ## Decision 2 — filmstrip size and aspect ratio
 
 Use a 16:9 thumbnail tile with a minimum image size of approximately **130×73 pixels**. This rounds to the requested roughly 130×75px visible minimum while preserving the movie aspect ratio. The filmstrip row should initially be approximately **84–90px high**, allowing the image plus a small vertical inset, selection outline, and timestamp/selection affordance without reducing the image below the minimum size.
@@ -101,10 +116,23 @@ Recommended initial behavior: provide an explicit `No SBS`, `Left`, `Right`, `To
 
 1. Define a frame result containing media identity, timestamp, image payload, dimensions, and request generation.
 2. Add a persistent FFmpeg worker with bounded concurrency, cancellation, and explicit process disposal.
-3. Decode only the visible timeline range plus a small prefetch margin.
+3. Decode bounded frame-accurate ranges and return exact PTS/frame metadata.
 4. Cache full thumbnail images with bounded capacity and deterministic disposal.
 5. Paint thumbnails using timeline coordinates and an independent display-crop setting.
-6. On thumbnail selection, use the existing mpv pause/seek lifecycle without editing the script.
+6. On thumbnail selection, use the exact frame timestamp metadata with the existing mpv pause/seek lifecycle without editing the script.
+
+## Implementation decisions
+
+1. Place the filmstrip directly below the existing script waveform/track inside `TimelineControl`, above the timeline scrollbar and footer controls.
+2. Start with fixed 130×73px image tiles, an 88px filmstrip row, 6px horizontal spacing, and 5px vertical padding. Keep these as named constants so they can be adjusted without changing the extraction contract.
+3. Paint the selected frame with a 2px system-highlight/accent border, a subtle translucent overlay, and a compact timestamp label or tooltip. Keep the selected state independent from script-action selection.
+4. Sample thumbnails for the visible timeline range, with a small prefetch margin on both sides. The playhead/selected frame may receive priority within that range, but it does not redefine the requested range.
+5. At narrow widths, preserve the 130px minimum tile width and allow horizontal scrolling. Reduce sampling density rather than shrinking tiles.
+6. Add a compact SBS layout dropdown near the filmstrip row. It uses standard WinForms focus, tab order, and dropdown keyboard behavior.
+7. Persist the last global SBS layout choice in `EditorSettings`; do not add per-movie preference storage.
+8. For `Left`, `Right`, `Top`, and `Bottom`, crop the corresponding half of the source frame and stretch that crop to the 16:9 tile. `No SBS` passes the source frame through the normal 16:9 thumbnail scaling path.
+9. Do not add special handling for unusual aspect ratios or invalid SBS media in the first implementation. Use the normal failure/placeholder path and revisit only if real media exposes a problem.
+10. The SBS dropdown is reachable by Tab and otherwise follows standard Windows Forms behavior; no additional custom shortcut is required.
 
 ## Constraints
 

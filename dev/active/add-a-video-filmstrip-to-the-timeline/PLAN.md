@@ -24,14 +24,16 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 - Use a persistent FFmpeg thumbnail worker for extraction. Keep mpv responsible for playback and selected-frame seeking; do not use mpv screenshots as the filmstrip extraction path.
 - Use 16:9 thumbnail images with a minimum target of approximately 130×73px and an initial filmstrip row of approximately 84–90px. Preserve SBS usability by cropping the selected eye to 16:9 before scaling rather than shrinking the full side-by-side frame into one tile.
 - Use an explicit filmstrip layout choice of `No SBS`, `Left`, `Right`, `Top`, or `Bottom`; default to `No SBS` and remember only the last global choice, not per-movie preferences.
-- Use 6px horizontal spacing, 4–6px vertical padding, an 84–90px row, a 2px selection border with a subtle overlay and timestamp affordance, and horizontal scrolling at narrow widths; never shrink thumbnails below 130px.
+- Place the filmstrip below the waveform; use fixed 130×73px tiles, an 88px row, 6px spacing, 5px vertical padding, a 2px selection border/overlay with timestamp affordance, and horizontal scrolling at narrow widths.
+- Sample the visible timeline range with a small prefetch margin; prioritize the playhead/selected frame within that range without making it the range anchor.
+- Add a standard Tab-reachable SBS dropdown near the filmstrip, persist the last global choice in `EditorSettings`, and support `No SBS`, `Left`, `Right`, `Top`, and `Bottom` by cropping the selected half and stretching it to 16:9.
+- Use frame-accurate extraction only for the initial implementation, preserving exact decoded frame timestamps/frame identity for every selectable thumbnail. If performance is insufficient, investigate approximate stable-bucket overview thumbnails later as an optional fallback.
+- Use generation-based cancellation and stale-result suppression for media/range changes, with a bounded active request and small prefetch queue.
+- Preserve the player’s pause state when a thumbnail is selected: seek exactly without toggling playback.
 
-## Remaining decisions to settle before implementation
+## Remaining implementation decisions
 
-- Define any remaining implementation details for the settled row spacing, selected-frame styling, narrow-window behavior, and configured SBS eye choice; the product decisions are recorded above.
-- Decide whether extraction requests are keyed by exact frame timestamp or a stable sampling interval derived from zoom.
-- Define cancellation and stale-result rules when the user scrolls, zooms, changes media, detaches, or closes the editor.
-- Decide whether frame selection pauses an already-playing session or only seeks while preserving its prior pause state.
+No product decisions remain open for the initial filmstrip scope.
 
 ## Milestones
 
@@ -40,12 +42,13 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 - [ ] Inspect the current mpv/session and editor lifecycle APIs for an appropriate timestamped-frame request path.
 - [x] Select and document the supported extraction strategy, required external capabilities, and failure contract: use a persistent FFmpeg worker with bounded requests and cancellation; mpv remains the playback/navigation authority.
 - [ ] Define a small frame model containing timestamp, image payload/reference, dimensions, and source/session identity.
-- [ ] Define cancellation, stale-result, detach, replacement, and disposal behavior before adding UI state.
+- [x] Define cancellation, stale-result, detach, replacement, and disposal behavior before adding UI state: use request generations, cancellation, bounded queueing, and current-state validation before accepting results.
 
 ### 2. Add bounded thumbnail loading and caching
 
 - [ ] Implement a bounded cache keyed by media identity and normalized timestamp/sample interval.
 - [ ] Schedule only visible or near-visible frame requests, with cancellation and bounded concurrency.
+- [ ] Support bounded frame-accurate requests and preserve exact PTS/frame metadata for every selectable thumbnail.
 - [ ] Coalesce duplicate requests and discard results from obsolete media/session/range generations.
 - [ ] Keep image ownership/disposal explicit so repeated zooming and scrolling cannot leak bitmaps.
 - [ ] Add deterministic tests for cache hits, eviction, request coalescing, cancellation, stale results, failures, and disposal.
@@ -61,8 +64,9 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 ### 4. Add frame selection and navigation
 
 - [ ] Select a frame with clear visual feedback and expose its exact timestamp.
+- [ ] Move the timeline marker and seek target from the selected frame's exact timestamp metadata, not from a rounded screen-coordinate estimate.
 - [ ] Route selection through the existing mpv pause/seek/session lifecycle APIs.
-- [ ] Define and test behavior for paused, playing, detached, failed, and replaced sessions.
+- [x] Define and test behavior for paused, playing, detached, failed, and replaced sessions, preserving the player’s pause state during exact thumbnail seeks.
 - [ ] Ensure selection alone does not edit the script, selection state, undo history, or dirty state.
 - [ ] Leave explicit point creation/update integration for Issue #79.
 
@@ -79,3 +83,8 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 - [ ] Investigate whether authors benefit from horizontal or vertical crop positioning when thumbnail display zoom is greater than 1×.
 - [ ] If useful and bounded, optionally add a simple crop-position control while retaining centered cropping as the default and fallback.
 - [ ] Verify that crop-position changes repaint cached thumbnails without triggering new FFmpeg extraction, increasing cache size, or affecting timeline timestamps.
+
+### Optional investigation — approximate overview fallback
+
+- [ ] If frame-accurate extraction is too slow in verification, investigate stable time-bucket thumbnails as a performance fallback.
+- [ ] Keep approximate thumbnails visibly distinct and never use them as exact frame-authoring targets without an explicit user action and exact-frame request.

@@ -149,8 +149,7 @@ public sealed class MainForm : Form
             SyncFilmstripViewport();
             RequestFilmstripVisibleRange();
         };
-        _filmstrip.FrameSelected += seconds =>
-            _thumbnailStatusLabel.Text = $"  Thumbnail: {seconds:0.###} s";
+        _filmstrip.FrameSelected += OnFilmstripFrameSelected;
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
         _timeline.ZoomChanged += (_, _) => SyncZoomSlider();
@@ -239,6 +238,15 @@ public sealed class MainForm : Form
             _timeline.ViewStartSeconds,
             _timeline.PixelsPerSecond,
             _timeline.DurationSeconds);
+    }
+
+    private void OnFilmstripFrameSelected(double exactTimestampSeconds)
+    {
+        // The timestamp comes from FilmstripFrame metadata, not from the
+        // clicked screen coordinate. Keep the marker exact even when detached.
+        _timeline.SetPlayheadAtFollowAnchor(exactTimestampSeconds);
+        _thumbnailStatusLabel.Text = $"  Thumbnail: {exactTimestampSeconds:0.###} s";
+        OnSeekRequested(exactTimestampSeconds);
     }
 
     private void RequestFilmstripVisibleRange()

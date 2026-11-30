@@ -67,7 +67,7 @@ No product decisions remain open for the initial filmstrip scope.
 ### 4. Add frame selection and navigation
 
 - [x] Select a frame with clear visual feedback and expose its exact timestamp. Filmstrip selection uses the cached frame metadata, draws a highlight and timestamp label, and exposes the exact value through `FrameSelected`.
-- [ ] Move the timeline marker and seek target from the selected frame's exact timestamp metadata, not from a rounded screen-coordinate estimate.
+- [x] Move the timeline marker and seek target from the selected frame's exact timestamp metadata, not from a rounded screen-coordinate estimate. Selection calls `SetPlayheadAtFollowAnchor` and the existing seek path with the cached frame timestamp.
 - [ ] Route selection through the existing mpv pause/seek/session lifecycle APIs.
 - [x] Define and test behavior for paused, playing, detached, failed, and replaced sessions, preserving the player’s pause state during exact thumbnail seeks.
 - [ ] Ensure selection alone does not edit the script, selection state, undo history, or dirty state.

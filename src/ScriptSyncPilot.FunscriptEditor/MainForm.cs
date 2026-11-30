@@ -140,6 +140,7 @@ public sealed class MainForm : Form
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.ScriptChanged += (_, _) => UpdateTitle();
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
+        _timeline.ViewChanged += (_, _) => SyncFilmstripViewport();
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
         _timeline.ZoomChanged += (_, _) => SyncZoomSlider();
@@ -187,6 +188,7 @@ public sealed class MainForm : Form
         _timeline.NavigationAvailabilityChanged += (_, _) => UpdatePointNavigationButtons();
         UpdatePointNavigationButtons();
         UpdateKeypadModeIndicator();
+        SyncFilmstripViewport();
 
         foreach (var button in new[] { _launchButton, _attachButton, _playPauseButton, _resetSpeedButton,
             _back10SButton, _back1SButton, _backFrameButton, _forwardFrameButton, _forward1SButton, _forward10SButton,
@@ -218,6 +220,14 @@ public sealed class MainForm : Form
         };
 
         MouseDown += (_, _) => _timeline.Focus();
+    }
+
+    private void SyncFilmstripViewport()
+    {
+        _filmstrip.UpdateViewport(
+            _timeline.ViewStartSeconds,
+            _timeline.PixelsPerSecond,
+            _timeline.DurationSeconds);
     }
 
     private Control BuildMenu()

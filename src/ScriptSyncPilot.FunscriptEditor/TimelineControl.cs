@@ -63,6 +63,7 @@ public sealed class TimelineControl : Control
     public event EventHandler? PlayPauseRequested;
     public event EventHandler? ScriptChanged;
     public event EventHandler? ZoomChanged;
+    public event EventHandler? ViewChanged;
     public event EventHandler? NavigationAvailabilityChanged;
     public event Action<TimelineMovementReadout?>? MovementReadoutChanged;
     public event EventHandler? SpeedColorScaleChanged;
@@ -96,6 +97,12 @@ public sealed class TimelineControl : Control
 
     [System.ComponentModel.Browsable(false)]
     public double PlayheadSeconds => _playheadSeconds;
+
+    [System.ComponentModel.Browsable(false)]
+    public double ViewStartSeconds => _viewStartSeconds;
+
+    [System.ComponentModel.Browsable(false)]
+    public double MediaDurationSeconds => _mediaDurationSeconds;
 
     /// <summary>Horizontal client coordinate where eligible playback updates hold the playhead.</summary>
     [System.ComponentModel.Browsable(false)]
@@ -167,6 +174,7 @@ public sealed class TimelineControl : Control
         {
             if (_suppressScrollEvent) return;
             _viewStartSeconds = _scrollBar.Value / _scrollbarUnitsPerSecond - ViewportSeconds();
+            ViewChanged?.Invoke(this, EventArgs.Empty);
             Invalidate();
         };
     }
@@ -449,6 +457,7 @@ public sealed class TimelineControl : Control
         ClampViewStart();
         UpdateScrollBar();
         ZoomChanged?.Invoke(this, EventArgs.Empty);
+        ViewChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
 
@@ -467,6 +476,7 @@ public sealed class TimelineControl : Control
         SetFollowAnchorX(TimeToX(_playheadSeconds));
         UpdateScrollBar();
         ZoomChanged?.Invoke(this, EventArgs.Empty);
+        ViewChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
 
@@ -479,6 +489,7 @@ public sealed class TimelineControl : Control
         SetFollowAnchorX(TimeToX(_playheadSeconds));
         UpdateScrollBar();
         ZoomChanged?.Invoke(this, EventArgs.Empty);
+        ViewChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
 
@@ -1009,6 +1020,7 @@ public sealed class TimelineControl : Control
         _viewStartSeconds = _panStartSeconds - (clientX - startX) / _pixelsPerSecond;
         ClampViewStart();
         UpdateScrollBar();
+        ViewChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
         return true;
     }

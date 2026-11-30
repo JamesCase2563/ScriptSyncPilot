@@ -58,7 +58,7 @@ No product decisions remain open for the initial filmstrip scope.
 ### 3. Integrate the filmstrip with the timeline
 
 - [x] Add the filmstrip row without changing existing script-track coordinate semantics or keyboard routing. The dedicated non-focusable filmstrip surface is docked below the existing timeline control; timeline input and coordinate calculations remain local to `TimelineControl`.
-- [ ] Keep thumbnails aligned through zoom, horizontal scrolling, duration changes, and media replacement.
+- [x] Keep thumbnails aligned through zoom, horizontal scrolling, duration changes, and media replacement. The filmstrip receives the timeline’s view start, pixels-per-second, and duration through a dedicated view-change event and uses the same time-to-client transform.
 - [ ] Render loading, unavailable, and failed-frame states without blocking points, playhead, value bar, or scrollbar use.
 - [ ] Preserve responsive interaction under rapid scrolling/zooming and bounded memory under long media.
 - [ ] Add focused WinForms rendering/layout and coordinate-alignment tests.

@@ -28,6 +28,7 @@ public sealed class MainForm : Form
         MinimumSize = new Size(0, 220),
     };
     private readonly FilmstripControl _filmstrip = new();
+    private readonly FilmstripFramePipeline _filmstripPipeline;
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 90 };
     private readonly Label _movementReadoutContext = CreateReadoutLabel(ContentAlignment.MiddleLeft);
     private readonly Label _incomingRelation = CreateReadoutLabel(ContentAlignment.MiddleLeft);
@@ -98,6 +99,8 @@ public sealed class MainForm : Form
     private MpvSession? _pendingKeyboardSpeedSession;
     private bool _keyboardSpeedWriteActive;
     private long _keyboardSpeedGeneration;
+    private long _filmstripMediaGeneration;
+    private long _filmstripRangeGeneration;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -108,6 +111,7 @@ public sealed class MainForm : Form
     internal MainForm(EditorSettings settings, Func<bool>? confirmDiscardChanges = null)
     {
         _settings = settings;
+        _filmstripPipeline = new FilmstripFramePipeline(_filmstrip);
         _timeline.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -140,7 +144,13 @@ public sealed class MainForm : Form
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.ScriptChanged += (_, _) => UpdateTitle();
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
-        _timeline.ViewChanged += (_, _) => SyncFilmstripViewport();
+        _timeline.ViewChanged += (_, _) =>
+        {
+            SyncFilmstripViewport();
+            RequestFilmstripVisibleRange();
+        };
+        _filmstrip.FrameSelected += seconds =>
+            _thumbnailStatusLabel.Text = $"  Thumbnail: {seconds:0.###} s";
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
         _timeline.ZoomChanged += (_, _) => SyncZoomSlider();
@@ -217,6 +227,7 @@ public sealed class MainForm : Form
             _settings.Save();
             if (_wheelFilter is not null) Application.RemoveMessageFilter(_wheelFilter);
             ShutdownPlayback();
+            _filmstripPipeline.Dispose();
         };
 
         MouseDown += (_, _) => _timeline.Focus();
@@ -228,6 +239,32 @@ public sealed class MainForm : Form
             _timeline.ViewStartSeconds,
             _timeline.PixelsPerSecond,
             _timeline.DurationSeconds);
+    }
+
+    private void RequestFilmstripVisibleRange()
+    {
+        if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
+            || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
+            return;
+
+        var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
+        var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
+        var rangeGeneration = ++_filmstripRangeGeneration;
+        var requests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+            source,
+            _timeline.ViewStartSeconds,
+            _timeline.ViewStartSeconds + viewportSeconds,
+            1,
+            1,
+            _timeline.DurationSeconds,
+            "NoSbs").Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
+
+        _ = _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests)
+            .ContinueWith(task =>
+            {
+                if (task.IsFaulted && !_isClosing)
+                    _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+            }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private Control BuildMenu()
@@ -880,6 +917,8 @@ public sealed class MainForm : Form
         using var dlg = new OpenFileDialog { Filter = "Video files|*.mp4;*.mkv;*.webm;*.avi;*.mov|All files|*.*" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _videoPathBox.Text = dlg.FileName;
+        _filmstripMediaGeneration++;
+        _filmstrip.ClearFrameStates();
     }
 
     private async Task LaunchMpvAsync()
@@ -1073,6 +1112,7 @@ public sealed class MainForm : Form
         {
             if (!ReferenceEquals(_mpv, session)) return;
             _timeline.UpdateDuration(seconds);
+            RequestFilmstripVisibleRange();
             _timeLabel.Text = $"{session.PositionSeconds:0.000} / {seconds:0.000} s";
         });
     }

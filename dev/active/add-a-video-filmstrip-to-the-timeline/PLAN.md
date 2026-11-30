@@ -62,10 +62,11 @@ No product decisions remain open for the initial filmstrip scope.
 - [x] Render loading, unavailable, and failed-frame states without blocking points, playhead, value bar, or scrollbar use. Filmstrip status is rendered in its separate passive control and does not intercept timeline input.
 - [x] Preserve responsive interaction under rapid scrolling/zooming and bounded memory under long media. Filmstrip repaint requests use WinForms invalidation coalescing, while per-frame visual state is capped at 1024 entries and evicts the least relevant state outside the current viewport.
 - [x] Add focused WinForms rendering/layout and coordinate-alignment tests.
+- [x] Connect the FFmpeg worker and request scheduler to the filmstrip cache, render cached `FilmstripFrame.Image` objects, and transition tiles from loading to ready or failed.
 
 ### 4. Add frame selection and navigation
 
-- [ ] Select a frame with clear visual feedback and expose its exact timestamp.
+- [x] Select a frame with clear visual feedback and expose its exact timestamp. Filmstrip selection uses the cached frame metadata, draws a highlight and timestamp label, and exposes the exact value through `FrameSelected`.
 - [ ] Move the timeline marker and seek target from the selected frame's exact timestamp metadata, not from a rounded screen-coordinate estimate.
 - [ ] Route selection through the existing mpv pause/seek/session lifecycle APIs.
 - [x] Define and test behavior for paused, playing, detached, failed, and replaced sessions, preserving the player’s pause state during exact thumbnail seeks.

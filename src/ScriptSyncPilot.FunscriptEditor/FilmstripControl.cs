@@ -23,7 +23,11 @@ internal sealed class FilmstripControl : Control
     private double _pixelsPerSecond = 100;
     private double _durationSeconds;
     private readonly Dictionary<long, FilmstripFrameVisualState> _states = new();
+    private readonly Dictionary<long, FilmstripFrame> _frames = new();
     private bool _unavailable;
+    private long? _selectedTimestampMilliseconds;
+
+    public event Action<double>? FrameSelected;
 
     public FilmstripControl()
     {
@@ -41,6 +45,7 @@ internal sealed class FilmstripControl : Control
     internal double PixelsPerSecond => _pixelsPerSecond;
     internal double DurationSeconds => _durationSeconds;
     internal int TrackedStateCount => _states.Count;
+    internal double? SelectedTimestampSeconds => _selectedTimestampMilliseconds / 1000.0;
 
     public void UpdateViewport(double viewStartSeconds, double pixelsPerSecond, double durationSeconds)
     {
@@ -79,7 +84,29 @@ internal sealed class FilmstripControl : Control
     public void ClearFrameStates()
     {
         _states.Clear();
+        _frames.Clear();
+        _selectedTimestampMilliseconds = null;
         Invalidate();
+    }
+
+    public void SetFrame(FilmstripCacheKey key, FilmstripFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        _frames[key.TimestampMilliseconds] = frame;
+        Invalidate();
+    }
+
+    public void PublishFrame(FilmstripCacheKey key, FilmstripFrame frame, FilmstripFrameVisualState state)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(() => PublishFrame(key, frame, state))); }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        SetFrame(key, frame);
+        SetFrameState(key.TimestampMilliseconds / 1000.0, state);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -107,13 +134,47 @@ internal sealed class FilmstripControl : Control
                 ? FilmstripFrameVisualState.Unavailable
                 : _states.GetValueOrDefault(second * 1000, FilmstripFrameVisualState.Loading);
             var tile = new Rectangle(x + 2, 8, Math.Max(1, (int)Math.Round(_pixelsPerSecond) - 4), bounds.Height - 16);
+            if (_frames.TryGetValue(second * 1000, out var frame) && !frame.IsDisposed)
+            {
+                e.Graphics.DrawImage(frame.Image, tile);
+                if (_selectedTimestampMilliseconds == second * 1000)
+                {
+                    using var selectedPen = new Pen(SystemColors.Highlight, 2);
+                    e.Graphics.DrawRectangle(selectedPen, tile);
+                    TextRenderer.DrawText(e.Graphics, $"{frame.TimestampSeconds:0.###} s", Font,
+                        new Rectangle(tile.X, tile.Bottom - 18, tile.Width, 18),
+                        Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+                }
+                continue;
+            }
             using var fill = new SolidBrush(GetStateColor(state));
             e.Graphics.FillRectangle(fill, tile);
             e.Graphics.DrawLine(marker, x, 8, x, bounds.Height - 8);
+            if (_selectedTimestampMilliseconds == second * 1000)
+            {
+                using var selectedPen = new Pen(SystemColors.Highlight, 2);
+                e.Graphics.DrawRectangle(selectedPen, tile);
+            }
             using var textBrush = new SolidBrush(Color.FromArgb(190, 190, 190));
             TextRenderer.DrawText(e.Graphics, GetStateText(state), Font, tile, Color.FromArgb(190, 190, 190),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || _frames.Count == 0) return;
+
+        var seconds = _viewStartSeconds + e.X / _pixelsPerSecond;
+        var selected = _frames.Values
+            .OrderBy(frame => Math.Abs(frame.TimestampSeconds - seconds))
+            .FirstOrDefault();
+        if (selected is null) return;
+
+        _selectedTimestampMilliseconds = (long)Math.Round(selected.TimestampSeconds * 1000);
+        Invalidate();
+        FrameSelected?.Invoke(selected.TimestampSeconds);
     }
 
     private static Color GetStateColor(FilmstripFrameVisualState state) => state switch

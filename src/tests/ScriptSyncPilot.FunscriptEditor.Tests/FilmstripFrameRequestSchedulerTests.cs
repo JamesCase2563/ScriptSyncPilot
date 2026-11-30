@@ -69,6 +69,23 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public async Task Scheduler_CoalescesEquivalentRequests()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(2);
+        var source = new FilmstripSourceIdentity("movie.mkv", 7);
+        var request = new FilmstripFrameRequest(source, 1.25, 0.5, "NoSbs", 3);
+        var count = 0;
+
+        await scheduler.ScheduleAsync([request, request, request], (_, _) =>
+        {
+            Interlocked.Increment(ref count);
+            return Task.CompletedTask;
+        });
+
+        Assert.AreEqual(1, count);
+    }
+
+    [TestMethod]
     public void FrameRange_RejectsUnboundedOrReversedRequests()
     {
         var source = new FilmstripSourceIdentity("movie.mkv", 1);

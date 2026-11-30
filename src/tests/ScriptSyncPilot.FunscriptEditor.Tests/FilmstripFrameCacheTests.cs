@@ -35,6 +35,7 @@ public sealed class FilmstripFrameCacheTests
 
         Assert.AreEqual(2, cache.Count);
         Assert.IsFalse(cache.TryGet(Key(source, 1), out _));
+        Assert.IsTrue(second.IsDisposed, "Evicted frames must release their bitmap ownership.");
         Assert.IsTrue(firstBitmap.Width > 0, "The recently used frame should remain owned by the cache.");
     }
 
@@ -44,12 +45,18 @@ public sealed class FilmstripFrameCacheTests
         using var cache = new FilmstripFrameCache(1);
         var source = new FilmstripSourceIdentity("movie.mkv", 1);
         var key = Key(source, 0);
-        using var replacement = CreateFrame(source, 0);
-        cache.Put(key, CreateFrame(source, 0));
+        var replacement = CreateFrame(source, 0);
+        var original = CreateFrame(source, 0);
+        cache.Put(key, original);
         cache.Put(key, replacement);
 
         Assert.IsTrue(cache.TryGet(key, out var actual));
         Assert.AreSame(replacement, actual);
+        Assert.IsTrue(original.IsDisposed);
+        Assert.IsFalse(replacement.IsDisposed);
+
+        cache.Clear();
+        Assert.IsTrue(replacement.IsDisposed);
     }
 
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>

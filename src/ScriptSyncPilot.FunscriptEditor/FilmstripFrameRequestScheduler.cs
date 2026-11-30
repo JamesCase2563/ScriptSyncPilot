@@ -4,7 +4,8 @@ internal readonly record struct FilmstripFrameRequest(
     FilmstripSourceIdentity Source,
     double TimestampSeconds,
     double SampleIntervalSeconds,
-    string PresentationMode);
+    string PresentationMode,
+    long RangeGeneration = 0);
 
 internal sealed record FilmstripFrameRangeRequest
 {
@@ -150,8 +151,11 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
         using var concurrency = new SemaphoreSlim(_maxConcurrency, _maxConcurrency);
         try
         {
-            var tasks = requests.Select(async request =>
+            var tasks = requests.Distinct().Select(async request =>
             {
+                // A range can contain the same timestamp more than once after
+                // overlapping viewport/prefetch calculations.  The caller's
+                // callback is only invoked for the first equivalent request.
                 await concurrency.WaitAsync(batch.Token).ConfigureAwait(false);
                 try
                 {
@@ -173,6 +177,14 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
             batch.Dispose();
         }
     }
+
+    /// <summary>
+    /// Returns whether a callback result still belongs to the active batch.
+    /// Workers should check this before publishing decoded frames, since an
+    /// already-running decode may observe cancellation only after it returns.
+    /// </summary>
+    public bool IsCurrent(CancellationToken batchToken) =>
+        !batchToken.IsCancellationRequested && !_disposed;
 
     public void Dispose()
     {

@@ -12,6 +12,7 @@ internal sealed record FilmstripSourceIdentity(string MediaPath, long Generation
 /// </summary>
 internal sealed class FilmstripFrame : IDisposable
 {
+    private bool _disposed;
     public FilmstripFrame(
         double timestampSeconds,
         Bitmap image,
@@ -40,5 +41,12 @@ internal sealed class FilmstripFrame : IDisposable
     public int Height { get; }
     public FilmstripSourceIdentity Source { get; }
 
-    public void Dispose() => Image.Dispose();
+    internal bool IsDisposed => _disposed;
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Image.Dispose();
+    }
 }

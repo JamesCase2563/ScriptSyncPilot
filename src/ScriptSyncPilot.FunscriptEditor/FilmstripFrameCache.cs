@@ -72,9 +72,19 @@ internal sealed class FilmstripFrameCache : IDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(frame);
+        if (frame.IsDisposed)
+            throw new ObjectDisposedException(nameof(frame));
 
-        if (_entries.Remove(key, out var existing))
+        if (_entries.TryGetValue(key, out var existing))
         {
+            if (ReferenceEquals(existing.Value.Frame, frame))
+            {
+                _lru.Remove(existing);
+                _lru.AddFirst(existing);
+                return;
+            }
+
+            _entries.Remove(key);
             _lru.Remove(existing);
             existing.Value.Frame.Dispose();
         }

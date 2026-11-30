@@ -27,6 +27,7 @@ public sealed class MainForm : Form
         Dock = DockStyle.Fill,
         MinimumSize = new Size(0, 220),
     };
+    private readonly FilmstripControl _filmstrip = new();
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 90 };
     private readonly Label _movementReadoutContext = CreateReadoutLabel(ContentAlignment.MiddleLeft);
     private readonly Label _incomingRelation = CreateReadoutLabel(ContentAlignment.MiddleLeft);
@@ -121,6 +122,7 @@ public sealed class MainForm : Form
         _pipeBox.Text = _settings.MpvIpcPipe;
 
         Controls.Add(_timeline);
+        Controls.Add(_filmstrip);
         Controls.Add(BuildTimelineFooter());
         Controls.Add(BuildZoomBar());
         Controls.Add(BuildTransportBar());

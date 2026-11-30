@@ -1,0 +1,57 @@
+using System.Drawing;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ScriptSyncPilot.FunscriptEditor;
+
+namespace ScriptSyncPilot.FunscriptEditor.Tests;
+
+[TestClass]
+public sealed class FilmstripControlTests
+{
+    [TestMethod]
+    public void Layout_UsesDedicatedRowAndDoesNotTakeKeyboardFocus()
+    {
+        using var control = new FilmstripControl();
+
+        Assert.AreEqual(FilmstripControl.DefaultHeight, control.Height);
+        Assert.AreEqual(DockStyle.Bottom, control.Dock);
+        Assert.IsFalse(control.TabStop);
+    }
+
+    [TestMethod]
+    public void Viewport_StoresTimelineTransformWithoutRounding()
+    {
+        using var control = new FilmstripControl();
+
+        control.UpdateViewport(-1.25, 137.5, 42.75);
+
+        Assert.AreEqual(-1.25, control.ViewStartSeconds, 0.000001);
+        Assert.AreEqual(137.5, control.PixelsPerSecond, 0.000001);
+        Assert.AreEqual(42.75, control.DurationSeconds, 0.000001);
+    }
+
+    [TestMethod]
+    public void Rendering_AcceptsLoadingUnavailableAndFailedStates()
+    {
+        using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
+        control.UpdateViewport(0, 100, 6);
+        control.SetFrameState(1, FilmstripFrameVisualState.Loading);
+        control.SetFrameState(2, FilmstripFrameVisualState.Failed);
+        control.SetUnavailable(true);
+
+        using var bitmap = new Bitmap(control.Width, control.Height);
+        control.DrawToBitmap(bitmap, control.ClientRectangle);
+
+        Assert.AreEqual(2, control.TrackedStateCount);
+    }
+
+    [TestMethod]
+    public void StateRetention_IsBoundedForLongMedia()
+    {
+        using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
+        control.UpdateViewport(500, 100, 10_000);
+        for (var timestamp = 0; timestamp < 2_000; timestamp++)
+            control.SetFrameState(timestamp, FilmstripFrameVisualState.Ready);
+
+        Assert.IsTrue(control.TrackedStateCount <= 1024);
+    }
+}

@@ -61,7 +61,7 @@ No product decisions remain open for the initial filmstrip scope.
 - [x] Keep thumbnails aligned through zoom, horizontal scrolling, duration changes, and media replacement. The filmstrip receives the timeline’s view start, pixels-per-second, and duration through a dedicated view-change event and uses the same time-to-client transform.
 - [x] Render loading, unavailable, and failed-frame states without blocking points, playhead, value bar, or scrollbar use. Filmstrip status is rendered in its separate passive control and does not intercept timeline input.
 - [x] Preserve responsive interaction under rapid scrolling/zooming and bounded memory under long media. Filmstrip repaint requests use WinForms invalidation coalescing, while per-frame visual state is capped at 1024 entries and evicts the least relevant state outside the current viewport.
-- [ ] Add focused WinForms rendering/layout and coordinate-alignment tests.
+- [x] Add focused WinForms rendering/layout and coordinate-alignment tests.
 
 ### 4. Add frame selection and navigation
 

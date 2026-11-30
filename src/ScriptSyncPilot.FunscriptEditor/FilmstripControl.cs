@@ -37,6 +37,11 @@ internal sealed class FilmstripControl : Control
             | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     }
 
+    internal double ViewStartSeconds => _viewStartSeconds;
+    internal double PixelsPerSecond => _pixelsPerSecond;
+    internal double DurationSeconds => _durationSeconds;
+    internal int TrackedStateCount => _states.Count;
+
     public void UpdateViewport(double viewStartSeconds, double pixelsPerSecond, double durationSeconds)
     {
         _viewStartSeconds = double.IsFinite(viewStartSeconds) ? viewStartSeconds : 0;

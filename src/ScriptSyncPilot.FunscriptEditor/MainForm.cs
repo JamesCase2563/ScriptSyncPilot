@@ -294,6 +294,7 @@ public sealed class MainForm : Form
             : _ffmpegAvailable
                 ? "  Thumbnails: ready"
                 : "  Thumbnails: unavailable (FFmpeg not found)";
+        _filmstrip.SetUnavailable(!_settings.VideoThumbnailsEnabled || !_ffmpegAvailable);
     }
 
     private void OpenMovementSpeedPreferences()

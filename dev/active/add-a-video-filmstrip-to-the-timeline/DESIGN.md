@@ -64,6 +64,25 @@ If frame-accurate extraction proves too slow during verification, approximate ov
 - Reuse cached frames that remain valid for the current media and extraction settings. Dispose obsolete worker processes and image payloads.
 - Preserve the player’s pause state when a thumbnail is selected: a paused player remains paused, and a playing player continues playing after the exact seek. Selection never toggles play/pause or edits the script.
 
+## M1.1 investigation — current timestamp/frame boundary
+
+The current `MpvSession` API exposes position, duration, pause, speed, frame-rate observations, absolute/relative seeks, and frame stepping. It does not expose an arbitrary timestamp-to-image/frame request, and the existing screenshot behavior would be tied to mpv's current rendered frame rather than a bounded filmstrip extraction request.
+
+`MainForm` owns the media path in the video-path control, launches mpv with that path when it owns the player, and attaches to an existing IPC pipe when another player owns playback. Attach/detach and session replacement are guarded by the existing playback transition gate and lifetime cancellation token; queued callbacks are accepted only for the current session.
+
+Decision: the filmstrip worker receives the selected video path from the editor and extracts frames independently through the persistent FFmpeg worker. `MpvSession` remains responsible only for exact playback navigation after a thumbnail is selected, using the existing seek/lifecycle path. No second image-extraction command is added to the mpv session API.
+
+## Decision 5 — optional FFmpeg dependency
+
+FFmpeg is an optional enhancement, not a hard runtime dependency. The editor must remain fully usable for script editing, playback, seeking, and existing keyboard controls when FFmpeg is unavailable or disabled.
+
+- Add a global `Enable video thumbnails` setting.
+- Detect the configured FFmpeg executable at startup or when the filmstrip is enabled.
+- Default thumbnails to enabled when FFmpeg is available; otherwise start disabled with a non-blocking explanation.
+- Provide a clear unavailable state and allow the user to configure or retry the FFmpeg executable.
+- If FFmpeg disappears or fails while running, disable/hide the filmstrip gracefully without disrupting the timeline or mpv session.
+- Persist the preference globally, not per movie.
+
 ## Decision 2 — filmstrip size and aspect ratio
 
 Use a 16:9 thumbnail tile with a minimum image size of approximately **130×73 pixels**. This rounds to the requested roughly 130×75px visible minimum while preserving the movie aspect ratio. The filmstrip row should initially be approximately **84–90px high**, allowing the image plus a small vertical inset, selection outline, and timestamp/selection affordance without reducing the image below the minimum size.

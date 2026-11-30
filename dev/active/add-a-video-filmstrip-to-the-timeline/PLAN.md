@@ -30,6 +30,7 @@ Let authors inspect sampled video frames alongside the funscript timeline and na
 - Use frame-accurate extraction only for the initial implementation, preserving exact decoded frame timestamps/frame identity for every selectable thumbnail. If performance is insufficient, investigate approximate stable-bucket overview thumbnails later as an optional fallback.
 - Use generation-based cancellation and stale-result suppression for media/range changes, with a bounded active request and small prefetch queue.
 - Preserve the player’s pause state when a thumbnail is selected: seek exactly without toggling playback.
+- Treat FFmpeg as an optional dependency: detect/configure it, persist a global thumbnail preference, and keep the editor fully usable when thumbnails are disabled or unavailable.
 
 ## Remaining implementation decisions
 
@@ -39,10 +40,11 @@ No product decisions remain open for the initial filmstrip scope.
 
 ### 1. Establish the media-frame contract
 
-- [ ] Inspect the current mpv/session and editor lifecycle APIs for an appropriate timestamped-frame request path.
+- [x] Inspect the current mpv/session and editor lifecycle APIs for an appropriate timestamped-frame request path. The existing session exposes playback state/seeks but not arbitrary frame images; the persistent FFmpeg worker will receive the editor’s selected video path, while mpv remains the exact-seek authority.
 - [x] Select and document the supported extraction strategy, required external capabilities, and failure contract: use a persistent FFmpeg worker with bounded requests and cancellation; mpv remains the playback/navigation authority.
 - [ ] Define a small frame model containing timestamp, image payload/reference, dimensions, and source/session identity.
 - [x] Define cancellation, stale-result, detach, replacement, and disposal behavior before adding UI state: use request generations, cancellation, bounded queueing, and current-state validation before accepting results.
+- [ ] Define FFmpeg discovery/configuration, the global enable setting, and unavailable/failure UI without coupling ordinary timeline editing to the worker.
 
 ### 2. Add bounded thumbnail loading and caching
 

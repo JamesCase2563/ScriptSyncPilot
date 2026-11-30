@@ -48,8 +48,8 @@ No product decisions remain open for the initial filmstrip scope.
 
 ### 2. Add bounded thumbnail loading and caching
 
-- [ ] Implement a bounded cache keyed by media identity and normalized timestamp/sample interval.
-- [ ] Schedule only visible or near-visible frame requests, with cancellation and bounded concurrency.
+- [x] Implement a bounded cache keyed by media identity and normalized timestamp/sample interval.
+- [x] Schedule only visible or near-visible frame requests, with cancellation and bounded concurrency.
 - [ ] Support bounded frame-accurate requests and preserve exact PTS/frame metadata for every selectable thumbnail.
 - [ ] Coalesce duplicate requests and discard results from obsolete media/session/range generations.
 - [ ] Keep image ownership/disposal explicit so repeated zooming and scrolling cannot leak bitmaps.

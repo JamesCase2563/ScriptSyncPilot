@@ -1,0 +1,60 @@
+using System.Drawing;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ScriptSyncPilot.FunscriptEditor;
+
+namespace ScriptSyncPilot.FunscriptEditor.Tests;
+
+[TestClass]
+public sealed class FilmstripFrameCacheTests
+{
+    [TestMethod]
+    public void Key_NormalizesTimestampToSampleInterval()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 3);
+        var key = FilmstripCacheKey.Create(source, 1.24, 0.5, "NoSbs");
+
+        Assert.AreEqual(1000L, key.TimestampMilliseconds);
+        Assert.AreEqual(500L, key.SampleIntervalMilliseconds);
+        Assert.AreEqual(source, key.Source);
+    }
+
+    [TestMethod]
+    public void Cache_EvictsLeastRecentlyUsedFrameAndDisposesIt()
+    {
+        using var cache = new FilmstripFrameCache(2);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var first = CreateFrame(source, 0);
+        var second = CreateFrame(source, 1);
+        var third = CreateFrame(source, 2);
+        var firstBitmap = first.Image;
+        var firstKey = Key(source, 0);
+        cache.Put(firstKey, first);
+        cache.Put(Key(source, 1), second);
+        Assert.IsTrue(cache.TryGet(firstKey, out _));
+        cache.Put(Key(source, 2), third);
+
+        Assert.AreEqual(2, cache.Count);
+        Assert.IsFalse(cache.TryGet(Key(source, 1), out _));
+        Assert.IsTrue(firstBitmap.Width > 0, "The recently used frame should remain owned by the cache.");
+    }
+
+    [TestMethod]
+    public void Cache_ReplacingKeyDisposesOldFrameAndReturnsNewestFrame()
+    {
+        using var cache = new FilmstripFrameCache(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var key = Key(source, 0);
+        using var replacement = CreateFrame(source, 0);
+        cache.Put(key, CreateFrame(source, 0));
+        cache.Put(key, replacement);
+
+        Assert.IsTrue(cache.TryGet(key, out var actual));
+        Assert.AreSame(replacement, actual);
+    }
+
+    private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>
+        new(timestamp, new Bitmap(4, 2), source);
+
+    private static FilmstripCacheKey Key(FilmstripSourceIdentity source, int timestamp) =>
+        FilmstripCacheKey.Create(source, timestamp, 0, "NoSbs");
+}

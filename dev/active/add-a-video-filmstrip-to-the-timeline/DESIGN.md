@@ -49,6 +49,14 @@ At the default display zoom, render the full aspect-preserving frame. At higher 
 
 A future enhancement may allow horizontal or vertical crop positioning. The first implementation should use centered cropping to keep the interaction predictable and bounded.
 
+## Decision 2 — filmstrip size and aspect ratio
+
+Use a 16:9 thumbnail tile with a minimum image size of approximately **130×73 pixels**. This rounds to the requested roughly 130×75px visible minimum while preserving the movie aspect ratio. The filmstrip row should initially be approximately **84–90px high**, allowing the image plus a small vertical inset, selection outline, and timestamp/selection affordance without reducing the image below the minimum size.
+
+The tile width should not be reduced below 130px on the normal 1920×1080, 55-inch-at-4m workflow. If the window becomes narrower, prefer horizontal scrolling or fewer visible samples over shrinking thumbnails below the minimum. A user-controlled larger thumbnail size may be added later.
+
+For side-by-side 3D sources, do not scale the complete SBS image into a 16:9 tile: that would make each eye unnaturally narrow. The extraction/display pipeline should crop the selected eye region to a 16:9 frame before scaling to the tile. The initial implementation should define a single configured eye choice, with left-eye as the default unless the existing player configuration provides a more authoritative choice. Automatic SBS detection and eye switching can remain follow-up work.
+
 ## Initial implementation shape
 
 1. Define a frame result containing media identity, timestamp, image payload, dimensions, and request generation.

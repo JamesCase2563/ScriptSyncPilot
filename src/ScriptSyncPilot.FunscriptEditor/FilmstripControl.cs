@@ -18,6 +18,7 @@ internal enum FilmstripFrameVisualState
 internal sealed class FilmstripControl : Control
 {
     public const int DefaultHeight = 88;
+    private const int MaximumTrackedFrameStates = 1024;
     private double _viewStartSeconds;
     private double _pixelsPerSecond = 100;
     private double _durationSeconds;
@@ -54,7 +55,19 @@ internal sealed class FilmstripControl : Control
     {
         if (!double.IsFinite(timestampSeconds) || timestampSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(timestampSeconds));
-        _states[(long)Math.Round(timestampSeconds * 1000)] = state;
+        var timestamp = (long)Math.Round(timestampSeconds * 1000);
+        _states[timestamp] = state;
+        if (_states.Count > MaximumTrackedFrameStates)
+        {
+            // Keep the states nearest the current viewport. This avoids
+            // retaining one entry per frame for long media while preserving
+            // useful feedback during rapid scrolling.
+            var center = _viewStartSeconds + ClientSize.Width / _pixelsPerSecond / 2;
+            var evict = _states.Keys
+                .OrderByDescending(key => Math.Abs(key / 1000.0 - center))
+                .First();
+            _states.Remove(evict);
+        }
         Invalidate();
     }
 

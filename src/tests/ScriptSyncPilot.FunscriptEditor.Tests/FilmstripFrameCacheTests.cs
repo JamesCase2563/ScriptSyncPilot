@@ -109,6 +109,38 @@ public sealed class FilmstripFrameCacheTests
         Assert.IsTrue(cache.BytesUsed <= 32);
     }
 
+    [TestMethod]
+    public void Cache_LeaseDefersBitmapDisposalUntilReleased()
+    {
+        using var cache = new FilmstripFrameCache(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var first = CreateFrame(source, 0);
+        Assert.IsTrue(cache.PutAndAcquire(Key(source, 0), first, out var lease));
+        cache.Put(Key(source, 1), CreateFrame(source, 1));
+
+        Assert.IsFalse(first.IsDisposed);
+        lease!.Dispose();
+        Assert.IsTrue(first.IsDisposed);
+    }
+
+    [TestMethod]
+    public async Task Cache_ConcurrentReadsAndWritesRemainConsistent()
+    {
+        using var cache = new FilmstripFrameCache(16);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+        {
+            for (var index = 0; index < 100; index++)
+            {
+                var key = Key(source, (worker + index) % 24);
+                cache.Put(key, CreateFrame(source, key.TimestampMilliseconds / 1000.0));
+                cache.TryGet(key, out _);
+            }
+        })));
+
+        Assert.IsTrue(cache.Count <= 16);
+    }
+
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>
         new(timestamp, new Bitmap(4, 2), source);
 

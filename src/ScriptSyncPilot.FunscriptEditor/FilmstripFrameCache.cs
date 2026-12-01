@@ -97,6 +97,12 @@ internal sealed class FilmstripFrameCache : IDisposable
         }
     }
 
+    public bool PutAndAcquire(FilmstripCacheKey key, FilmstripFrame frame, out FilmstripFrameLease? lease)
+    {
+        Put(key, frame);
+        return TryAcquire(key, out lease);
+    }
+
     public void Put(FilmstripCacheKey key, FilmstripFrame frame)
     {
         lock (_gate)

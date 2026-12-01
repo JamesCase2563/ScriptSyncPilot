@@ -71,7 +71,7 @@ No product decisions remain open for the initial filmstrip scope.
 - [x] Route selection through the existing mpv pause/seek/session lifecycle APIs. Filmstrip selection calls the existing session-aware seek path, including paused-seek verification, cancellation, detach, replacement, and error handling.
 - [x] Define and test behavior for paused, playing, detached, failed, and replaced sessions, preserving the player’s pause state during exact thumbnail seeks.
 - [x] Ensure selection alone does not edit the script, selection state, undo history, or dirty state. Filmstrip selection only raises `FrameSelected` and updates the playhead/seek target; it does not call script mutation or history APIs.
-- [ ] Leave explicit point creation/update integration for Issue #79.
+- [x] Leave explicit point creation/update integration for Issue #79. Filmstrip selection remains navigation-only in Issue #78.
 
 ### 5. Verify and close
 

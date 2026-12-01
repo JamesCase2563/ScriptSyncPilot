@@ -30,9 +30,9 @@ internal sealed class FilmstripFramePipeline : IDisposable
         {
             var key = FilmstripCacheKey.Create(request.Source, request.TimestampSeconds,
                 request.SampleIntervalSeconds, request.PresentationMode);
-            if (_cache.TryGet(key, out var cached) && cached is not null)
+            if (_cache.TryAcquire(key, out var cachedLease) && cachedLease is not null)
             {
-                _control.PublishFrame(key, cached, FilmstripFrameVisualState.Ready);
+                _control.PublishLease(key, cachedLease, FilmstripFrameVisualState.Ready);
                 return;
             }
 
@@ -45,7 +45,10 @@ internal sealed class FilmstripFramePipeline : IDisposable
                     return;
                 }
                 _cache.Put(key, frame);
-                _control.PublishFrame(key, frame, FilmstripFrameVisualState.Ready);
+                if (_cache.TryAcquire(key, out var lease) && lease is not null)
+                    _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready);
+                else
+                    frame.Dispose();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch

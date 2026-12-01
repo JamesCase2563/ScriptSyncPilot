@@ -34,15 +34,18 @@ internal readonly record struct FilmstripCacheKey(
 /// <summary>Bounded LRU cache that owns and disposes cached filmstrip frames.</summary>
 internal sealed class FilmstripFrameCache : IDisposable
 {
-    private sealed class Entry(FilmstripCacheKey key, FilmstripFrame frame)
+    internal sealed class Entry(FilmstripCacheKey key, FilmstripFrame frame)
     {
         public FilmstripCacheKey Key { get; } = key;
         public FilmstripFrame Frame { get; } = frame;
         public long Bytes => (long)Frame.Width * Frame.Height * 4;
+        public int LeaseCount;
+        public bool Removed;
     }
 
     private readonly int _capacity;
     private readonly long _byteBudget;
+    private readonly object _gate = new();
     private readonly Dictionary<FilmstripCacheKey, LinkedListNode<Entry>> _entries = new();
     private readonly LinkedList<Entry> _lru = new();
     private bool _disposed;
@@ -55,75 +58,133 @@ internal sealed class FilmstripFrameCache : IDisposable
         _byteBudget = byteBudget;
     }
 
-    public int Count => _entries.Count;
-    public long BytesUsed => _lru.Sum(entry => entry.Bytes);
+    public int Count { get { lock (_gate) return _entries.Count; } }
+    public long BytesUsed { get { lock (_gate) return _lru.Sum(entry => entry.Bytes); } }
 
     public bool TryGet(FilmstripCacheKey key, out FilmstripFrame? frame)
     {
-        ThrowIfDisposed();
-        if (!_entries.TryGetValue(key, out var node))
+        lock (_gate)
         {
-            frame = null;
-            return false;
-        }
+            ThrowIfDisposed();
+            if (!_entries.TryGetValue(key, out var node))
+            {
+                frame = null;
+                return false;
+            }
 
-        _lru.Remove(node);
-        _lru.AddFirst(node);
-        frame = node.Value.Frame;
-        return true;
+            _lru.Remove(node);
+            _lru.AddFirst(node);
+            frame = node.Value.Frame;
+            return true;
+        }
+    }
+
+    public bool TryAcquire(FilmstripCacheKey key, out FilmstripFrameLease? lease)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            if (!_entries.TryGetValue(key, out var node))
+            {
+                lease = null;
+                return false;
+            }
+            _lru.Remove(node);
+            _lru.AddFirst(node);
+            node.Value.LeaseCount++;
+            lease = new FilmstripFrameLease(this, node.Value);
+            return true;
+        }
     }
 
     public void Put(FilmstripCacheKey key, FilmstripFrame frame)
     {
-        ThrowIfDisposed();
-        ArgumentNullException.ThrowIfNull(frame);
-        if (frame.IsDisposed)
-            throw new ObjectDisposedException(nameof(frame));
-
-        if (_entries.TryGetValue(key, out var existing))
+        lock (_gate)
         {
-            if (ReferenceEquals(existing.Value.Frame, frame))
+            ThrowIfDisposed();
+            ArgumentNullException.ThrowIfNull(frame);
+            if (frame.IsDisposed) throw new ObjectDisposedException(nameof(frame));
+
+            if (_entries.TryGetValue(key, out var existing))
             {
-                _lru.Remove(existing);
-                _lru.AddFirst(existing);
-                return;
+                if (ReferenceEquals(existing.Value.Frame, frame))
+                {
+                    _lru.Remove(existing);
+                    _lru.AddFirst(existing);
+                    return;
+                }
+
+                RemoveEntry(existing.Value);
             }
 
-            _entries.Remove(key);
-            _lru.Remove(existing);
-            existing.Value.Frame.Dispose();
-        }
-
-        var node = _lru.AddFirst(new Entry(key, frame));
-        _entries.Add(key, node);
-        while (_entries.Count > _capacity || BytesUsed > _byteBudget)
-        {
-            var oldest = _lru.Last!;
-            _lru.RemoveLast();
-            _entries.Remove(oldest.Value.Key);
-            oldest.Value.Frame.Dispose();
+            var node = _lru.AddFirst(new Entry(key, frame));
+            _entries.Add(key, node);
+            EvictIfNeeded();
         }
     }
 
     public void Clear()
     {
-        ThrowIfDisposed();
-        foreach (var entry in _lru) entry.Frame.Dispose();
-        _lru.Clear();
-        _entries.Clear();
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            foreach (var entry in _lru.ToArray()) RemoveEntry(entry);
+            _lru.Clear();
+            _entries.Clear();
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        foreach (var entry in _lru) entry.Frame.Dispose();
-        _lru.Clear();
-        _entries.Clear();
-        _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            foreach (var entry in _lru.ToArray()) RemoveEntry(entry);
+            _lru.Clear();
+            _entries.Clear();
+            _disposed = true;
+        }
+    }
+
+    private void EvictIfNeeded()
+    {
+        while (_entries.Count > _capacity || _lru.Sum(entry => entry.Bytes) > _byteBudget)
+            RemoveEntry(_lru.Last!.Value);
+    }
+
+    private void RemoveEntry(Entry entry)
+    {
+        _entries.Remove(entry.Key);
+        var node = _lru.Find(entry);
+        if (node is not null) _lru.Remove(node);
+        entry.Removed = true;
+        if (entry.LeaseCount == 0) entry.Frame.Dispose();
+    }
+
+    internal void Release(Entry entry)
+    {
+        lock (_gate)
+        {
+            if (entry.LeaseCount > 0) entry.LeaseCount--;
+            if (entry.Removed && entry.LeaseCount == 0) entry.Frame.Dispose();
+        }
     }
 
     private void ThrowIfDisposed()
     {
         if (_disposed) throw new ObjectDisposedException(nameof(FilmstripFrameCache));
+    }
+}
+
+internal sealed class FilmstripFrameLease : IDisposable
+{
+    private FilmstripFrameCache? _cache;
+    private readonly FilmstripFrameCache.Entry _entry;
+    internal FilmstripFrameLease(FilmstripFrameCache cache, FilmstripFrameCache.Entry entry) { _cache = cache; _entry = entry; }
+    public FilmstripFrame Frame => _entry.Frame;
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _cache, null) is { } cache)
+            cache.Release(_entry);
     }
 }

@@ -27,6 +27,7 @@ internal sealed class FilmstripControl : Control
     private readonly Dictionary<long, FilmstripFrameVisualState> _states = new();
     private readonly Queue<long> _stateOrder = new();
     private readonly Dictionary<long, FilmstripFrame> _frames = new();
+    private readonly Dictionary<long, FilmstripFrameLease> _leases = new();
     private bool _unavailable;
     private long? _selectedTimestampMilliseconds;
 
@@ -91,6 +92,8 @@ internal sealed class FilmstripControl : Control
         _states.Clear();
         _stateOrder.Clear();
         _frames.Clear();
+        foreach (var lease in _leases.Values) lease.Dispose();
+        _leases.Clear();
         _selectedTimestampMilliseconds = null;
         Invalidate();
     }
@@ -99,6 +102,15 @@ internal sealed class FilmstripControl : Control
     {
         ArgumentNullException.ThrowIfNull(frame);
         _frames[key.TimestampMilliseconds] = frame;
+        Invalidate();
+    }
+
+    public void SetFrameLease(FilmstripCacheKey key, FilmstripFrameLease lease)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (_leases.Remove(key.TimestampMilliseconds, out var previous)) previous.Dispose();
+        _leases[key.TimestampMilliseconds] = lease;
+        _frames[key.TimestampMilliseconds] = lease.Frame;
         Invalidate();
     }
 
@@ -112,6 +124,19 @@ internal sealed class FilmstripControl : Control
             return;
         }
         SetFrame(key, frame);
+        SetFrameState(key.TimestampMilliseconds / 1000.0, state);
+    }
+
+    public void PublishLease(FilmstripCacheKey key, FilmstripFrameLease lease, FilmstripFrameVisualState state)
+    {
+        if (IsDisposed) { lease.Dispose(); return; }
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(() => PublishLease(key, lease, state))); }
+            catch (InvalidOperationException) { lease.Dispose(); }
+            return;
+        }
+        SetFrameLease(key, lease);
         SetFrameState(key.TimestampMilliseconds / 1000.0, state);
     }
 
@@ -169,6 +194,17 @@ internal sealed class FilmstripControl : Control
             TextRenderer.DrawText(e.Graphics, GetStateText(state), Font, tile, Color.FromArgb(190, 190, 190),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            foreach (var lease in _leases.Values) lease.Dispose();
+            _leases.Clear();
+            _frames.Clear();
+        }
+        base.Dispose(disposing);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

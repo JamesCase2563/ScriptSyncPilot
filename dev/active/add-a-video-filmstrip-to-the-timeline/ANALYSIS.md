@@ -28,7 +28,9 @@ The timeline calls `ViewChanged` from `ReclampZoom`, `SetZoom`, `ZoomAt`, and sc
 
 #### Proposed solution
 
-Use a fixed 130px tile width to derive the request interval from the current timeline transform, with a hard maximum of 256 requests per range. Debounce viewport changes by approximately 75ms and cancel the previous debounce/request generation before planning a new range. Plan visible tiles first, then add only a small bounded prefetch set. Mark loading only for the planned requests, and replace the distance-sorted state eviction with a bounded queue/set update so the UI thread does not sort on every frame.
+Use a fixed 130px tile width to derive the request interval from the current timeline transform. Apply a conservative hard maximum of 64 requests per range while the fallback process-per-frame worker exists; raise that only after the persistent worker is verified. Debounce viewport changes by approximately 75ms and cancel the previous debounce/request generation before planning a new range. Make the planner yield visible requests directly, stop at the cap, then add only a small bounded prefetch set. Mark loading only for the yielded requests, and replace distance-sorted state eviction with a bounded queue/set update so the UI thread does not sort on every frame.
+
+**Comment:** 256 may still be too expensive with process-per-frame extraction because the limit counts requests, not active FFmpeg processes or wall-clock cost. The 75ms debounce should therefore be a UI coalescing layer, not a substitute for a hard frame budget. The implementation should also avoid creating a full `PlanVisibleRange` array before applying the cap.
 
 ### 2. FFmpeg is launched once per frame, contrary to the persistent-worker design
 
@@ -46,7 +48,9 @@ This contradicts the accepted design decision and makes startup/zoom especially 
 
 #### Proposed solution
 
-Implement one long-lived FFmpeg worker per media source using a request channel and a single worker process. Send bounded timestamp requests to that worker and return decoded frames with their exact PTS/frame metadata. Restart the worker only when media, presentation mode, or FFmpeg configuration changes. Until contiguous decoding is available, retain the current process-per-frame implementation only behind the 256-request cap and clearly treat it as a temporary fallback.
+Implement one long-lived FFmpeg worker per media source using a request channel and a single worker process. Send bounded timestamp requests to that worker and return decoded frames with their exact PTS/frame metadata. Restart the worker only when media, presentation mode, or FFmpeg configuration changes. Do not combine this rollout with a large fallback batch: until the protocol has media replacement, cancellation, malformed-output, restart, and PTS tests, retain the current process-per-frame implementation behind the conservative 64-request cap and a clearly temporary fallback flag.
+
+**Comment:** This is the preferred end-state but it changes the extraction protocol and verification scope substantially. It must not be combined with the 256-request temporary fallback until the worker protocol has explicit media replacement, cancellation, malformed-output, and restart tests. PTS/frame metadata is especially important if the worker changes seek strategy.
 
 ### 3. Cancellation does not terminate FFmpeg processes
 
@@ -64,7 +68,9 @@ The scheduler releases the callback/semaphore slot when cancellation interrupts 
 
 #### Proposed solution
 
-Link each FFmpeg process to the request cancellation token. Start concurrent stdout and stderr reads, and on cancellation call `Kill(entireProcessTree: true)` when the process is still running, then await bounded process exit and both stream tasks. Dispose the process only after cleanup. Treat cancellation as normal control flow and report only non-cancellation exit failures to the frame pipeline.
+Link each FFmpeg process to the request cancellation token. Start concurrent stdout and stderr reads, and on cancellation call `Kill(entireProcessTree: true)` when the process is still running. Await process exit and both stream tasks with a hard cleanup timeout; if cleanup times out, retain only a diagnostic failure and release the request slot without an unbounded wait. Dispose the process after the bounded cleanup path. Treat cancellation as normal control flow and report only non-cancellation exit failures to the frame pipeline. Add a deliberately slow-decoder test that verifies the child process is terminated.
+
+**Comment:** `Kill(entireProcessTree: true)` is the correct Windows behavior, but cleanup needs a hard timeout rather than unbounded awaits. Process and stream tasks should always be drained before disposal; on timeout, avoid waiting indefinitely or leaking the process wrapper. This fix should be tested with a deliberately slow decoder.
 
 ### 4. Cache memory is bounded only by frame count
 
@@ -82,7 +88,9 @@ This can trigger memory pressure during startup or after zooming and may cause t
 
 #### Proposed solution
 
-Ask FFmpeg for the configured presentation dimensions before emitting the image stream, applying the selected SBS crop and scaling to 130×73. Store only presentation-sized 32bpp bitmaps in the cache. Extend cache entries with an estimated byte size, enforce both a maximum entry count and a byte budget, and evict least-recently-used entries until both limits are satisfied.
+Apply the selected SBS crop and scale in FFmpeg’s filter/output command before BMP decoding, targeting 130×73 and a declared 32bpp pixel format. Store only those presentation-sized bitmaps in the cache. Extend cache entries with an estimated byte size, enforce both a maximum entry count and a byte budget, and evict least-recently-used entries until both limits are satisfied. Add a test proving byte-budget eviction occurs before the entry-count limit is reached.
+
+**Comment:** Scaling and crop behavior must be part of the FFmpeg command before BMP decoding, not applied after decoding, or memory pressure is only shifted rather than removed. A byte budget also needs a minimum/maximum policy for `Bitmap.PixelFormat` and a test that verifies eviction occurs before 256 full-resolution entries can accumulate.
 
 ### 5. Cache access is not thread-safe
 
@@ -99,7 +107,9 @@ No lock or synchronization protects those structures. Intermittent races can cor
 
 #### Proposed solution
 
-Make the cache internally synchronized with one private lock covering dictionary access, LRU movement, replacement, eviction, and disposal. Never invoke UI callbacks while holding that lock. Return cache-owned frames as read-only borrowed values, and keep bitmap disposal inside the cache’s synchronized lifecycle.
+Make the cache internally synchronized with one private lock covering dictionary access, LRU movement, replacement, eviction, and disposal. Never invoke UI callbacks while holding that lock. Expose a short-lived cache lease or immutable render snapshot rather than an untracked borrowed bitmap; the lease/snapshot keeps the frame alive until painting completes, while cache eviction disposes only after no lease remains. Add concurrent get/put/eviction tests.
+
+**Comment:** A lock is safer than changing the scheduler to concurrency 1, because 1 would reduce throughput without fixing cache ownership. Borrowed frames cannot be disposed while an image is being painted, so `TryGet` should either copy the frame reference or expose a cache lease. If copied disposal is required, the cache and control need a clear single-owner lease protocol.
 
 ### 6. Media replacement does not cancel or invalidate the active batch
 
@@ -115,7 +125,9 @@ Opening a new video increments `_filmstripMediaGeneration` and clears control st
 
 #### Proposed solution
 
-Add `ResetSource(FilmstripSourceIdentity?)` to the pipeline. It cancels the active scheduler batch, increments the pipeline generation, clears the cache and control frame view, and records the new source identity. Before caching or publishing any result, require both the request source and range generation to match the current pipeline state. Invoke reset on video replacement, detach/session replacement, disable, and form close.
+Add an idempotent `ResetSource(FilmstripSourceIdentity?)` to the pipeline. It cancels the active scheduler batch, increments the pipeline generation, clears the cache and control frame view, and records the new source identity. Before caching or publishing any result, require both the request source and range generation to match the current pipeline state. Repeat the source check at the UI/control publication boundary, so a late callback cannot repaint after reset. Invoke reset on video replacement, detach/session replacement, disable, and form close.
+
+**Comment:** The reset API should be idempotent and should own `_cache.Clear()` plus source invalidation in one UI-independent operation. Frame cancellation can remain asynchronous, but publication must check the source identity at the UI/control boundary as well as in the pipeline so neither old worker results nor stale callbacks can repaint.
 
 ### 7. The control retains live-frame references independently of the bounded cache
 
@@ -133,7 +145,9 @@ The retained objects no longer hold usable bitmaps after eviction, but the dicti
 
 #### Proposed solution
 
-Do not retain `FilmstripFrame` objects in the control. On paint, resolve each visible timestamp through the cache, or publish a short-lived immutable render snapshot whose bitmap is owned by the cache. Clear/rebuild the visible snapshot whenever the viewport or source changes, and cap it to the visible tile count plus the bounded prefetch margin.
+Do not retain `FilmstripFrame` objects in the control. Build a bounded viewport snapshot containing timestamp, source identity, and cache leases; replace it on viewport/source changes and release the old leases after the paint cycle. Cap it to visible tiles plus the bounded prefetch margin, and reject snapshots whose source or cache generation no longer matches. This avoids cache lookup on every paint while preventing independently owned bitmap references.
+
+**Comment:** Cache lookup in `OnPaint` can add locking to every paint, so a viewport snapshot is likely simpler. It must not own/dispose cache bitmaps independently, and it must reject a snapshot after media or cache eviction. The control should retain only presentation metadata and request cache-owned frames for visible drawing.
 
 ### 8. Thumbnail disable/unavailable and detach do not invalidate active work
 
@@ -148,7 +162,9 @@ Changing the setting or FFmpeg availability marks the control unavailable, but a
 
 #### Proposed solution
 
-Add one `InvalidateFilmstrip(reason)` lifecycle method in `MainForm` that disables publication, cancels/reset the pipeline, clears control states, and sets the appropriate unavailable status. Call it from the thumbnail setting handler, FFmpeg discovery/failure path, `OpenVideo`, detach/session replacement, and `FormClosing`. Re-enable and request the current visible range only after a valid source and FFmpeg worker are available.
+Add one idempotent `InvalidateFilmstrip(reason)` lifecycle method in `MainForm`, with separate operations for pipeline cancel/reset, control clearing, and status presentation. It must not touch mpv state or the timeline viewport. Call it from the thumbnail setting handler, FFmpeg discovery/failure path, `OpenVideo`, detach/session replacement, and `FormClosing`; repeated calls during close or replacement should be harmless. Re-enable and request the current visible range only after a valid source and FFmpeg worker are available, while retaining pipeline source-generation checks as the final publication guard.
+
+**Comment:** The method should separate `cancel/reset` from `update status`, so media and settings changes do not accidentally reset mpv state or timeline viewport. It also needs to be safe when called more than once during a form-closing or detach/replacement sequence. The method is not a substitute for source-generation checks in the pipeline.
 
 ## Structural gaps
 

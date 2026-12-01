@@ -96,6 +96,19 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public void Pipeline_ResetSourceIsIdempotentAndClearsControl()
+    {
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+
+        pipeline.ResetSource(source);
+        pipeline.ResetSource(source);
+
+        Assert.AreEqual(0, control.TrackedStateCount);
+    }
+
+    [TestMethod]
     public async Task Scheduler_RespectsConcurrencyLimit()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(2);

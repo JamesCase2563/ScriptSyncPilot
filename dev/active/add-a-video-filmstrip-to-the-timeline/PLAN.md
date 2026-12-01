@@ -84,7 +84,7 @@ These remediation tasks are ordered to address the high-severity startup/zoom ri
 - [x] M5.5 Apply SBS cropping and 130×73 scaling in FFmpeg before bitmap decoding, use a declared 32bpp presentation format, and verify that output dimensions are bounded.
 - [x] M5.6 Add a byte-budgeted cache in addition to the entry-count limit, with LRU eviction until both limits are satisfied. Add tests proving byte-budget eviction happens before the count limit.
 - [x] M5.7 Synchronize cache lookup, LRU movement, replacement, eviction, and disposal. Introduce a short-lived cache lease or immutable render snapshot so painting cannot race bitmap disposal; add concurrent cache tests.
-- [ ] M5.8 Add an idempotent pipeline source-reset API that cancels active work, increments source generation, clears cache/control state, and rejects stale results at both pipeline and UI publication boundaries.
+- [x] M5.8 Add an idempotent pipeline source-reset API that cancels active work, increments source generation, clears cache/control state, and rejects stale results at both pipeline and UI publication boundaries.
 - [ ] M5.9 Remove independent live-frame ownership from `FilmstripControl`; retain only a bounded viewport snapshot with source/cache generation validation and explicit lease release.
 - [ ] M5.10 Centralize filmstrip invalidation in `MainForm` for thumbnail disablement, FFmpeg failure, media replacement, detach/session replacement, and close. Keep cancellation/status updates separate from mpv and timeline state.
 

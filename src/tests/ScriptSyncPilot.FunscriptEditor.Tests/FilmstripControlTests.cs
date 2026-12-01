@@ -54,4 +54,24 @@ public sealed class FilmstripControlTests
 
         Assert.IsTrue(control.TrackedStateCount <= 1024);
     }
+
+    [TestMethod]
+    public void Selection_IsSeparateFromScriptEditingState()
+    {
+        using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        using var frame = new FilmstripFrame(2.0, new Bitmap(130, 73), source);
+        control.SetFrame(FilmstripCacheKey.Create(source, 2, 1, "NoSbs"), frame);
+        control.UpdateViewport(0, 100, 10);
+
+        double? selected = null;
+        control.FrameSelected += timestamp => selected = timestamp;
+        typeof(Control).GetMethod("OnMouseDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(control, [new MouseEventArgs(MouseButtons.Left, 1, 200, 40, 0)]);
+
+        Assert.IsNotNull(selected);
+        Assert.AreEqual(2.0, selected.Value, 0.000001);
+        Assert.IsNotNull(control.SelectedTimestampSeconds);
+        Assert.AreEqual(2.0, control.SelectedTimestampSeconds.Value, 0.000001);
+    }
 }

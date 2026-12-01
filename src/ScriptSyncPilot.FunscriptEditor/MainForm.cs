@@ -260,11 +260,14 @@ public sealed class MainForm : Form
         var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
         var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
         var rangeGeneration = ++_filmstripRangeGeneration;
+        var sampleIntervalSeconds = Math.Max(
+            1.0 / 60.0,
+            FilmstripControl.ThumbnailWidth / Math.Max(0.001, _timeline.PixelsPerSecond));
         var requests = FilmstripFrameRequestPlanner.PlanVisibleRange(
             source,
             _timeline.ViewStartSeconds,
             _timeline.ViewStartSeconds + viewportSeconds,
-            1,
+            sampleIntervalSeconds,
             1,
             _timeline.DurationSeconds,
             "NoSbs").Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();

@@ -77,6 +77,8 @@ internal static class FilmstripFrameSequence
 
 internal static class FilmstripFrameRequestPlanner
 {
+    public const int MaximumFallbackRequests = 64;
+
     public static IReadOnlyList<FilmstripFrameRequest> PlanVisibleRange(
         FilmstripSourceIdentity source,
         double visibleStartSeconds,
@@ -84,7 +86,8 @@ internal static class FilmstripFrameRequestPlanner
         double sampleIntervalSeconds,
         double prefetchSeconds,
         double durationSeconds,
-        string presentationMode)
+        string presentationMode,
+        int maximumRequests = MaximumFallbackRequests)
     {
         if (!double.IsFinite(visibleStartSeconds) || !double.IsFinite(visibleEndSeconds)
             || !double.IsFinite(sampleIntervalSeconds) || sampleIntervalSeconds <= 0
@@ -95,13 +98,15 @@ internal static class FilmstripFrameRequestPlanner
             throw new ArgumentException("The visible end must not precede the visible start.");
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(presentationMode);
+        if (maximumRequests <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maximumRequests));
 
         var start = Math.Max(0, visibleStartSeconds - prefetchSeconds);
         var end = Math.Min(durationSeconds, visibleEndSeconds + prefetchSeconds);
         var firstBucket = Math.Max(0, (long)Math.Floor(start / sampleIntervalSeconds));
         var lastBucket = Math.Max(firstBucket, (long)Math.Ceiling(end / sampleIntervalSeconds));
-        var requests = new List<FilmstripFrameRequest>();
-        for (var bucket = firstBucket; bucket <= lastBucket; bucket++)
+        var requests = new List<FilmstripFrameRequest>(Math.Min(maximumRequests, 64));
+        for (var bucket = firstBucket; bucket <= lastBucket && requests.Count < maximumRequests; bucket++)
         {
             var timestamp = bucket * sampleIntervalSeconds;
             if (timestamp > durationSeconds) break;

@@ -18,6 +18,16 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public void Planner_CapsLongVisibleRanges()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var requests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+            source, 0, 10_000, 1, 10, 10_000, "NoSbs");
+
+        Assert.AreEqual(FilmstripFrameRequestPlanner.MaximumFallbackRequests, requests.Count);
+    }
+
+    [TestMethod]
     public async Task Scheduler_CancelsPreviousBatch()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(1);

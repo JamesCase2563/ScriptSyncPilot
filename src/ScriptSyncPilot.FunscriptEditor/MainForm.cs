@@ -101,6 +101,8 @@ public sealed class MainForm : Form
     private long _keyboardSpeedGeneration;
     private long _filmstripMediaGeneration;
     private long _filmstripRangeGeneration;
+    private CancellationTokenSource? _filmstripViewportDebounce;
+    private const int FilmstripDebounceMilliseconds = 75;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -253,6 +255,31 @@ public sealed class MainForm : Form
 
     private void RequestFilmstripVisibleRange()
     {
+        _filmstripViewportDebounce?.Cancel();
+        _filmstripViewportDebounce?.Dispose();
+        var debounce = new CancellationTokenSource();
+        _filmstripViewportDebounce = debounce;
+        _ = RequestFilmstripVisibleRangeDebouncedAsync(debounce);
+    }
+
+    private async Task RequestFilmstripVisibleRangeDebouncedAsync(CancellationTokenSource debounce)
+    {
+        try
+        {
+            await Task.Delay(FilmstripDebounceMilliseconds, debounce.Token);
+            if (!ReferenceEquals(_filmstripViewportDebounce, debounce)) return;
+            await RequestFilmstripVisibleRangeCoreAsync(debounce.Token);
+        }
+        catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_filmstripViewportDebounce, debounce)) _filmstripViewportDebounce = null;
+            debounce.Dispose();
+        }
+    }
+
+    private async Task RequestFilmstripVisibleRangeCoreAsync(CancellationToken cancellationToken)
+    {
         if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
             || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
             return;
@@ -263,21 +290,37 @@ public sealed class MainForm : Form
         var sampleIntervalSeconds = Math.Max(
             1.0 / 60.0,
             FilmstripControl.ThumbnailWidth / Math.Max(0.001, _timeline.PixelsPerSecond));
-        var requests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+        var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+            source,
+            _timeline.ViewStartSeconds,
+            _timeline.ViewStartSeconds + viewportSeconds,
+            sampleIntervalSeconds,
+            0,
+            _timeline.DurationSeconds,
+            "NoSbs",
+            FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
+        var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
             source,
             _timeline.ViewStartSeconds,
             _timeline.ViewStartSeconds + viewportSeconds,
             sampleIntervalSeconds,
             1,
             _timeline.DurationSeconds,
-            "NoSbs").Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
+            "NoSbs",
+            8);
+        var requests = visibleRequests.Concat(prefetchRequests).Distinct()
+            .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
+            .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
 
-        _ = _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests)
-            .ContinueWith(task =>
-            {
-                if (task.IsFaulted && !_isClosing)
-                    _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            await _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+        {
+            if (!_isClosing) _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+        }
     }
 
     private Control BuildMenu()

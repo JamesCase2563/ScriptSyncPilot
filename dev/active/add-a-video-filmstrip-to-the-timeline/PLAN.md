@@ -78,7 +78,7 @@ No product decisions remain open for the initial filmstrip scope.
 These remediation tasks are ordered to address the high-severity startup/zoom risks before final verification.
 
 - [x] M5.1 Add a conservative fallback request budget of 64 frames per visible range, derive sampling from fixed 130px tiles, and make the planner yield capped visible requests instead of constructing an unbounded range array.
-- [ ] M5.2 Debounce rapid viewport changes by approximately 75ms, cancel superseded debounce/request generations, prioritize visible requests, and add only a small bounded prefetch set.
+- [x] M5.2 Debounce rapid viewport changes by approximately 75ms, cancel superseded debounce/request generations, prioritize visible requests, and add only a small bounded prefetch set.
 - [ ] M5.3 Bound loading-state updates and replace per-frame distance sorting with an incremental bounded queue/set so rapid zooming and scrolling do not perform repeated UI-thread sorting.
 - [ ] M5.4 Make FFmpeg cancellation terminate the process tree, drain stdout and stderr concurrently, and use a hard cleanup timeout. Add a deliberately slow-decoder cancellation test.
 - [ ] M5.5 Apply SBS cropping and 130×73 scaling in FFmpeg before bitmap decoding, use a declared 32bpp presentation format, and verify that output dimensions are bounded.

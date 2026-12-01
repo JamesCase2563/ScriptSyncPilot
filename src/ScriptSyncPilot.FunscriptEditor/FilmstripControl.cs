@@ -18,8 +18,8 @@ internal enum FilmstripFrameVisualState
 internal sealed class FilmstripControl : Control
 {
     public const int DefaultHeight = 88;
-    public const int ThumbnailWidth = 130;
-    public const int ThumbnailHeight = 73;
+    public const int ThumbnailWidth = FilmstripPresentation.Width;
+    public const int ThumbnailHeight = FilmstripPresentation.Height;
     private const int MaximumTrackedFrameStates = 1024;
     private double _viewStartSeconds;
     private double _pixelsPerSecond = 100;

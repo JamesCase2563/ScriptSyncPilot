@@ -73,7 +73,28 @@ No product decisions remain open for the initial filmstrip scope.
 - [x] Ensure selection alone does not edit the script, selection state, undo history, or dirty state. Filmstrip selection only raises `FrameSelected` and updates the playhead/seek target; it does not call script mutation or history APIs.
 - [x] Leave explicit point creation/update integration for Issue #79. Filmstrip selection remains navigation-only in Issue #78.
 
-### 5. Verify and close
+### 5. Contain extraction stalls and harden lifecycle safety
+
+These remediation tasks are ordered to address the high-severity startup/zoom risks before final verification.
+
+- [ ] M5.1 Add a conservative fallback request budget of 64 frames per visible range, derive sampling from fixed 130px tiles, and make the planner yield capped visible requests instead of constructing an unbounded range array.
+- [ ] M5.2 Debounce rapid viewport changes by approximately 75ms, cancel superseded debounce/request generations, prioritize visible requests, and add only a small bounded prefetch set.
+- [ ] M5.3 Bound loading-state updates and replace per-frame distance sorting with an incremental bounded queue/set so rapid zooming and scrolling do not perform repeated UI-thread sorting.
+- [ ] M5.4 Make FFmpeg cancellation terminate the process tree, drain stdout and stderr concurrently, and use a hard cleanup timeout. Add a deliberately slow-decoder cancellation test.
+- [ ] M5.5 Apply SBS cropping and 130×73 scaling in FFmpeg before bitmap decoding, use a declared 32bpp presentation format, and verify that output dimensions are bounded.
+- [ ] M5.6 Add a byte-budgeted cache in addition to the entry-count limit, with LRU eviction until both limits are satisfied. Add tests proving byte-budget eviction happens before the count limit.
+- [ ] M5.7 Synchronize cache lookup, LRU movement, replacement, eviction, and disposal. Introduce a short-lived cache lease or immutable render snapshot so painting cannot race bitmap disposal; add concurrent cache tests.
+- [ ] M5.8 Add an idempotent pipeline source-reset API that cancels active work, increments source generation, clears cache/control state, and rejects stale results at both pipeline and UI publication boundaries.
+- [ ] M5.9 Remove independent live-frame ownership from `FilmstripControl`; retain only a bounded viewport snapshot with source/cache generation validation and explicit lease release.
+- [ ] M5.10 Centralize filmstrip invalidation in `MainForm` for thumbnail disablement, FFmpeg failure, media replacement, detach/session replacement, and close. Keep cancellation/status updates separate from mpv and timeline state.
+
+### 6. Replace fallback extraction with the persistent worker
+
+- [ ] M6.1 Implement one long-lived FFmpeg worker per media source using a request channel and bounded request queue.
+- [ ] M6.2 Preserve exact PTS/frame metadata through the worker protocol, including malformed-output handling, restart, media replacement, and cancellation behavior.
+- [ ] M6.3 Retire the process-per-frame fallback after persistent-worker tests and performance verification pass; do not increase request limits before then.
+
+### 7. Verify and close
 
 - [ ] Run focused editor/media tests, the Release build, and the complete Release solution suite.
 - [ ] Manually verify alignment, zoom/scroll behavior, frame selection, pause/seek behavior, failures, detach/reattach, and long-media responsiveness.

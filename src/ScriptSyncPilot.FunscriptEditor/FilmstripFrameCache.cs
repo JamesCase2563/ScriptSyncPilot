@@ -38,20 +38,25 @@ internal sealed class FilmstripFrameCache : IDisposable
     {
         public FilmstripCacheKey Key { get; } = key;
         public FilmstripFrame Frame { get; } = frame;
+        public long Bytes => (long)Frame.Width * Frame.Height * 4;
     }
 
     private readonly int _capacity;
+    private readonly long _byteBudget;
     private readonly Dictionary<FilmstripCacheKey, LinkedListNode<Entry>> _entries = new();
     private readonly LinkedList<Entry> _lru = new();
     private bool _disposed;
 
-    public FilmstripFrameCache(int capacity)
+    public FilmstripFrameCache(int capacity, long byteBudget = 16 * 1024 * 1024)
     {
         if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+        if (byteBudget <= 0) throw new ArgumentOutOfRangeException(nameof(byteBudget));
         _capacity = capacity;
+        _byteBudget = byteBudget;
     }
 
     public int Count => _entries.Count;
+    public long BytesUsed => _lru.Sum(entry => entry.Bytes);
 
     public bool TryGet(FilmstripCacheKey key, out FilmstripFrame? frame)
     {
@@ -91,7 +96,7 @@ internal sealed class FilmstripFrameCache : IDisposable
 
         var node = _lru.AddFirst(new Entry(key, frame));
         _entries.Add(key, node);
-        while (_entries.Count > _capacity)
+        while (_entries.Count > _capacity || BytesUsed > _byteBudget)
         {
             var oldest = _lru.Last!;
             _lru.RemoveLast();

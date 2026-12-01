@@ -92,6 +92,23 @@ public sealed class FilmstripFrameCacheTests
         Assert.ThrowsException<ObjectDisposedException>(() => cache.Clear());
     }
 
+    [TestMethod]
+    public void Cache_EvictsByByteBudgetBeforeEntryCount()
+    {
+        using var cache = new FilmstripFrameCache(capacity: 10, byteBudget: 32);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var first = CreateFrame(source, 0);
+        var second = CreateFrame(source, 1);
+
+        cache.Put(Key(source, 0), first);
+        cache.Put(Key(source, 1), second);
+
+        Assert.AreEqual(1, cache.Count);
+        Assert.IsTrue(first.IsDisposed);
+        Assert.IsFalse(second.IsDisposed);
+        Assert.IsTrue(cache.BytesUsed <= 32);
+    }
+
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>
         new(timestamp, new Bitmap(4, 2), source);
 

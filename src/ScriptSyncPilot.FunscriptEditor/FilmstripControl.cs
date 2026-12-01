@@ -25,6 +25,7 @@ internal sealed class FilmstripControl : Control
     private double _pixelsPerSecond = 100;
     private double _durationSeconds;
     private readonly Dictionary<long, FilmstripFrameVisualState> _states = new();
+    private readonly Queue<long> _stateOrder = new();
     private readonly Dictionary<long, FilmstripFrame> _frames = new();
     private bool _unavailable;
     private long? _selectedTimestampMilliseconds;
@@ -68,24 +69,27 @@ internal sealed class FilmstripControl : Control
         if (!double.IsFinite(timestampSeconds) || timestampSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(timestampSeconds));
         var timestamp = (long)Math.Round(timestampSeconds * 1000);
+        var isNew = !_states.ContainsKey(timestamp);
         _states[timestamp] = state;
-        if (_states.Count > MaximumTrackedFrameStates)
+        if (isNew) _stateOrder.Enqueue(timestamp);
+        while (_states.Count > MaximumTrackedFrameStates && _stateOrder.Count > 0)
         {
-            // Keep the states nearest the current viewport. This avoids
-            // retaining one entry per frame for long media while preserving
-            // useful feedback during rapid scrolling.
-            var center = _viewStartSeconds + ClientSize.Width / _pixelsPerSecond / 2;
-            var evict = _states.Keys
-                .OrderByDescending(key => Math.Abs(key / 1000.0 - center))
-                .First();
-            _states.Remove(evict);
+            _states.Remove(_stateOrder.Dequeue());
         }
         Invalidate();
+    }
+
+    public void SetLoadingStates(IEnumerable<double> timestamps)
+    {
+        ArgumentNullException.ThrowIfNull(timestamps);
+        foreach (var timestamp in timestamps.Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests))
+            SetFrameState(timestamp, FilmstripFrameVisualState.Loading);
     }
 
     public void ClearFrameStates()
     {
         _states.Clear();
+        _stateOrder.Clear();
         _frames.Clear();
         _selectedTimestampMilliseconds = null;
         Invalidate();

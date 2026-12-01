@@ -56,6 +56,15 @@ public sealed class FilmstripControlTests
     }
 
     [TestMethod]
+    public void LoadingStates_AreBoundedWithoutDistanceSorting()
+    {
+        using var control = new FilmstripControl();
+        control.SetLoadingStates(Enumerable.Range(0, 200).Select(index => (double)index));
+
+        Assert.AreEqual(FilmstripFrameRequestPlanner.MaximumFallbackRequests, control.TrackedStateCount);
+    }
+
+    [TestMethod]
     public void Selection_IsSeparateFromScriptEditingState()
     {
         using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };

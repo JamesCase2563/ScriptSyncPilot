@@ -24,10 +24,7 @@ internal sealed class FilmstripFramePipeline : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _worker = new FfmpegFrameWorker(ffmpegPath);
         _control.SetUnavailable(false);
-        foreach (var request in requests)
-        {
-            _control.SetFrameState(request.TimestampSeconds, FilmstripFrameVisualState.Loading);
-        }
+        _control.SetLoadingStates(requests.Select(request => request.TimestampSeconds));
 
         return _scheduler.ScheduleAsync(requests, async (request, token) =>
         {

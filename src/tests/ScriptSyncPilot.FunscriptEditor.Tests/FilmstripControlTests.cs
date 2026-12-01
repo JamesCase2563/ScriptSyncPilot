@@ -69,8 +69,13 @@ public sealed class FilmstripControlTests
     {
         using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
         var source = new FilmstripSourceIdentity("movie.mkv", 1);
-        using var frame = new FilmstripFrame(2.0, new Bitmap(130, 73), source);
-        control.SetFrame(FilmstripCacheKey.Create(source, 2, 1, "NoSbs"), frame);
+        using var cache = new FilmstripFrameCache(2);
+        var frame = new FilmstripFrame(2.0, new Bitmap(130, 73), source);
+        var key = FilmstripCacheKey.Create(source, 2, 1, "NoSbs");
+        cache.Put(key, frame);
+        Assert.IsTrue(cache.TryAcquire(key, out var lease));
+        control.ResetSource(source);
+        control.SetFrameLease(key, lease!);
         control.UpdateViewport(0, 100, 10);
 
         double? selected = null;

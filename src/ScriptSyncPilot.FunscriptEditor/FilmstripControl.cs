@@ -26,8 +26,8 @@ internal sealed class FilmstripControl : Control
     private double _durationSeconds;
     private readonly Dictionary<long, FilmstripFrameVisualState> _states = new();
     private readonly Queue<long> _stateOrder = new();
-    private readonly Dictionary<long, FilmstripFrame> _frames = new();
     private readonly Dictionary<long, FilmstripFrameLease> _leases = new();
+    private readonly Queue<long> _leaseOrder = new();
     private bool _unavailable;
     private FilmstripSourceIdentity? _source;
     private long? _selectedTimestampMilliseconds;
@@ -98,40 +98,26 @@ internal sealed class FilmstripControl : Control
     {
         _states.Clear();
         _stateOrder.Clear();
-        _frames.Clear();
         foreach (var lease in _leases.Values) lease.Dispose();
         _leases.Clear();
+        _leaseOrder.Clear();
         _selectedTimestampMilliseconds = null;
-        Invalidate();
-    }
-
-    public void SetFrame(FilmstripCacheKey key, FilmstripFrame frame)
-    {
-        ArgumentNullException.ThrowIfNull(frame);
-        _frames[key.TimestampMilliseconds] = frame;
         Invalidate();
     }
 
     public void SetFrameLease(FilmstripCacheKey key, FilmstripFrameLease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);
+        if (_source is not null && key.Source != _source) { lease.Dispose(); return; }
         if (_leases.Remove(key.TimestampMilliseconds, out var previous)) previous.Dispose();
         _leases[key.TimestampMilliseconds] = lease;
-        _frames[key.TimestampMilliseconds] = lease.Frame;
-        Invalidate();
-    }
-
-    public void PublishFrame(FilmstripCacheKey key, FilmstripFrame frame, FilmstripFrameVisualState state)
-    {
-        if (IsDisposed) return;
-        if (InvokeRequired)
+        _leaseOrder.Enqueue(key.TimestampMilliseconds);
+        while (_leases.Count > MaximumTrackedFrameStates && _leaseOrder.Count > 0)
         {
-            try { BeginInvoke(new Action(() => PublishFrame(key, frame, state))); }
-            catch (InvalidOperationException) { }
-            return;
+            var timestamp = _leaseOrder.Dequeue();
+            if (_leases.Remove(timestamp, out var evicted)) evicted.Dispose();
         }
-        SetFrame(key, frame);
-        SetFrameState(key.TimestampMilliseconds / 1000.0, state);
+        Invalidate();
     }
 
     public void PublishLease(FilmstripCacheKey key, FilmstripFrameLease lease, FilmstripFrameVisualState state)
@@ -177,14 +163,14 @@ internal sealed class FilmstripControl : Control
                 Math.Max(0, (bounds.Height - ThumbnailHeight) / 2),
                 ThumbnailWidth,
                 ThumbnailHeight);
-            if (_frames.TryGetValue(second * 1000, out var frame) && !frame.IsDisposed)
+            if (_leases.TryGetValue(second * 1000, out var lease) && !lease.Frame.IsDisposed)
             {
-                e.Graphics.DrawImage(frame.Image, tile);
+                e.Graphics.DrawImage(lease.Frame.Image, tile);
                 if (_selectedTimestampMilliseconds == second * 1000)
                 {
                     using var selectedPen = new Pen(SystemColors.Highlight, 2);
                     e.Graphics.DrawRectangle(selectedPen, tile);
-                    TextRenderer.DrawText(e.Graphics, $"{frame.TimestampSeconds:0.###} s", Font,
+                        TextRenderer.DrawText(e.Graphics, $"{lease.Frame.TimestampSeconds:0.###} s", Font,
                         new Rectangle(tile.X, tile.Bottom - 18, tile.Width, 18),
                         Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
                 }
@@ -210,7 +196,7 @@ internal sealed class FilmstripControl : Control
         {
             foreach (var lease in _leases.Values) lease.Dispose();
             _leases.Clear();
-            _frames.Clear();
+            _leaseOrder.Clear();
         }
         base.Dispose(disposing);
     }
@@ -218,10 +204,10 @@ internal sealed class FilmstripControl : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button != MouseButtons.Left || _frames.Count == 0) return;
+        if (e.Button != MouseButtons.Left || _leases.Count == 0) return;
 
         var seconds = _viewStartSeconds + e.X / _pixelsPerSecond;
-        var selected = _frames.Values
+        var selected = _leases.Values.Select(lease => lease.Frame)
             .OrderBy(frame => Math.Abs(frame.TimestampSeconds - seconds))
             .FirstOrDefault();
         if (selected is null) return;

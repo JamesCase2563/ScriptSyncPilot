@@ -218,6 +218,7 @@ public sealed class MainForm : Form
         {
             if (IsDirty && !ConfirmDiscardChanges()) { e.Cancel = true; return; }
             _isClosing = true;
+            InvalidateFilmstrip("Thumbnails: off", unavailable: true);
             _settings.LastVideoPath = _videoPathBox.Text;
             _settings.MpvIpcPipe = _pipeBox.Text;
             _settings.SpeedColoringEnabled = _timeline.SpeedColoringEnabled;
@@ -382,12 +383,21 @@ public sealed class MainForm : Form
     private void UpdateThumbnailAvailability()
     {
         _ffmpegAvailable = FfmpegDiscovery.TryResolve(_settings.FfmpegPath, out _);
-        _thumbnailStatusLabel.Text = !_settings.VideoThumbnailsEnabled
-            ? "  Thumbnails: off"
-            : _ffmpegAvailable
-                ? "  Thumbnails: ready"
-                : "  Thumbnails: unavailable (FFmpeg not found)";
-        _filmstrip.SetUnavailable(!_settings.VideoThumbnailsEnabled || !_ffmpegAvailable);
+        InvalidateFilmstrip(
+            !_settings.VideoThumbnailsEnabled
+                ? "Thumbnails: off"
+                : _ffmpegAvailable
+                    ? "Thumbnails: ready"
+                    : "Thumbnails: unavailable (FFmpeg not found)",
+            unavailable: !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable);
+    }
+
+    private void InvalidateFilmstrip(string status, bool unavailable)
+    {
+        _filmstripPipeline.ResetSource();
+        _filmstrip.SetUnavailable(unavailable);
+        _filmstrip.ClearFrameStates();
+        _thumbnailStatusLabel.Text = $"  {status}";
     }
 
     private void OpenMovementSpeedPreferences()
@@ -972,9 +982,9 @@ public sealed class MainForm : Form
     {
         using var dlg = new OpenFileDialog { Filter = "Video files|*.mp4;*.mkv;*.webm;*.avi;*.mov|All files|*.*" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        InvalidateFilmstrip("Thumbnails: loading", unavailable: false);
         _videoPathBox.Text = dlg.FileName;
         _filmstripMediaGeneration++;
-        _filmstrip.ClearFrameStates();
     }
 
     private async Task LaunchMpvAsync()
@@ -1649,6 +1659,7 @@ public sealed class MainForm : Form
 
     private void ShutdownPlayback(bool terminateOwnedMpv = true)
     {
+        InvalidateFilmstrip("Thumbnails: waiting for media", unavailable: false);
         _lifetimeCts.Cancel();
         _mpv?.Dispose();
         _mpv = null;

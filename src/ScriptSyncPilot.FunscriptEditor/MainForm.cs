@@ -246,6 +246,8 @@ public sealed class MainForm : Form
         // clicked screen coordinate. Keep the marker exact even when detached.
         _timeline.SetPlayheadAtFollowAnchor(exactTimestampSeconds);
         _thumbnailStatusLabel.Text = $"  Thumbnail: {exactTimestampSeconds:0.###} s";
+        // Reuse the normal session-aware path so paused playback verification,
+        // replacement, detach, cancellation, and error handling stay unified.
         OnSeekRequested(exactTimestampSeconds);
     }
 

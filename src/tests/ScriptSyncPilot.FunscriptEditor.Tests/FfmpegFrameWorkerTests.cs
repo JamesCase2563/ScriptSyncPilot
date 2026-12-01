@@ -19,6 +19,6 @@ public sealed class FfmpegFrameWorkerTests
         var extraction = frameWorker.ExtractAsync("slow-test-input.mkv", request, cancellation.Token);
         cancellation.Cancel();
 
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => extraction);
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
     }
 }

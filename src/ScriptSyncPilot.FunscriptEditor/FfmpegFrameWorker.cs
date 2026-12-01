@@ -91,6 +91,6 @@ internal sealed class FfmpegFrameWorker
     private static async Task IgnoreFailure(Task task)
     {
         try { await task.ConfigureAwait(false); }
-        catch (Exception) when (true) { }
+        catch (Exception) { }
     }
 }

@@ -29,6 +29,7 @@ internal sealed class FilmstripControl : Control
     private readonly Dictionary<long, FilmstripFrame> _frames = new();
     private readonly Dictionary<long, FilmstripFrameLease> _leases = new();
     private bool _unavailable;
+    private FilmstripSourceIdentity? _source;
     private long? _selectedTimestampMilliseconds;
 
     public event Action<double>? FrameSelected;
@@ -63,6 +64,12 @@ internal sealed class FilmstripControl : Control
     {
         _unavailable = unavailable;
         Invalidate();
+    }
+
+    public void ResetSource(FilmstripSourceIdentity? source)
+    {
+        _source = source;
+        ClearFrameStates();
     }
 
     public void SetFrameState(double timestampSeconds, FilmstripFrameVisualState state)
@@ -130,6 +137,7 @@ internal sealed class FilmstripControl : Control
     public void PublishLease(FilmstripCacheKey key, FilmstripFrameLease lease, FilmstripFrameVisualState state)
     {
         if (IsDisposed) { lease.Dispose(); return; }
+        if (_source is not null && key.Source != _source) { lease.Dispose(); return; }
         if (InvokeRequired)
         {
             try { BeginInvoke(new Action(() => PublishLease(key, lease, state))); }

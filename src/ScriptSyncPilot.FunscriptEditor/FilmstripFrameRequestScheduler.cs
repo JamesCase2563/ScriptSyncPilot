@@ -191,6 +191,11 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
     public bool IsCurrent(CancellationToken batchToken) =>
         !batchToken.IsCancellationRequested && !_disposed;
 
+    public void CancelCurrent()
+    {
+        lock (_gate) _batchCancellation?.Cancel();
+    }
+
     public void Dispose()
     {
         lock (_gate)

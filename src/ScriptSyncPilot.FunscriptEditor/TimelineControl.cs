@@ -24,7 +24,8 @@ public sealed class TimelineControl : Control
     private const int ValueBarWidth = 40;
     private const int FocusIndicatorWidth = 2;
     private const int ScrollbarUnitsPerSecond = 1000;
-    private const double AbsoluteMaxPixelsPerSecond = 2000;
+    private const double DefaultMaximumPixelsPerSecond = 2000;
+    private const double MinimumMovementSpanSeconds = 0.5;
     private const double FallbackDurationSeconds = 60;
     private const int OutOfMovieOverlayAlpha = 125;
     private const int MaximumScrollbarValue = int.MaxValue - 2;
@@ -158,9 +159,18 @@ public sealed class TimelineControl : Control
     public double MinPixelsPerSecond => Math.Max(0.001, TrackAreaWidth / DurationSeconds);
 
     [System.ComponentModel.Browsable(false)]
-    public double MaxPixelsPerSecond => Math.Max(MinPixelsPerSecond, AbsoluteMaxPixelsPerSecond);
+    public double MaxPixelsPerSecond => Math.Max(
+        MinPixelsPerSecond,
+        Math.Max(DefaultMaximumPixelsPerSecond, Math.Max(1, TrackAreaWidth) / MinimumMovementSpanSeconds));
 
     public void ZoomToFit() => ZoomAt(MinPixelsPerSecond, 0, ContentLeft);
+
+    public void ZoomToSpan(double spanSeconds)
+    {
+        if (!double.IsFinite(spanSeconds) || spanSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(spanSeconds));
+        SetZoom(Math.Max(1, TrackAreaWidth) / spanSeconds, _playheadSeconds);
+    }
 
     public TimelineControl()
     {

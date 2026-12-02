@@ -821,9 +821,11 @@ public sealed class MainForm : Form
 
     private Control BuildZoomBar()
     {
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 4, RowCount = 1, AutoSize = true, Padding = new Padding(6, 0, 6, 0) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 6, RowCount = 1, AutoSize = true, Padding = new Padding(6, 0, 6, 0) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Zoom", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 12, 6, 3) }, 0, 0);
@@ -832,9 +834,27 @@ public sealed class MainForm : Form
 
         _centerPlayheadButton.Margin = new Padding(6, 8, 3, 3);
         layout.Controls.Add(_centerPlayheadButton, 2, 0);
+        var halfSecond = new Button
+        {
+            Text = "0.5 s",
+            AutoSize = true,
+            Margin = new Padding(6, 8, 3, 3),
+            AccessibleDescription = "Show a half-second timeline span centered on the playhead.",
+        };
+        halfSecond.Click += (_, _) => _timeline.ZoomToSpan(0.5);
+        layout.Controls.Add(halfSecond, 3, 0);
+        var oneSecond = new Button
+        {
+            Text = "1 s",
+            AutoSize = true,
+            Margin = new Padding(6, 8, 3, 3),
+            AccessibleDescription = "Show a one-second timeline span centered on the playhead.",
+        };
+        oneSecond.Click += (_, _) => _timeline.ZoomToSpan(1);
+        layout.Controls.Add(oneSecond, 4, 0);
         var fit = new Button { Text = "Fit All", AutoSize = true, Margin = new Padding(6, 8, 3, 3) };
         fit.Click += (_, _) => _timeline.ZoomToFit();
-        layout.Controls.Add(fit, 3, 0);
+        layout.Controls.Add(fit, 5, 0);
         return layout;
     }
 

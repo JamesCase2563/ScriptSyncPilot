@@ -9,6 +9,49 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class TimelineNavigationTests
 {
     [STATestMethod]
+    public void ZoomToSpan_CentersHalfSecondAndOneSecondMovementSpansOnPlayhead()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(120);
+        timeline.SetPlayhead(30);
+        var trackWidth = timeline.ClientSize.Width - timeline.Padding.Horizontal - 40.0;
+
+        timeline.ZoomToSpan(1);
+
+        Assert.AreEqual(trackWidth, timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.5, timeline.ViewStartSeconds, 0.001);
+
+        timeline.ZoomToSpan(0.5);
+
+        Assert.AreEqual(2000, timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.75, timeline.ViewStartSeconds, 0.001);
+    }
+
+    [STATestMethod]
+    public void ZoomBar_PresetsFrameMovementSpansAroundPlayhead()
+    {
+        using var form = new MainForm(new EditorSettings());
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        form.Show();
+        timeline.UpdateDuration(120);
+        timeline.SetPlayhead(30);
+        var zoomBar = form.Controls.OfType<TableLayoutPanel>()
+            .Single(panel => panel.Controls.OfType<TrackBar>().Any());
+        var oneSecond = zoomBar.Controls.OfType<Button>().Single(button => button.Text == "1 s");
+        var halfSecond = zoomBar.Controls.OfType<Button>().Single(button => button.Text == "0.5 s");
+        var trackWidth = timeline.ClientSize.Width - timeline.Padding.Horizontal - 40.0;
+
+        oneSecond.PerformClick();
+        Assert.AreEqual(1.0, trackWidth / timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.5, timeline.ViewStartSeconds, 0.001);
+
+        halfSecond.PerformClick();
+        Assert.AreEqual(0.5, trackWidth / timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.75, timeline.ViewStartSeconds, 0.001);
+        form.Close();
+    }
+
+    [STATestMethod]
     public void PreviousAndNext_NavigateStrictlyRelativeToPlayheadAndRequestSeek()
     {
         using var timeline = CreateTimeline();

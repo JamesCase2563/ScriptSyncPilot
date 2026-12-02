@@ -23,6 +23,7 @@ internal sealed class FilmstripControl : Control
     private const int MaximumTrackedFrameStates = 1024;
     private double _viewStartSeconds;
     private double _pixelsPerSecond = 100;
+    private long _sampleIntervalMilliseconds = 1300;
     private double _durationSeconds;
     private readonly Dictionary<long, FilmstripFrameVisualState> _states = new();
     private readonly Queue<long> _stateOrder = new();
@@ -50,14 +51,28 @@ internal sealed class FilmstripControl : Control
     internal double PixelsPerSecond => _pixelsPerSecond;
     internal double DurationSeconds => _durationSeconds;
     internal int TrackedStateCount => _states.Count;
+    internal int TrackedFrameCount => _leases.Count;
     internal double? SelectedTimestampSeconds => _selectedTimestampMilliseconds / 1000.0;
 
     public void UpdateViewport(double viewStartSeconds, double pixelsPerSecond, double durationSeconds)
     {
+        var previousSampleIntervalMilliseconds = _sampleIntervalMilliseconds;
         _viewStartSeconds = double.IsFinite(viewStartSeconds) ? viewStartSeconds : 0;
         _pixelsPerSecond = double.IsFinite(pixelsPerSecond) && pixelsPerSecond > 0 ? pixelsPerSecond : 1;
         _durationSeconds = double.IsFinite(durationSeconds) && durationSeconds >= 0 ? durationSeconds : 0;
+        _sampleIntervalMilliseconds = GetSampleIntervalMilliseconds(_pixelsPerSecond);
+        if (_sampleIntervalMilliseconds > previousSampleIntervalMilliseconds)
+            ClearFrameStates();
         Invalidate();
+    }
+
+    internal static double GetSampleIntervalSeconds(double pixelsPerSecond) =>
+        GetSampleIntervalMilliseconds(pixelsPerSecond) / 1000.0;
+
+    private static long GetSampleIntervalMilliseconds(double pixelsPerSecond)
+    {
+        var scale = double.IsFinite(pixelsPerSecond) && pixelsPerSecond > 0 ? pixelsPerSecond : 1;
+        return Math.Max(17, (long)Math.Ceiling(ThumbnailWidth * 1000.0 / scale));
     }
 
     public void SetUnavailable(bool unavailable)
@@ -87,11 +102,34 @@ internal sealed class FilmstripControl : Control
         Invalidate();
     }
 
-    public void SetLoadingStates(IEnumerable<double> timestamps)
+    public void SetLoadingStates(IEnumerable<FilmstripCacheKey> keys)
     {
-        ArgumentNullException.ThrowIfNull(timestamps);
-        foreach (var timestamp in timestamps.Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests))
-            SetFrameState(timestamp, FilmstripFrameVisualState.Loading);
+        ArgumentNullException.ThrowIfNull(keys);
+        var requestedKeys = keys.Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests).ToArray();
+        var requestedTimestamps = requestedKeys
+            .Select(key => key.TimestampMilliseconds)
+            .ToHashSet();
+
+        foreach (var timestamp in _leases.Keys.Where(timestamp => !requestedTimestamps.Contains(timestamp)).ToArray())
+        {
+            if (_leases.Remove(timestamp, out var lease))
+                lease.Dispose();
+        }
+        _leaseOrder.Clear();
+        foreach (var timestamp in _leases.Keys)
+            _leaseOrder.Enqueue(timestamp);
+
+        _states.Clear();
+        _stateOrder.Clear();
+
+        foreach (var key in requestedKeys)
+        {
+            var timestamp = key.TimestampMilliseconds;
+            var state = _leases.ContainsKey(timestamp)
+                ? FilmstripFrameVisualState.Ready
+                : FilmstripFrameVisualState.Loading;
+            SetFrameState(timestamp / 1000.0, state);
+        }
     }
 
     public void ClearFrameStates()
@@ -109,6 +147,7 @@ internal sealed class FilmstripControl : Control
     {
         ArgumentNullException.ThrowIfNull(lease);
         if (_source is not null && key.Source != _source) { lease.Dispose(); return; }
+        if (key.SampleIntervalMilliseconds != _sampleIntervalMilliseconds) { lease.Dispose(); return; }
         if (_leases.Remove(key.TimestampMilliseconds, out var previous)) previous.Dispose();
         _leases[key.TimestampMilliseconds] = lease;
         _leaseOrder.Enqueue(key.TimestampMilliseconds);
@@ -124,6 +163,7 @@ internal sealed class FilmstripControl : Control
     {
         if (IsDisposed) { lease.Dispose(); return; }
         if (_source is not null && key.Source != _source) { lease.Dispose(); return; }
+        if (key.SampleIntervalMilliseconds != _sampleIntervalMilliseconds) { lease.Dispose(); return; }
         if (InvokeRequired)
         {
             try { BeginInvoke(new Action(() => PublishLease(key, lease, state))); }
@@ -146,45 +186,50 @@ internal sealed class FilmstripControl : Control
         using var separator = new Pen(Color.FromArgb(65, 65, 65));
         e.Graphics.DrawLine(separator, 0, 0, bounds.Right, 0);
 
-        // Keep the same time-to-client transform as TimelineControl. Actual
-        // frame painting will consume this transform in the next milestone.
+        // Keep the same time-to-client transform as TimelineControl. Prepared
+        // frames are positioned by their exact timestamp; whole-second iteration
+        // cannot represent the fractional sample interval used by the extractor.
         using var marker = new Pen(Color.FromArgb(45, 45, 45));
-        var firstSecond = Math.Max(0, (int)Math.Floor(_viewStartSeconds));
-        var lastSecond = Math.Min(_durationSeconds, _viewStartSeconds + bounds.Width / _pixelsPerSecond);
-        for (var second = firstSecond; second <= lastSecond; second++)
+        foreach (var lease in _leases.Values)
         {
-            var centerX = (int)Math.Round((second - _viewStartSeconds) * _pixelsPerSecond);
+            var timestampSeconds = lease.Frame.TimestampSeconds;
+            var centerX = (int)Math.Round((timestampSeconds - _viewStartSeconds) * _pixelsPerSecond);
             if (centerX + ThumbnailWidth / 2 < 0 || centerX - ThumbnailWidth / 2 >= bounds.Width) continue;
-            var state = _unavailable
-                ? FilmstripFrameVisualState.Unavailable
-                : _states.GetValueOrDefault(second * 1000, FilmstripFrameVisualState.Loading);
-            var tile = new Rectangle(
-                centerX - ThumbnailWidth / 2,
-                Math.Max(0, (bounds.Height - ThumbnailHeight) / 2),
-                ThumbnailWidth,
-                ThumbnailHeight);
-            if (_leases.TryGetValue(second * 1000, out var lease) && !lease.Frame.IsDisposed)
+            var timestampMilliseconds = (long)Math.Round(timestampSeconds * 1000);
+            var state = _states.GetValueOrDefault(timestampMilliseconds, FilmstripFrameVisualState.Ready);
+            var tile = GetThumbnailBounds(timestampSeconds);
+            if (!lease.Frame.IsDisposed)
             {
                 e.Graphics.DrawImage(lease.Frame.Image, tile);
-                if (_selectedTimestampMilliseconds == second * 1000)
+                if (_selectedTimestampMilliseconds == timestampMilliseconds)
                 {
                     using var selectedPen = new Pen(SystemColors.Highlight, 2);
                     e.Graphics.DrawRectangle(selectedPen, tile);
-                        TextRenderer.DrawText(e.Graphics, $"{lease.Frame.TimestampSeconds:0.###} s", Font,
+                    TextRenderer.DrawText(e.Graphics, $"{timestampSeconds:0.###} s", Font,
                         new Rectangle(tile.X, tile.Bottom - 18, tile.Width, 18),
                         Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
                 }
-                continue;
             }
+        }
+
+        foreach (var stateEntry in _states)
+        {
+            var timestampMilliseconds = stateEntry.Key;
+            var timestampSeconds = timestampMilliseconds / 1000.0;
+            var centerX = (int)Math.Round((timestampSeconds - _viewStartSeconds) * _pixelsPerSecond);
+            if (centerX + ThumbnailWidth / 2 < 0 || centerX - ThumbnailWidth / 2 >= bounds.Width) continue;
+            if (_leases.ContainsKey(timestampMilliseconds)) continue;
+
+            var state = _unavailable ? FilmstripFrameVisualState.Unavailable : stateEntry.Value;
+            var tile = GetThumbnailBounds(timestampSeconds);
             using var fill = new SolidBrush(GetStateColor(state));
             e.Graphics.FillRectangle(fill, tile);
             e.Graphics.DrawLine(marker, centerX, tile.Top, centerX, tile.Bottom);
-            if (_selectedTimestampMilliseconds == second * 1000)
+            if (_selectedTimestampMilliseconds == timestampMilliseconds)
             {
                 using var selectedPen = new Pen(SystemColors.Highlight, 2);
                 e.Graphics.DrawRectangle(selectedPen, tile);
             }
-            using var textBrush = new SolidBrush(Color.FromArgb(190, 190, 190));
             TextRenderer.DrawText(e.Graphics, GetStateText(state), Font, tile, Color.FromArgb(190, 190, 190),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
@@ -206,15 +251,24 @@ internal sealed class FilmstripControl : Control
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left || _leases.Count == 0) return;
 
-        var seconds = _viewStartSeconds + e.X / _pixelsPerSecond;
-        var selected = _leases.Values.Select(lease => lease.Frame)
-            .OrderBy(frame => Math.Abs(frame.TimestampSeconds - seconds))
-            .FirstOrDefault();
+        var selected = _leases.Values.Reverse()
+            .Where(lease => !lease.Frame.IsDisposed)
+            .FirstOrDefault(lease => GetThumbnailBounds(lease.Frame.TimestampSeconds).Contains(e.Location));
         if (selected is null) return;
 
-        _selectedTimestampMilliseconds = (long)Math.Round(selected.TimestampSeconds * 1000);
+        _selectedTimestampMilliseconds = (long)Math.Round(selected.Frame.TimestampSeconds * 1000);
         Invalidate();
-        FrameSelected?.Invoke(selected.TimestampSeconds);
+        FrameSelected?.Invoke(selected.Frame.TimestampSeconds);
+    }
+
+    private Rectangle GetThumbnailBounds(double timestampSeconds)
+    {
+        var centerX = (int)Math.Round((timestampSeconds - _viewStartSeconds) * _pixelsPerSecond);
+        return new Rectangle(
+            centerX - ThumbnailWidth / 2,
+            Math.Max(0, (ClientSize.Height - ThumbnailHeight) / 2),
+            ThumbnailWidth,
+            ThumbnailHeight);
     }
 
     private static Color GetStateColor(FilmstripFrameVisualState state) => state switch

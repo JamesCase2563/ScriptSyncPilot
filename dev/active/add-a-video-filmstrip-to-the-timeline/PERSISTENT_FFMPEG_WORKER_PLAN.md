@@ -6,9 +6,35 @@
 
 **Related design:** [PERSISTENT_FFMPEG_WORKER_DESIGN.md](PERSISTENT_FFMPEG_WORKER_DESIGN.md)
 
+## Implementation review comments
+
+This plan is achievable, but Milestone 1 must first resolve the protocol
+boundary. The application cannot write the JSON command format directly to
+stock FFmpeg stdin. Add a worker host abstraction and choose explicitly between
+an always-open decode stream and a persistent worker host that owns one bounded
+FFmpeg range process at a time. Do not mark the acceptance criterion “one active
+extraction worker” as equivalent to “one FFmpeg process for the whole media
+source” unless the selected protocol genuinely provides that behavior.
+
+Before implementation, add these decisions to Milestone 1:
+
+- Protocol version, newline encoding, length-prefix width and byte order.
+- Maximum command size and maximum payload size.
+- Worker-generation field and restart semantics.
+- Ordered versus out-of-order responses.
+- A non-sensitive diagnostic/error-code contract.
+- Whether the first implementation uses an always-open stream or bounded
+  contiguous range decoding.
+
+The existing `FfmpegFrameWorker` should not be incrementally adapted in a way
+that leaves process-per-frame calls behind a persistent-looking API. Keep the
+fallback explicit until the worker-host acceptance tests pass, then remove it.
+
 ## Milestone 1 — Protocol and worker abstraction
 
 - [ ] Define a stable command/result message model and binary frame framing.
+- [ ] Resolve the worker-host/stock-FFmpeg protocol boundary and document the selected decode strategy.
+- [ ] Define protocol version, framing byte order, command/payload limits, worker generation, response ordering, and non-sensitive diagnostics.
 - [ ] Add request ID, media source, media generation, range generation, and presentation mode to worker requests.
 - [ ] Add exact PTS/frame-index metadata and strict dimension/payload validation.
 - [ ] Replace direct `ExtractAsync(mediaPath, request, token)` behavior with worker start/request/result/stop operations.

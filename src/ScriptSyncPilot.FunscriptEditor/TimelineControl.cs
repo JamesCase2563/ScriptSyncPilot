@@ -42,6 +42,7 @@ public sealed class TimelineControl : Control
     private double _viewStartSeconds;
     private double _playheadSeconds;
     private double? _followAnchorX;
+    private bool _playbackFollowEnabled = true;
     private double _scrollbarUnitsPerSecond = ScrollbarUnitsPerSecond;
 
     private int? _draggingIndex;
@@ -291,13 +292,17 @@ public sealed class TimelineControl : Control
     {
         _playheadSeconds = seconds;
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        if (followPlayback && _panStartX is null && _draggingIndex is null && !_scrubbing)
+        if (followPlayback && _playbackFollowEnabled
+            && _panStartX is null && _draggingIndex is null && !_scrubbing)
         {
             // Position the viewport from the active anchor on every playback update.
             // Do not clamp here: an anchor may be outside the viewport, and following
             // must keep scrolling at the movie's rate even while the playhead is unseen.
+            var previousViewStart = _viewStartSeconds;
             _viewStartSeconds = seconds - (FollowAnchorX - ContentLeft) / _pixelsPerSecond;
             UpdateScrollBar();
+            if (_viewStartSeconds != previousViewStart)
+                ViewChanged?.Invoke(this, EventArgs.Empty);
         }
         Invalidate();
     }
@@ -311,6 +316,8 @@ public sealed class TimelineControl : Control
         Invalidate();
     }
 
+    internal void SuspendPlaybackFollow() => _playbackFollowEnabled = false;
+
     /// <summary>Moves the view to the current playhead and resets the anchor to the track center.</summary>
     public void CenterPlayhead()
     {
@@ -321,8 +328,12 @@ public sealed class TimelineControl : Control
 
     private void PositionViewAtFollowAnchor(double seconds)
     {
+        _playbackFollowEnabled = true;
+        var previousViewStart = _viewStartSeconds;
         _viewStartSeconds = seconds - (FollowAnchorX - ContentLeft) / _pixelsPerSecond;
         UpdateScrollBar();
+        if (_viewStartSeconds != previousViewStart)
+            ViewChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Sets the horizontal follow anchor. The coordinate may lie outside the viewport.</summary>

@@ -253,6 +253,25 @@ public sealed class TimelineNavigationTests
         form.Close();
     }
 
+    [TestMethod]
+    public void PlayheadFollowing_RaisesViewChangedWhenViewportMoves()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 10;
+        var viewChanges = 0;
+        timeline.ViewChanged += (_, _) => viewChanges++;
+
+        timeline.SetPlayhead(1, followPlayback: true);
+        Assert.AreEqual(1, viewChanges);
+
+        timeline.SetPlayhead(2, followPlayback: false);
+        Assert.AreEqual(1, viewChanges, "Moving only the playhead must not invalidate the filmstrip range.");
+
+        timeline.SetPlayheadAtFollowAnchor(3);
+        Assert.AreEqual(2, viewChanges, "An explicit seek that scrolls the viewport must update filmstrip alignment.");
+    }
+
     [STATestMethod]
     public void UnfocusedTimeline_DoesNotConsumePointShortcuts()
     {
@@ -397,6 +416,34 @@ public sealed class TimelineNavigationTests
         StringAssert.Contains(hint.Text, "Ctrl+Down = next");
         StringAssert.Contains(hint.Text, "Ctrl+Enter = selected");
         Assert.AreEqual(6, seeks.Count);
+        form.Close();
+    }
+
+    [STATestMethod]
+    public void FilmstripSelection_MovesMarkerWithoutMovingOrFollowingTimelineViewport()
+    {
+        using var form = new MainForm(new EditorSettings());
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        form.Show();
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetPlayheadAtFollowAnchor(10);
+        var originalViewStart = timeline.ViewStartSeconds;
+
+        typeof(MainForm).GetMethod("OnFilmstripFrameSelected", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(form, [12.5]);
+
+        Assert.AreEqual(12.5, timeline.PlayheadSeconds);
+        Assert.AreEqual(originalViewStart, timeline.ViewStartSeconds, 0.000001);
+        timeline.SetPlayhead(13, followPlayback: true);
+        Assert.AreEqual(originalViewStart, timeline.ViewStartSeconds, 0.000001,
+            "Playback following remains suspended after selecting a filmstrip tile.");
+
+        timeline.CenterPlayhead();
+        var centeredViewStart = timeline.ViewStartSeconds;
+        timeline.SetPlayhead(14, followPlayback: true);
+        Assert.AreNotEqual(centeredViewStart, timeline.ViewStartSeconds,
+            "Center Playhead resumes normal playback following.");
         form.Close();
     }
 

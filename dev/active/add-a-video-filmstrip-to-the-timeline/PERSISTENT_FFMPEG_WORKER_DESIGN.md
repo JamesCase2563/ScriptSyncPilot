@@ -6,6 +6,39 @@
 
 Replace process-per-frame thumbnail extraction with one bounded persistent FFmpeg process per media source.
 
+## Implementation review comments
+
+The goal is achievable, but the protocol below cannot be sent directly to the
+stock `ffmpeg.exe`: FFmpeg does not consume newline-delimited JSON commands on
+stdin or emit JSON response headers on stdout. The design therefore needs an
+explicit worker-host boundary. The recommended implementation is a persistent
+application-owned worker (a task/channel or dedicated helper process) that owns
+the protocol and owns an FFmpeg child process. The worker host must either:
+
+1. keep one FFmpeg decode stream open and satisfy requests from that stream, or
+2. start one bounded contiguous-range FFmpeg decode for each active range while
+   keeping only one range decode active for the media source.
+
+Option 2 is a practical first implementation, but it is not literally “one
+FFmpeg process for the lifetime of the media source”; the acceptance wording
+and verification documents should call it a persistent worker host with one
+active FFmpeg range process. If lifetime-persistent FFmpeg is mandatory, the
+worker must define how seeks/requests are communicated to FFmpeg itself before
+implementation starts.
+
+Additional requirements:
+
+- Define byte order and the exact length-prefix width before writing the parser.
+- Define whether `payloadLength` covers only BMP bytes and set a hard maximum
+  payload size before allocation.
+- Include a worker-generation identifier separate from media and range
+  generations so a restarted worker cannot publish an old reply.
+- Define request ordering and whether responses may be out of order.
+- Keep the media path out of diagnostics and failure messages to avoid leaking
+  sensitive local paths.
+- Prefer a versioned protocol envelope so future worker changes can be rejected
+  cleanly rather than misparsed.
+
 ## Responsibilities
 
 ### Pipeline

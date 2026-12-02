@@ -247,11 +247,12 @@ public sealed class MainForm : Form
     {
         // The timestamp comes from FilmstripFrame metadata, not from the
         // clicked screen coordinate. Keep the marker exact even when detached.
-        _timeline.SetPlayheadAtFollowAnchor(exactTimestampSeconds);
+        _timeline.SuspendPlaybackFollow();
+        _timeline.SetPlayhead(exactTimestampSeconds);
         _thumbnailStatusLabel.Text = $"  Thumbnail: {exactTimestampSeconds:0.###} s";
         // Reuse the normal session-aware path so paused playback verification,
         // replacement, detach, cancellation, and error handling stay unified.
-        OnSeekRequested(exactTimestampSeconds);
+        SeekTo(exactTimestampSeconds, preserveViewport: true);
     }
 
     private void RequestFilmstripVisibleRange()
@@ -288,9 +289,7 @@ public sealed class MainForm : Form
         var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
         var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
         var rangeGeneration = ++_filmstripRangeGeneration;
-        var sampleIntervalSeconds = Math.Max(
-            1.0 / 60.0,
-            FilmstripControl.ThumbnailWidth / Math.Max(0.001, _timeline.PixelsPerSecond));
+        var sampleIntervalSeconds = FilmstripControl.GetSampleIntervalSeconds(_timeline.PixelsPerSecond);
         var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
             source,
             _timeline.ViewStartSeconds,
@@ -1540,15 +1539,18 @@ public sealed class MainForm : Form
     }
 
     private void OnSeekRequested(double seconds)
+        => SeekTo(seconds, preserveViewport: false);
+
+    private void SeekTo(double seconds, bool preserveViewport)
     {
         var session = _mpv;
         if (session is null) return;
         var generation = ++_mpvSeekGeneration;
         var pending = session.IsPaused
-            ? new PendingMpvSeek(session, seconds, generation)
+            ? new PendingMpvSeek(session, seconds, generation, preserveViewport)
             : null;
         _pendingMpvSeek = pending;
-        _ = SeekAsync(session, seconds, pending);
+        _ = SeekAsync(session, seconds, pending, preserveViewport);
     }
 
     private void MovePlayheadTo(double seconds)
@@ -1557,7 +1559,11 @@ public sealed class MainForm : Form
         OnSeekRequested(seconds);
     }
 
-    private async Task SeekAsync(MpvSession session, double seconds, PendingMpvSeek? pendingSeek)
+    private async Task SeekAsync(
+        MpvSession session,
+        double seconds,
+        PendingMpvSeek? pendingSeek,
+        bool preserveViewport)
     {
         try
         {
@@ -1571,9 +1577,17 @@ public sealed class MainForm : Form
             if (pendingSeek is not null && IsCurrentPendingSeek(pendingSeek))
             {
                 _pendingMpvSeek = null;
-                _timeline.SetPlayheadAtFollowAnchor(session.PositionSeconds);
+                UpdatePlayheadAfterSeek(session.PositionSeconds, preserveViewport);
             }
         }
+    }
+
+    private void UpdatePlayheadAfterSeek(double seconds, bool preserveViewport)
+    {
+        if (preserveViewport)
+            _timeline.SetPlayhead(seconds);
+        else
+            _timeline.SetPlayheadAtFollowAnchor(seconds);
     }
 
     private async Task VerifyPendingPausedSeekAsync(PendingMpvSeek pendingSeek)
@@ -1598,7 +1612,7 @@ public sealed class MainForm : Form
                     if (IsPositionNearSeekTarget(pendingSeek.TargetSeconds, actualSeconds, pendingSeek.Session.FrameRate))
                     {
                         _pendingMpvSeek = null;
-                        _timeline.SetPlayheadAtFollowAnchor(actualSeconds);
+                        UpdatePlayheadAfterSeek(actualSeconds, pendingSeek.PreserveViewport);
                         _timeLabel.Text = $"{actualSeconds:0.000} / {pendingSeek.Session.DurationSeconds:0.000} s";
                         return;
                     }
@@ -1683,5 +1697,9 @@ public sealed class MainForm : Form
         }
     }
 
-    private sealed record PendingMpvSeek(MpvSession Session, double TargetSeconds, long Generation);
+    private sealed record PendingMpvSeek(
+        MpvSession Session,
+        double TargetSeconds,
+        long Generation,
+        bool PreserveViewport);
 }

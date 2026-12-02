@@ -37,7 +37,11 @@ internal sealed class FilmstripFramePipeline : IDisposable
         }
         if (sourceChanged) _control.ResetSource(requests[0].Source);
         _control.SetUnavailable(false);
-        _control.SetLoadingStates(requests.Select(request => request.TimestampSeconds));
+        _control.SetLoadingStates(requests.Select(request => FilmstripCacheKey.Create(
+            request.Source,
+            request.TimestampSeconds,
+            request.SampleIntervalSeconds,
+            request.PresentationMode)));
 
         return _scheduler.ScheduleAsync(requests, async (request, token) =>
         {
@@ -71,7 +75,11 @@ internal sealed class FilmstripFramePipeline : IDisposable
                 if (IsCurrent(request, token))
                     if (!_control.IsDisposed)
                     {
-                        try { _control.BeginInvoke(new Action(() => _control.SetFrameState(request.TimestampSeconds, FilmstripFrameVisualState.Failed))); }
+                        try
+                        {
+                            _control.BeginInvoke(new Action(() =>
+                                _control.SetFrameState(key.TimestampMilliseconds / 1000.0, FilmstripFrameVisualState.Failed)));
+                        }
                         catch (InvalidOperationException) { }
                     }
             }

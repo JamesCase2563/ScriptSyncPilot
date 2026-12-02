@@ -8,7 +8,7 @@
 
 Make visible filmstrip thumbnails load faster while keeping extraction stable, bounded, cancellable, and correctly associated with media timestamps. Choose the simplest extraction strategy that meets measured performance and accuracy requirements.
 
-The number and lifetime of FFmpeg processes are implementation details, not acceptance criteria. This plan replaces the persistence-first goal in [PERSISTENT_FFMPEG_WORKER_DESIGN.md](PERSISTENT_FFMPEG_WORKER_DESIGN.md).
+The number and lifetime of FFmpeg processes are implementation details, not acceptance criteria. This plan and [the design](PERSISTENT_FFMPEG_WORKER_DESIGN.md) are measurement-first and do not mandate process persistence.
 
 ## Current baseline
 

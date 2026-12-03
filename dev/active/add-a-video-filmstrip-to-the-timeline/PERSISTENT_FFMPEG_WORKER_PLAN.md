@@ -1,7 +1,7 @@
 # Filmstrip Extraction Performance Plan
 
 - **Finding:** 2 — FFmpeg is launched once per frame
-- **Status:** Proposed
+- **Status:** M1 benchmark harness implemented; representative baseline pending
 - **Branch:** `issue/#78-filmstrip-performance`
 
 ## Goal
@@ -21,15 +21,15 @@ The number and lifetime of FFmpeg processes are implementation details, not acce
 
 ## Milestone 1 — Measure the existing behavior
 
-- [ ] Add opt-in timing for queue wait, FFmpeg startup/extraction, time to first visible thumbnail, and time to complete the visible range.
-- [ ] Create a repeatable benchmark that runs the current implementation on a fixed set of timestamps and representative media.
-- [ ] Cover both 0.5-second and 1-second timeline spans, cold and warm cache, and repeated zoom/range changes.
-- [ ] Record elapsed times, request/frame counts, process starts and maximum concurrent processes. Record media/FFmpeg characteristics without logging private paths.
-- [ ] Record timestamp error against decoded PTS where available.
+- [x] Add opt-in timing for queue wait, FFmpeg startup/extraction, time to first frame-ready thumbnail, and time to complete the requested range.
+- [x] Create a repeatable benchmark that runs the current implementation on a fixed set of timestamps and representative media.
+- [x] Cover both 0.5-second and 1-second timeline spans, cold and warm cache, and repeated zoom/range changes.
+- [x] Record elapsed times, request/frame counts, process starts and maximum concurrent processes. Record media/FFmpeg characteristics without logging private paths.
+- [x] Record timestamp error against decoded PTS where available.
 - [ ] Save the baseline results and environment details in `VERIFICATION.md`.
 - [ ] Set a measurable latency target from the baseline before choosing an implementation.
 
-Performance measurements are opt-in integration benchmarks, not timing assertions in the ordinary unit-test suite.
+The opt-in harness is `src/tools/ScriptSyncPilot.FilmstripBenchmark`; run it from the repository root with `dotnet run --project src\tools\ScriptSyncPilot.FilmstripBenchmark\ScriptSyncPilot.FilmstripBenchmark.csproj -- --media <representative-media> --ffmpeg <ffmpeg-path> --runs 5 --output dev\active\add-a-video-filmstrip-to-the-timeline\M1_BASELINE_REPORT.md`, then summarize the results in `VERIFICATION.md`. It covers fixed 0.5-second and 1-second ranges, cold and warm cache, rapid range changes, process/concurrency counts, stage timings, image output size, and decoded-PTS error when FFmpeg reports it. The report intentionally omits the media path and file name. First-frame timing ends when a frame is cached; WinForms paint/display time is not measured. Performance measurements are opt-in integration benchmarks, not timing assertions in the ordinary unit-test suite.
 
 ## Milestone 2 — Select the simplest strategy
 

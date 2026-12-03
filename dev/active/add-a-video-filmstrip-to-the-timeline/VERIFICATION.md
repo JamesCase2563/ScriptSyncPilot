@@ -2,7 +2,7 @@
 
 **Issue** · [#78 — Add a Video Filmstrip to the Timeline](https://github.com/JamesCase2563/ScriptSyncPilot/issues/78)
 
-**Status** · Planned; verification is pending implementation.
+**Status** · Implemented; representative-media performance baseline and manual acceptance verification are pending.
 
 ## Acceptance checks
 
@@ -36,6 +36,16 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 4. Confirm selecting/browsing frames does not create points, alter existing actions, change undo/redo, or dirty the script.
 5. Test a missing/unavailable video, extraction failure, detach/reattach, media replacement, and editor close while thumbnails are loading.
 6. Exercise a long video and rapid zoom/scroll; record responsiveness, cache behavior, and any visible loading or frame gaps.
+
+## M1 benchmark verification
+
+- **Run:** 2026-12-03; one cold run per span using a generated 5-second, 320x240, 30 fps MPEG-4 clip; this validates the harness only and is not a representative-media baseline.
+- **Environment:** Windows 10.0.26300; .NET 10.0.15 x64; 20 logical processors; FFmpeg 2026-09-17 git build.
+- **0.5-second span:** 10/10 frames; 220.9 ms cold completion; 57.2 ms to first frame-ready thumbnail; 10 process starts; max concurrency 2; 31.7 ms p95 decoded-PTS error; warm cache under 1 ms with 10/10 hits.
+- **1-second span:** 10/10 frames; 211.9 ms cold completion; 48.9 ms to first frame-ready thumbnail; 10 process starts; max concurrency 2; 30.0 ms p95 decoded-PTS error; warm cache under 1 ms with 10/10 hits.
+- **Rapid range changes:** two of three batches were superseded and four requests cancelled; final range completed 9/9 frames in 201.6 ms; max concurrency 2; no extraction failures.
+- **Outcome:** The harness captured timings, bounded process concurrency, cache behavior, cancellation, and decoded PTS within one 30 fps frame for this fixture.
+- **Representative baseline pending:** The synthetic smoke run is not suitable for setting the latency target or selecting an extraction strategy. Run at least five repetitions with representative media, save to `M1_BASELINE_REPORT.md` (so this verification document is preserved), and summarize results here.
 
 ## Commands and results
 

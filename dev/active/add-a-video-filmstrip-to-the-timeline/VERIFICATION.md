@@ -2,7 +2,7 @@
 
 **Issue** · [#78 — Add a Video Filmstrip to the Timeline](https://github.com/JamesCase2563/ScriptSyncPilot/issues/78)
 
-**Status** · Implemented; representative-media performance baseline and manual acceptance verification are pending.
+**Status** · Implemented; representative-media baseline recorded; manual acceptance verification is pending.
 
 ## Acceptance checks
 
@@ -45,7 +45,11 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 - **1-second span:** 10/10 frames; 211.9 ms cold completion; 48.9 ms to first frame-ready thumbnail; 10 process starts; max concurrency 2; 30.0 ms p95 decoded-PTS error; warm cache under 1 ms with 10/10 hits.
 - **Rapid range changes:** two of three batches were superseded and four requests cancelled; final range completed 9/9 frames in 201.6 ms; max concurrency 2; no extraction failures.
 - **Outcome:** The harness captured timings, bounded process concurrency, cache behavior, cancellation, and decoded PTS within one 30 fps frame for this fixture.
-- **Representative baseline pending:** The synthetic smoke run is not suitable for setting the latency target or selecting an extraction strategy. Run at least five repetitions with representative media, save to `M1_BASELINE_REPORT.md` (so this verification document is preserved), and summarize results here.
+- **720p reference media:** Five cold runs per span on a 1280x720, 24 fps H.264 clip completed in p50/p95 403.7/421.0 ms (0.5 s span) and 436.0/442.3 ms (1 s span); time-to-first p95 was 98.7 ms and 78.8 ms. All 100 requested frames succeeded and max concurrency was 2.
+- **High-resolution reference media:** Five cold runs per span on a 3840x1080, 24 fps H.264 clip completed in p50/p95 887.8/3,677.3 ms (0.5 s span) and 886.8/1,040.3 ms (1 s span); time-to-first p95 was 1,913.9 ms and 167.6 ms. All 95 requested frames succeeded, max concurrency was 2, and PTS error p95 was 38.3 ms (less than one 24 fps frame, 41.7 ms).
+- **Stability note:** One initial 720p run recorded a 91.9-second p95 completion outlier on the 0.5-second span; it was not reproduced in a second five-run sample (421.0 ms p95), and is retained as an unexplained environment/run anomaly.
+- **Baseline target:** For the high-resolution reference, p95 time-to-first is at most 500 ms, p95 range completion is at most 1,000 ms for the 0.5-second span and 800 ms for the 1-second span. For the 720p reference, p95 range completion must not exceed 450 ms. All requested frames must succeed, PTS error must remain within one source frame, and extraction concurrency must remain at most 2.
+- **Raw reports:** `M1_BASELINE_720P_REPORT.md`, `M1_BASELINE_720P_REPEAT_REPORT.md`, and `M1_BASELINE_4K_SBS_REPORT.md`; reports omit the media file names and paths.
 
 ## Commands and results
 

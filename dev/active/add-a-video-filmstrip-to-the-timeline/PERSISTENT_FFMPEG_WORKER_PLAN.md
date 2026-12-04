@@ -1,7 +1,7 @@
 # Filmstrip Extraction Performance Plan
 
 - **Finding:** 2 — FFmpeg is launched once per frame
-- **Status:** M1 benchmark harness implemented; representative baseline pending
+- **Status:** M1 complete; strategy selection pending
 - **Branch:** `issue/#78-filmstrip-performance`
 
 ## Goal
@@ -26,8 +26,8 @@ The number and lifetime of FFmpeg processes are implementation details, not acce
 - [x] Cover both 0.5-second and 1-second timeline spans, cold and warm cache, and repeated zoom/range changes.
 - [x] Record elapsed times, request/frame counts, process starts and maximum concurrent processes. Record media/FFmpeg characteristics without logging private paths.
 - [x] Record timestamp error against decoded PTS where available.
-- [ ] Save the baseline results and environment details in `VERIFICATION.md`.
-- [ ] Set a measurable latency target from the baseline before choosing an implementation.
+- [x] Save the baseline results and environment details in `VERIFICATION.md`.
+- [x] Set a measurable latency target from the baseline before choosing an implementation.
 
 The opt-in harness is `src/tools/ScriptSyncPilot.FilmstripBenchmark`; run it from the repository root with `dotnet run --project src\tools\ScriptSyncPilot.FilmstripBenchmark\ScriptSyncPilot.FilmstripBenchmark.csproj -- --media <representative-media> --ffmpeg <ffmpeg-path> --runs 5 --output dev\active\add-a-video-filmstrip-to-the-timeline\M1_BASELINE_REPORT.md`, then summarize the results in `VERIFICATION.md`. It covers fixed 0.5-second and 1-second ranges, cold and warm cache, rapid range changes, process/concurrency counts, stage timings, image output size, and decoded-PTS error when FFmpeg reports it. The report intentionally omits the media path and file name. First-frame timing ends when a frame is cached; WinForms paint/display time is not measured. Performance measurements are opt-in integration benchmarks, not timing assertions in the ordinary unit-test suite.
 
@@ -69,7 +69,8 @@ The opt-in harness is `src/tools/ScriptSyncPilot.FilmstripBenchmark`; run it fro
 
 ## Acceptance criteria
 
-- Visible thumbnails load materially faster than the recorded 3–5 second baseline and meet the target set from benchmark results.
+- On the measured 3840x1080, 24 fps reference clip, p95 time to first frame-ready thumbnail is at most 500 ms, p95 range completion is at most 1,000 ms for the 0.5-second span and 800 ms for the 1-second span; on the 1280x720 reference clip, p95 range completion does not exceed 450 ms.
+- Visible thumbnails load materially faster than the reported 3–5 second baseline while meeting the reference-media targets.
 - Every displayed thumbnail has verified media-time identity within one video frame of its selected/requested sample.
 - Superseded or cancelled work never publishes stale frames.
 - Queue depth, active extraction, cache memory, and frame ownership remain bounded.

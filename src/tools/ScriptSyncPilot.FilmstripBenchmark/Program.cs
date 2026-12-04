@@ -167,6 +167,7 @@ internal static class Program
     {
         var report = new StringBuilder();
         var allResults = new List<BatchResult>();
+        var prototypeResults = new List<RangePrototypeResult>();
         report.AppendLine("# Filmstrip Extraction Baseline");
         report.AppendLine();
         report.AppendLine($"- **Date (UTC):** {DateTimeOffset.UtcNow:O}");
@@ -207,12 +208,29 @@ internal static class Program
                 scheduler);
             allResults.Add(warmResult);
             AppendScenarioReport(report, span, requests.Count, coldResults, warmResult);
+            prototypeResults.Add(await RangeExtractionPrototype.RunAsync(options.MediaPath, options.FfmpegPath, requests));
         }
 
         var stressResults = await RunRangeChangeStressAsync(options, profile);
         allResults.AddRange(stressResults);
         AppendRangeChangeReport(report, stressResults);
+        AppendRangePrototypeReport(report, prototypeResults);
         return new BenchmarkOutput(report.ToString(), allResults.Any(result => result.Failures > 0));
+    }
+
+    private static void AppendRangePrototypeReport(StringBuilder report, IReadOnlyList<RangePrototypeResult> results)
+    {
+        report.AppendLine("## One-process visible-range prototype");
+        report.AppendLine();
+        report.AppendLine("This prototype is benchmark-only. It starts one FFmpeg process per bounded visible range, emits multiple 130×73 BMP frames, validates BMP framing/dimensions, and does not alter the editor implementation.");
+        report.AppendLine($"- **Runs:** {results.Count}; requested frames: {results.Sum(result => result.RequestedFrames)}; decoded frames: {results.Sum(result => result.DecodedFrames)}; FFmpeg process starts: {results.Sum(result => result.ProcessStarts)}");
+        AppendDistribution(report, "Prototype time to first decoded thumbnail", results.Select(result => result.FirstFrameMilliseconds));
+        AppendDistribution(report, "Prototype range completion", results.Select(result => result.TotalMilliseconds));
+        AppendDistribution(report, "Prototype decoded PTS error", results.SelectMany(result => result.TimestampErrorsMilliseconds));
+        var failures = results.Where(result => result.Failure is not null).Select(result => result.Failure!).ToArray();
+        report.AppendLine($"- **Prototype failures:** {failures.Length}");
+        if (failures.Length > 0) report.AppendLine($"- **Failure details:** {string.Join(", ", failures.Distinct(StringComparer.Ordinal))}");
+        report.AppendLine();
     }
 
     private static IReadOnlyList<FilmstripFrameRequest> PlanRequests(

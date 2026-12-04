@@ -33,8 +33,8 @@ The opt-in harness is `src/tools/ScriptSyncPilot.FilmstripBenchmark`; run it fro
 
 ## Milestone 2 — Select the simplest strategy
 
-- [ ] Compare the measured baseline with a prototype that extracts multiple requested frames from one bounded visible-range decode.
-- [ ] Confirm the prototype emits multiple thumbnails per FFmpeg launch; a persistent-looking API around one process per thumbnail is not an improvement.
+- [x] Compare the measured baseline with a prototype that extracts multiple requested frames from one bounded visible-range decode. The benchmark now runs `RangeExtractionPrototype` for the same 0.5-second and 1-second request sets as the baseline.
+- [ ] Confirm the prototype emits multiple thumbnails per FFmpeg launch; a persistent-looking API around one process per thumbnail is not an improvement. Run the benchmark and inspect the prototype section for one process start and multiple decoded frames per range.
 - [ ] Verify output PTS/frame identity can be associated with each requested sample and that range decoding does not return visibly stale or misplaced frames.
 - [ ] Prefer range batching only if it materially improves measured visible load time without worsening accuracy, cancellation, or stability.
 - [ ] Do not add a custom JSON/binary worker protocol unless measurements show a separate long-lived helper process is needed.

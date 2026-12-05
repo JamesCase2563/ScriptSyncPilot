@@ -46,7 +46,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 
 ## Milestone 3 — Implement the selected approach
 
-- [ ] Keep request planning, cache lookup, UI publication, and source lifecycle responsibilities separate.
+- [x] Keep request planning, cache lookup, UI publication, and source lifecycle responsibilities separate: planning remains in the request planner, storage in `FilmstripFrameCache`, UI publication in `FilmstripControl`, and active-source tracking in `FilmstripSourceLifecycle`.
 - [ ] Keep request queues and active extraction bounded; coalesce duplicate samples and cancel work made obsolete by a newer viewport.
 - [ ] Reject results from obsolete source/range generations and prevent late results from reaching the control.
 - [ ] Return verified decoded PTS/frame identity with each image. Do not treat the requested seek timestamp as the exact displayed frame time.

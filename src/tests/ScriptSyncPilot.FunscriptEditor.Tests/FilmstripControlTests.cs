@@ -113,6 +113,32 @@ public sealed class FilmstripControlTests
     }
 
     [TestMethod]
+    public void PublishFailure_UpdatesOnlyTheActiveSourcePlaceholder()
+    {
+        using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
+        control.UpdateViewport(0, 100, 10);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var replacement = new FilmstripSourceIdentity("movie.mkv", 2);
+        var key = FilmstripCacheKey.Create(source, 1.3, 1.3, "NoSbs");
+        control.ResetSource(source);
+        control.SetLoadingStates([key]);
+
+        control.PublishFailure(key);
+
+        using var bitmap = new Bitmap(control.Width, control.Height);
+        control.DrawToBitmap(bitmap, control.ClientRectangle);
+        Assert.AreEqual(Color.FromArgb(78, 45, 45).ToArgb(), bitmap.GetPixel(66, 8).ToArgb());
+
+        var replacementKey = FilmstripCacheKey.Create(replacement, 1.3, 1.3, "NoSbs");
+        control.ResetSource(replacement);
+        control.SetLoadingStates([replacementKey]);
+        control.PublishFailure(key);
+        control.DrawToBitmap(bitmap, control.ClientRectangle);
+
+        Assert.AreEqual(Color.FromArgb(45, 45, 45).ToArgb(), bitmap.GetPixel(66, 8).ToArgb());
+    }
+
+    [TestMethod]
     public void Selection_IsSeparateFromScriptEditingState()
     {
         using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };

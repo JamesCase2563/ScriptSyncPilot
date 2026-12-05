@@ -174,6 +174,21 @@ internal sealed class FilmstripControl : Control
         SetFrameState(key.TimestampMilliseconds / 1000.0, state);
     }
 
+    internal void PublishFailure(FilmstripCacheKey key)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(() => PublishFailure(key))); }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        if ((_source is not null && key.Source != _source)
+            || key.SampleIntervalMilliseconds != _sampleIntervalMilliseconds)
+            return;
+        SetFrameState(key.TimestampMilliseconds / 1000.0, FilmstripFrameVisualState.Failed);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);

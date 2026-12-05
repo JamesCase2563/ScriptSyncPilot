@@ -1,7 +1,7 @@
 # Filmstrip Extraction Performance Plan
 
 - **Finding:** 2 — FFmpeg is launched once per frame
-- **Status:** M1 complete; strategy selection pending
+- **Status:** M1 and M2 prototype validation complete; range batching selected for M3 editor integration
 - **Branch:** `issue/#78-filmstrip-performance`
 
 ## Goal
@@ -34,11 +34,15 @@ The opt-in harness is `src/tools/ScriptSyncPilot.FilmstripBenchmark`; run it fro
 ## Milestone 2 — Select the simplest strategy
 
 - [x] Compare the measured baseline with a prototype that extracts multiple requested frames from one bounded visible-range decode. The benchmark now runs `RangeExtractionPrototype` for the same 0.5-second and 1-second request sets as the baseline.
-- [ ] Confirm the prototype emits multiple thumbnails per FFmpeg launch; a persistent-looking API around one process per thumbnail is not an improvement. Run the benchmark and inspect the prototype section for one process start and multiple decoded frames per range.
-- [ ] Verify output PTS/frame identity can be associated with each requested sample and that range decoding does not return visibly stale or misplaced frames.
-- [ ] Prefer range batching only if it materially improves measured visible load time without worsening accuracy, cancellation, or stability.
-- [ ] Do not add a custom JSON/binary worker protocol unless measurements show a separate long-lived helper process is needed.
-- [ ] If the current strategy meets the target after focused improvements, retain it and stop; a worker rewrite is not mandatory.
+- [x] Confirm the prototype emits multiple thumbnails per FFmpeg launch; the benchmark reports one process start and all requested frames decoded per range.
+- [x] Verify every output thumbnail has a corresponding source PTS in output order and compare it with its requested timestamp; the reference runs report no missing PTS and p95 error below one 24 fps frame.
+- [x] Confirm the prototype materially improves measured range completion and meets the M1 latency targets: p95 improved from 939.0 to 197.1 ms (4K, 0.5 s), 868.5 to 195.0 ms (4K, 1 s), 428.9 to 91.7 ms (720p, 0.5 s), and 430.3 to 127.4 ms (720p, 1 s).
+- [x] Inspect representative output visually in the editor and verify it does not return stale or misplaced frames.
+- [x] Add deterministic tests for cancellation cleanup, malformed/truncated and short output handling, and repeat-run frame/PTS ordering.
+- [x] Do not add a custom JSON/binary worker protocol; measurements support in-process range batching and do not show a need for a separate helper process.
+- [x] Select range batching for M3 implementation based on its measured target performance; a persistent-worker rewrite is not needed.
+
+The measured prototype is one bounded FFmpeg process per visible range. It is range batching, not a persistent FFmpeg worker, and remains benchmark-only until M3 editor integration.
 
 ## Milestone 3 — Implement the selected approach
 

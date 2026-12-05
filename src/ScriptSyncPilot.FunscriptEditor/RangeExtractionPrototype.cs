@@ -1,0 +1,240 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace ScriptSyncPilot.FunscriptEditor;
+
+internal sealed record RangePrototypeResult(
+    int RequestedFrames,
+    int DecodedFrames,
+    int ProcessStarts,
+    double TotalMilliseconds,
+    double FirstFrameMilliseconds,
+    double[] TimestampErrorsMilliseconds,
+    string? Failure);
+
+internal interface IRangeExtractionProcess : IDisposable
+{
+    Stream StandardOutput { get; }
+    Task<string> StandardError { get; }
+    bool HasExited { get; }
+    int ExitCode { get; }
+    Task WaitForExitAsync(CancellationToken cancellationToken);
+    void Kill();
+}
+
+internal sealed class ProcessRangeExtractionProcess : IRangeExtractionProcess
+{
+    private readonly Process _process;
+
+    private ProcessRangeExtractionProcess(Process process)
+    {
+        _process = process;
+        StandardError = process.StandardError.ReadToEndAsync();
+    }
+
+    public Stream StandardOutput => _process.StandardOutput.BaseStream;
+    public Task<string> StandardError { get; }
+    public bool HasExited => _process.HasExited;
+    public int ExitCode => _process.ExitCode;
+
+    public static IRangeExtractionProcess Start(ProcessStartInfo startInfo)
+    {
+        var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Could not start range prototype FFmpeg process.");
+        return new ProcessRangeExtractionProcess(process);
+    }
+
+    public Task WaitForExitAsync(CancellationToken cancellationToken) =>
+        _process.WaitForExitAsync(cancellationToken);
+
+    public void Kill() => _process.Kill(entireProcessTree: true);
+
+    public void Dispose() => _process.Dispose();
+}
+
+internal static class RangeExtractionPrototype
+{
+    private const int Width = 130;
+    private const int Height = 73;
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
+    private static readonly Regex PtsPattern = new(@"pts_time:(?<value>-?[0-9]+(?:\.[0-9]+)?)", RegexOptions.Compiled);
+
+    public static async Task<RangePrototypeResult> RunAsync(
+        string mediaPath,
+        string ffmpegPath,
+        IReadOnlyList<FilmstripFrameRequest> requests,
+        CancellationToken cancellationToken = default,
+        Func<ProcessStartInfo, IRangeExtractionProcess>? processFactory = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0) return new(0, 0, 0, 0, double.NaN, [], null);
+        var ordered = requests.OrderBy(request => request.TimestampSeconds).ToArray();
+        if (ordered.Length > FilmstripFrameRequestPlanner.MaximumFallbackRequests)
+            throw new ArgumentOutOfRangeException(nameof(requests), "The range exceeds the prototype frame limit.");
+        if (ordered.Select(request => request.TimestampSeconds).Distinct().Count() != ordered.Length)
+            throw new ArgumentException("The prototype requires distinct sample timestamps.", nameof(requests));
+
+        var start = ordered[0].TimestampSeconds;
+        var end = ordered[^1].TimestampSeconds;
+        var count = ordered.Length;
+        var duration = Math.Max(end - start + 1, 1);
+        var filter = BuildFilter(ordered);
+        using var cache = new FilmstripFrameCache(256);
+        var info = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in new[]
+        {
+            "-hide_banner", "-loglevel", "info", "-copyts", "-ss",
+            start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
+            duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
+            "-vf", filter, "-frames:v", count.ToString(CultureInfo.InvariantCulture),
+            "-fps_mode", "passthrough", "-f", "image2pipe", "-vcodec", "bmp", "-pix_fmt", "bgra", "pipe:1",
+        }) info.ArgumentList.Add(argument);
+
+        var startedAt = Stopwatch.GetTimestamp();
+        using var process = (processFactory ?? ProcessRangeExtractionProcess.Start)(info);
+        var stderrTask = process.StandardError;
+        var firstFrame = double.NaN;
+        var decoded = 0;
+        try
+        {
+            while (decoded < count)
+            {
+                var imageBytes = await ReadBmpAsync(process.StandardOutput, cancellationToken);
+                if (imageBytes is null) break;
+                using var stream = new MemoryStream(imageBytes);
+                using var image = new Bitmap(stream);
+                if (image.Width != Width || image.Height != Height)
+                    throw new InvalidDataException("Range prototype returned an unexpected thumbnail size.");
+                var request = ordered[decoded];
+                var frame = new FilmstripFrame(request.TimestampSeconds, new Bitmap(image), request.Source);
+                var key = FilmstripCacheKey.Create(
+                    request.Source,
+                    request.TimestampSeconds,
+                    request.SampleIntervalSeconds,
+                    request.PresentationMode);
+                try
+                {
+                    cache.Put(key, frame);
+                }
+                catch
+                {
+                    frame.Dispose();
+                    throw;
+                }
+                decoded++;
+                if (double.IsNaN(firstFrame)) firstFrame = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+            }
+            await process.WaitForExitAsync(cancellationToken);
+            var stderr = await stderrTask;
+            var decodedPts = PtsPattern.Matches(stderr).Select(match =>
+                double.Parse(match.Groups["value"].Value, CultureInfo.InvariantCulture)).ToArray();
+            var errors = decodedPts.Take(Math.Min(decodedPts.Length, ordered.Length))
+                .Select((pts, index) => Math.Abs(ordered[index].TimestampSeconds - pts) * 1000)
+                .ToArray();
+            var failures = new List<string>();
+            if (process.ExitCode != 0)
+                failures.Add("FFmpeg range process failed.");
+            if (decoded != count)
+                failures.Add($"Decoded {decoded} of {count} requested frames.");
+            if (cache.Count != decoded)
+                failures.Add($"Cached {cache.Count} of {decoded} decoded frames.");
+            if (decodedPts.Length != decoded)
+                failures.Add($"Received PTS for {decodedPts.Length} of {decoded} decoded frames.");
+            return new(requests.Count, decoded, 1, Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds, firstFrame, errors,
+                failures.Count == 0 ? null : string.Join(" ", failures));
+        }
+        catch (Exception extractionException)
+        {
+            try
+            {
+                await StopAndDrainAsync(process, stderrTask);
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "Range extraction failed and FFmpeg cleanup also failed.",
+                    extractionException,
+                    cleanupException);
+            }
+            throw;
+        }
+    }
+
+    private static string BuildFilter(IReadOnlyList<FilmstripFrameRequest> requests)
+    {
+        var thresholdExpression = "1e12";
+        for (var index = requests.Count - 1; index >= 0; index--)
+        {
+            var timestamp = requests[index].TimestampSeconds.ToString("0.######", CultureInfo.InvariantCulture);
+            thresholdExpression = $"if(eq(selected_n,{index}),{timestamp},{thresholdExpression})";
+        }
+
+        return $"select='gte(t,{thresholdExpression})',showinfo,scale={Width}:{Height}:flags=bilinear";
+    }
+
+    private static async Task StopAndDrainAsync(IRangeExtractionProcess process, Task<string> stderrTask)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill();
+        }
+        catch (InvalidOperationException) when (process.HasExited) { }
+        catch (Win32Exception exception)
+        {
+            throw new InvalidOperationException("Could not terminate the failed range process.", exception);
+        }
+
+        await process.WaitForExitAsync(CancellationToken.None).WaitAsync(CleanupTimeout);
+        await stderrTask.WaitAsync(CleanupTimeout);
+    }
+
+    private static async Task<byte[]?> ReadBmpAsync(Stream stream, CancellationToken token)
+    {
+        var header = new byte[6];
+        var read = await ReadAtMostAsync(stream, header, token);
+        if (read == 0) return null;
+        if (read != header.Length || header[0] != 'B' || header[1] != 'M')
+            throw new InvalidDataException("Range prototype returned malformed BMP framing.");
+        var size = BitConverter.ToInt32(header, 2);
+        if (size < 54 || size > 4 * 1024 * 1024)
+            throw new InvalidDataException("Range prototype returned an invalid BMP payload length.");
+        var payload = new byte[size];
+        Buffer.BlockCopy(header, 0, payload, 0, header.Length);
+        await ReadExactlyAsync(stream, payload.AsMemory(header.Length), token);
+        return payload;
+    }
+
+    private static async Task<int> ReadAtMostAsync(Stream stream, byte[] buffer, CancellationToken token)
+    {
+        var total = 0;
+        while (total < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(total), token);
+            if (read == 0) break;
+            total += read;
+        }
+        return total;
+    }
+
+    private static async Task ReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken token)
+    {
+        while (!buffer.IsEmpty)
+        {
+            var read = await stream.ReadAsync(buffer, token);
+            if (read == 0) throw new EndOfStreamException("Range prototype ended inside a BMP payload.");
+            buffer = buffer[read..];
+        }
+    }
+}

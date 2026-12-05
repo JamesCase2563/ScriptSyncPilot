@@ -1,0 +1,186 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Text;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ScriptSyncPilot.FunscriptEditor;
+
+namespace ScriptSyncPilot.FunscriptEditor.Tests;
+
+[TestClass]
+public sealed class RangeExtractionPrototypeTests
+{
+    [TestMethod]
+    public async Task Cancellation_KillsAndDisposesRangeProcess()
+    {
+        var process = new FakeRangeProcess(new BlockingOutputStream());
+        using var cancellation = new CancellationTokenSource();
+
+        var extraction = RangeExtractionPrototype.RunAsync(
+            "fixture.mp4",
+            "ffmpeg",
+            CreateRequests(),
+            cancellation.Token,
+            _ => process);
+
+        await process.ReadStarted.WaitAsync(TimeSpan.FromSeconds(2));
+        cancellation.Cancel();
+
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
+        Assert.IsTrue(process.WasKilled);
+        Assert.IsTrue(process.WasWaited);
+        Assert.IsTrue(process.WasDisposed);
+    }
+
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task MalformedOrTruncatedBitmap_KillsAndDisposesRangeProcess(bool truncated)
+    {
+        var bitmap = CreateBitmapBytes();
+        var malformed = truncated
+            ? bitmap[..20]
+            : Encoding.ASCII.GetBytes("NOTBMP");
+        var process = new FakeRangeProcess(new MemoryStream(malformed));
+
+        if (truncated)
+            await Assert.ThrowsExceptionAsync<EndOfStreamException>(() => RunAsync(process));
+        else
+            await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process));
+
+        Assert.IsTrue(process.WasKilled);
+        Assert.IsTrue(process.WasWaited);
+        Assert.IsTrue(process.WasDisposed);
+    }
+
+    [TestMethod]
+    public async Task ShortOutput_ReturnsFailureAndDisposesRangeProcess()
+    {
+        var process = new FakeRangeProcess(
+            new MemoryStream(CreateBitmapBytes()),
+            "showinfo pts_time:0.25");
+
+        var result = await RunAsync(process);
+
+        Assert.AreEqual(2, result.RequestedFrames);
+        Assert.AreEqual(1, result.DecodedFrames);
+        StringAssert.Contains(result.Failure!, "Decoded 1 of 2 requested frames.");
+        Assert.IsFalse(process.WasKilled);
+        Assert.IsTrue(process.HasExited);
+        Assert.IsTrue(process.WasWaited);
+        Assert.IsTrue(process.WasDisposed);
+    }
+
+    [TestMethod]
+    public async Task RepeatedRuns_KeepFrameAndPtsOrderStable()
+    {
+        var firstRun = await RunWithOrderedFramesAsync();
+        var secondRun = await RunWithOrderedFramesAsync();
+
+        foreach (var result in new[] { firstRun, secondRun })
+        {
+            Assert.AreEqual(2, result.RequestedFrames);
+            Assert.AreEqual(2, result.DecodedFrames);
+            Assert.IsNull(result.Failure);
+            CollectionAssert.AreEqual(new[] { 0d, 0d }, result.TimestampErrorsMilliseconds);
+        }
+    }
+
+    private static Task<RangePrototypeResult> RunAsync(FakeRangeProcess process) =>
+        RangeExtractionPrototype.RunAsync(
+            "fixture.mp4",
+            "ffmpeg",
+            CreateRequests(),
+            processFactory: _ => process);
+
+    private static async Task<RangePrototypeResult> RunWithOrderedFramesAsync()
+    {
+        var bitmap = CreateBitmapBytes();
+        var output = bitmap.Concat(bitmap).ToArray();
+        var process = new FakeRangeProcess(
+            new MemoryStream(output),
+            "showinfo pts_time:0.25" + Environment.NewLine + "showinfo pts_time:0.75");
+        return await RangeExtractionPrototype.RunAsync(
+            "fixture.mp4",
+            "ffmpeg",
+            CreateRequests(reverse: true),
+            processFactory: _ => process);
+    }
+
+    private static IReadOnlyList<FilmstripFrameRequest> CreateRequests(bool reverse = false)
+    {
+        var source = new FilmstripSourceIdentity("fixture.mp4", 1);
+        var requests = new[]
+        {
+            new FilmstripFrameRequest(source, 0.25, 0.25, "NoSbs"),
+            new FilmstripFrameRequest(source, 0.75, 0.25, "NoSbs"),
+        };
+        return reverse ? requests.Reverse().ToArray() : requests;
+    }
+
+    private static byte[] CreateBitmapBytes()
+    {
+        using var bitmap = new Bitmap(130, 73);
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, ImageFormat.Bmp);
+        return stream.ToArray();
+    }
+
+    private sealed class FakeRangeProcess(
+        Stream standardOutput,
+        string standardError = "",
+        int exitCode = 0) : IRangeExtractionProcess
+    {
+        public Stream StandardOutput { get; } = standardOutput;
+        public Task<string> StandardError { get; } = Task.FromResult(standardError);
+        public bool HasExited { get; private set; }
+        public int ExitCode { get; } = exitCode;
+        public bool WasKilled { get; private set; }
+        public bool WasWaited { get; private set; }
+        public bool WasDisposed { get; private set; }
+        public Task ReadStarted => StandardOutput is BlockingOutputStream blocking
+            ? blocking.ReadStarted.Task
+            : Task.CompletedTask;
+
+        public Task WaitForExitAsync(CancellationToken cancellationToken)
+        {
+            WasWaited = true;
+            HasExited = true;
+            return Task.CompletedTask;
+        }
+
+        public void Kill()
+        {
+            WasKilled = true;
+            HasExited = true;
+        }
+
+        public void Dispose()
+        {
+            WasDisposed = true;
+            StandardOutput.Dispose();
+        }
+    }
+
+    private sealed class BlockingOutputStream : Stream
+    {
+        public TaskCompletionSource ReadStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ReadStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

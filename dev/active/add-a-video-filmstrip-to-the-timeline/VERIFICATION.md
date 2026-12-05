@@ -51,6 +51,15 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 - **Baseline target:** For the high-resolution reference, p95 time-to-first is at most 500 ms, p95 range completion is at most 1,000 ms for the 0.5-second span and 800 ms for the 1-second span. For the 720p reference, p95 range completion must not exceed 450 ms. All requested frames must succeed, PTS error must remain within one source frame, and extraction concurrency must remain at most 2.
 - **Raw reports:** `M1_BASELINE_720P_REPORT.md`, `M1_BASELINE_720P_REPEAT_REPORT.md`, and `M1_BASELINE_4K_SBS_REPORT.md`; reports omit the media file names and paths.
 
+## M2 range-prototype comparison
+
+- **Run:** 2026-12-04; five baseline and prototype runs for each 0.5-second and 1-second viewport on the same 1280x720 and 3840x1080, 24 fps H.264 reference media. The prototype uses one bounded FFmpeg process per range, and first-frame timing ends after the decoded `FilmstripFrame` is cached; UI paint/display is excluded.
+- **3840x1080:** Baseline/prototype p95 range completion was 939.0/197.1 ms (0.5 s) and 868.5/195.0 ms (1 s). All 95 requested frames decoded across five runs per span; there were five prototype process starts per span and no failures. PTS error p95 was 38.3 ms.
+- **1280x720:** Baseline/prototype p95 range completion was 428.9/91.7 ms (0.5 s) and 430.3/127.4 ms (1 s). All 100 requested frames decoded across five runs per span; there were five prototype process starts per span and no failures. PTS error p95 was 38.3 ms and 40.0 ms, respectively.
+- **Outcome:** The prototype materially improves measured range completion on both reference clips and meets the M1 latency targets. Every emitted frame had a corresponding source PTS and the p95 timestamp error remained below one 24 fps frame (41.7 ms). Representative output was inspected visually in the editor and no stale or misplaced frames were observed. Focused automated prototype tests now cover cancellation cleanup, malformed/truncated and short output handling, and repeat-run frame/PTS ordering; editor integration remains pending.
+- **Focused automated validation (2026-12-05):** `dotnet test src\tests\ScriptSyncPilot.FunscriptEditor.Tests\ScriptSyncPilot.FunscriptEditor.Tests.csproj --configuration Release --filter "FullyQualifiedName~RangeExtractionPrototypeTests" --verbosity minimal` passed 5/5 tests. Tests use an injected fake process for deterministic cancellation and malformed/short-output behavior, without timing assertions.
+- **Reports:** `M2_PROTOTYPE_4K_REPORT.md` and `M2_PROTOTYPE_720P_REPORT.md`; report metadata omits media paths and file names.
+
 ## Commands and results
 
 Run from the repository root after implementation:

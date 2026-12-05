@@ -167,8 +167,8 @@ internal static class Program
     {
         var report = new StringBuilder();
         var allResults = new List<BatchResult>();
-        var prototypeResults = new List<RangePrototypeResult>();
-        report.AppendLine("# Filmstrip Extraction Baseline");
+        var prototypeScenarios = new List<RangePrototypeScenario>();
+        report.AppendLine("# Filmstrip Extraction Baseline and Range Prototype");
         report.AppendLine();
         report.AppendLine($"- **Date (UTC):** {DateTimeOffset.UtcNow:O}");
         report.AppendLine($"- **OS:** {System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
@@ -208,26 +208,36 @@ internal static class Program
                 scheduler);
             allResults.Add(warmResult);
             AppendScenarioReport(report, span, requests.Count, coldResults, warmResult);
-            prototypeResults.Add(await RangeExtractionPrototype.RunAsync(options.MediaPath, options.FfmpegPath, requests));
+            var prototypeRuns = new List<RangePrototypeResult>(options.Runs);
+            for (var run = 0; run < options.Runs; run++)
+                prototypeRuns.Add(await RangeExtractionPrototype.RunAsync(options.MediaPath, options.FfmpegPath, requests));
+            var prototypeScenario = new RangePrototypeScenario(span, requests.Count, coldResults, prototypeRuns);
+            prototypeScenarios.Add(prototypeScenario);
+            AppendRangePrototypeReport(report, prototypeScenario);
         }
 
         var stressResults = await RunRangeChangeStressAsync(options, profile);
         allResults.AddRange(stressResults);
         AppendRangeChangeReport(report, stressResults);
-        AppendRangePrototypeReport(report, prototypeResults);
-        return new BenchmarkOutput(report.ToString(), allResults.Any(result => result.Failures > 0));
+        var hasPrototypeFailures = prototypeScenarios.SelectMany(scenario => scenario.PrototypeRuns)
+            .Any(result => result.Failure is not null);
+        return new BenchmarkOutput(
+            report.ToString(),
+            hasPrototypeFailures || allResults.Any(result => result.Failures > 0));
     }
 
-    private static void AppendRangePrototypeReport(StringBuilder report, IReadOnlyList<RangePrototypeResult> results)
+    private static void AppendRangePrototypeReport(StringBuilder report, RangePrototypeScenario scenario)
     {
-        report.AppendLine("## One-process visible-range prototype");
+        report.AppendLine($"## One-process visible-range prototype — {scenario.SpanSeconds:0.0}-second viewport");
         report.AppendLine();
-        report.AppendLine("This prototype is benchmark-only. It starts one FFmpeg process per bounded visible range, emits multiple 130×73 BMP frames, validates BMP framing/dimensions, and does not alter the editor implementation.");
-        report.AppendLine($"- **Runs:** {results.Count}; requested frames: {results.Sum(result => result.RequestedFrames)}; decoded frames: {results.Sum(result => result.DecodedFrames)}; FFmpeg process starts: {results.Sum(result => result.ProcessStarts)}");
-        AppendDistribution(report, "Prototype time to first decoded thumbnail", results.Select(result => result.FirstFrameMilliseconds));
-        AppendDistribution(report, "Prototype range completion", results.Select(result => result.TotalMilliseconds));
-        AppendDistribution(report, "Prototype decoded PTS error", results.SelectMany(result => result.TimestampErrorsMilliseconds));
-        var failures = results.Where(result => result.Failure is not null).Select(result => result.Failure!).ToArray();
+        report.AppendLine("This benchmark-only prototype decodes all requested samples from one bounded FFmpeg range process; it does not alter the editor implementation.");
+        var runs = scenario.PrototypeRuns;
+        report.AppendLine($"- **Runs:** {runs.Count}; frames per run: {scenario.RequestedFrames}; requested/decoded frames: {runs.Sum(result => result.RequestedFrames)}/{runs.Sum(result => result.DecodedFrames)}; FFmpeg process starts: {runs.Sum(result => result.ProcessStarts)}");
+        AppendDistribution(report, "Baseline cold range completion", scenario.BaselineRuns.Select(result => result.TotalMilliseconds));
+        AppendDistribution(report, "Prototype time to first frame-ready thumbnail", runs.Select(result => result.FirstFrameMilliseconds));
+        AppendDistribution(report, "Prototype range completion", runs.Select(result => result.TotalMilliseconds));
+        AppendDistribution(report, "Prototype decoded PTS error", runs.SelectMany(result => result.TimestampErrorsMilliseconds));
+        var failures = runs.Where(result => result.Failure is not null).Select(result => result.Failure!).ToArray();
         report.AppendLine($"- **Prototype failures:** {failures.Length}");
         if (failures.Length > 0) report.AppendLine($"- **Failure details:** {string.Join(", ", failures.Distinct(StringComparer.Ordinal))}");
         report.AppendLine();
@@ -543,6 +553,12 @@ internal static class Program
         double[] BitmapDecodeMilliseconds,
         long[] OutputBytes,
         double[] PtsErrorMilliseconds);
+
+    private sealed record RangePrototypeScenario(
+        double SpanSeconds,
+        int RequestedFrames,
+        IReadOnlyList<BatchResult> BaselineRuns,
+        IReadOnlyList<RangePrototypeResult> PrototypeRuns);
 
     private sealed class BatchMetrics(int requestedFrames)
     {

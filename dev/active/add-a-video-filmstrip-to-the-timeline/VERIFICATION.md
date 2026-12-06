@@ -93,6 +93,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release scheduler, lifecycle, range-prototype, and worker tests passed 26/26. Coverage verifies cancellation during active extraction, rapid viewport replacement, source reset invalidation, and idempotent scheduler disposal while active work is being cancelled.
 
+## M4.3 stale publication suppression
+
+- **Focused validation (2026-12-06):** Release control, scheduler, lifecycle, and range-prototype tests passed 36/36. Coverage verifies stale scheduler callbacks are rejected after viewport replacement, source/range lifecycle generations invalidate older work, and the control publication boundary rejects stale media/range results without retaining their leases.
+
 ## Commands and results
 
 Run from the repository root after implementation:

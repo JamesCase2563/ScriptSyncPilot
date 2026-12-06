@@ -140,6 +140,43 @@ public sealed class FilmstripControlTests
     }
 
     [TestMethod]
+    public void PublishLease_RejectsStaleRangeResultAndDisposesLease()
+    {
+        using var control = new FilmstripControl();
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        using var cache = new FilmstripFrameCache(2);
+        var key = FilmstripCacheKey.Create(source, 1, 1, "NoSbs");
+        cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), source));
+        Assert.IsTrue(cache.TryAcquire(key, out var lease));
+        control.ResetSource(source);
+
+        control.PublishLease(key, lease!, FilmstripFrameVisualState.Ready, () => false);
+
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        cache.Clear();
+        Assert.IsTrue(lease!.Frame.IsDisposed);
+    }
+
+    [TestMethod]
+    public void PublishLease_RejectsStaleMediaResultAndDisposesLease()
+    {
+        using var control = new FilmstripControl();
+        var oldSource = new FilmstripSourceIdentity("old.mkv", 1);
+        var currentSource = new FilmstripSourceIdentity("new.mkv", 2);
+        using var cache = new FilmstripFrameCache(2);
+        var key = FilmstripCacheKey.Create(oldSource, 1, 1, "NoSbs");
+        cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), oldSource));
+        Assert.IsTrue(cache.TryAcquire(key, out var lease));
+        control.ResetSource(currentSource);
+
+        control.PublishLease(key, lease!, FilmstripFrameVisualState.Ready);
+
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        cache.Clear();
+        Assert.IsTrue(lease!.Frame.IsDisposed);
+    }
+
+    [TestMethod]
     public void Selection_IsSeparateFromScriptEditingState()
     {
         using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };

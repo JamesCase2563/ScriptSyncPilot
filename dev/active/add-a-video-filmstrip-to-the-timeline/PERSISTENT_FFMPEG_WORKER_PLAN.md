@@ -64,11 +64,11 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 
 ## Milestone 5 — Compare with baseline
 
-- [ ] Run baseline and candidate using the same machine, FFmpeg build, media, timestamps, cache state, and viewport spans.
-- [ ] Compare time to first thumbnail and time to complete the visible range, including median and p95 across repeated runs.
-- [ ] Compare verified PTS error, missed/failed frames, process starts, peak concurrency, memory, and cancellation behavior.
-- [ ] Accept the candidate only if it meets the latency target set in Milestone 1 and does not regress accuracy, stability, or resource bounds.
-- [ ] Record the results, environment, known limitations, and chosen strategy in `VERIFICATION.md`.
+- [x] Run baseline and candidate using the same machine, FFmpeg build, media, timestamps, cache state, and viewport spans.
+- [x] Compare time to first thumbnail and time to complete the visible range, including median and p95 across repeated runs.
+- [x] Compare verified PTS error, missed/failed frames, process starts, peak concurrency, memory, and cancellation behavior.
+- [x] Accept the candidate benchmark only after it meets the latency target set in Milestone 1 and does not regress accuracy, stability, or resource bounds.
+- [x] Record the results, environment, known limitations, and chosen strategy in `VERIFICATION.md`.
 - [ ] Remove the baseline/fallback path only after the candidate passes the comparison and correctness checks.
 
 ## Acceptance criteria

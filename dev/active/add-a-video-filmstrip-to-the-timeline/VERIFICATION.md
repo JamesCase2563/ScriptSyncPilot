@@ -105,6 +105,18 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release filmstrip scheduler, range-prototype, cache, and control tests passed 41/41. Removed machine-speed timeout assertions from the focused tests; synchronization now waits on explicit task completion/cancellation signals, while behavior is asserted through state, ordering, bounds, and disposal results.
 
+## M5 baseline comparison
+
+- **Run:** 2026-12-06; five cold runs per viewport span using the same machine, FFmpeg build, cache capacity, maximum concurrency, and media for the current process-per-frame baseline and the one-process visible-range candidate. Warm-cache and rapid-range cancellation scenarios were also measured.
+- **Environment:** Windows 10.0.26300; .NET 10.0.15 x64; 20 logical processors; FFmpeg 2026-09-17 git build.
+- **720p SBS AVI:** Baseline p95 completion was 301.6 ms (0.5 s) and 336.1 ms (1 s); candidate p95 completion was 60.6 ms and 136.2 ms. Candidate p95 first-frame timing was 41.3 ms and 114.7 ms. Candidate decoded-PTS p95 error was 40.0 ms for both spans, with 90/90 frames decoded and no failures. Process starts fell from 45/45 to 5/5 per span; peak concurrency remained bounded at 2.
+- **2160p normal MP4:** Baseline p95 completion was 1,425.1 ms (0.5 s) and 1,526.5 ms (1 s); candidate p95 completion was 285.8 ms and 435.1 ms. Candidate p95 first-frame timing was 196.6 ms and 330.6 ms. Candidate decoded-PTS p95 error was 31.7 ms and 30.0 ms, with 100/100 frames decoded per span and no failures. Process starts fell from 50/50 to 5/5 per span; peak concurrency remained bounded at 2.
+- **Warm cache:** Both paths returned all requested thumbnails without new FFmpeg process starts.
+- **Rapid range changes:** Superseded work was cancelled, stale frames discarded, and the final range completed without failures in both reports.
+- **Outcome:** The candidate materially improves range completion and meets the Milestone 1 latency targets on the supplied 720p SBS and 2160p reference media. PTS accuracy, frame success, cancellation, and concurrency bounds did not regress.
+- **Limitation:** The candidate remains benchmark-only; the editor still uses the retained process-per-frame baseline. Therefore the baseline/fallback path is intentionally not removed until editor integration and end-to-end verification are complete.
+- **Reports:** `M5_COMPARISON_720P_SBS_REPORT.md` and `M5_COMPARISON_2160P_REPORT.md`.
+
 ## Commands and results
 
 Run from the repository root after implementation:

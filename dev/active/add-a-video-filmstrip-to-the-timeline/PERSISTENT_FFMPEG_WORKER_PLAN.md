@@ -69,7 +69,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 - [x] Compare verified PTS error, missed/failed frames, process starts, peak concurrency, memory, and cancellation behavior.
 - [x] Accept the candidate benchmark only after it meets the latency target set in Milestone 1 and does not regress accuracy, stability, or resource bounds.
 - [x] Record the results, environment, known limitations, and chosen strategy in `VERIFICATION.md`.
-- [ ] Remove the baseline/fallback path only after the candidate passes the comparison and correctness checks.
+- [ ] Remove the baseline/fallback path only after the candidate is integrated into the editor and passes the comparison, correctness, and manual checks. The benchmark-only range prototype is not sufficient evidence for removal.
 
 ## Acceptance criteria
 

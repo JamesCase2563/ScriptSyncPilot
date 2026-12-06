@@ -159,14 +159,19 @@ internal sealed class FilmstripControl : Control
         Invalidate();
     }
 
-    public void PublishLease(FilmstripCacheKey key, FilmstripFrameLease lease, FilmstripFrameVisualState state)
+    public void PublishLease(
+        FilmstripCacheKey key,
+        FilmstripFrameLease lease,
+        FilmstripFrameVisualState state,
+        Func<bool>? isCurrent = null)
     {
+        if (isCurrent is not null && !isCurrent()) { lease.Dispose(); return; }
         if (IsDisposed) { lease.Dispose(); return; }
         if (_source is not null && key.Source != _source) { lease.Dispose(); return; }
         if (key.SampleIntervalMilliseconds != _sampleIntervalMilliseconds) { lease.Dispose(); return; }
         if (InvokeRequired)
         {
-            try { BeginInvoke(new Action(() => PublishLease(key, lease, state))); }
+            try { BeginInvoke(new Action(() => PublishLease(key, lease, state, isCurrent))); }
             catch (InvalidOperationException) { lease.Dispose(); }
             return;
         }
@@ -174,12 +179,13 @@ internal sealed class FilmstripControl : Control
         SetFrameState(key.TimestampMilliseconds / 1000.0, state);
     }
 
-    internal void PublishFailure(FilmstripCacheKey key)
+    internal void PublishFailure(FilmstripCacheKey key, Func<bool>? isCurrent = null)
     {
+        if (isCurrent is not null && !isCurrent()) return;
         if (IsDisposed) return;
         if (InvokeRequired)
         {
-            try { BeginInvoke(new Action(() => PublishFailure(key))); }
+            try { BeginInvoke(new Action(() => PublishFailure(key, isCurrent))); }
             catch (InvalidOperationException) { }
             return;
         }

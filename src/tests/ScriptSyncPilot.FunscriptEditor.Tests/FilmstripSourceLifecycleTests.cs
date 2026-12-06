@@ -24,4 +24,18 @@ public sealed class FilmstripSourceLifecycleTests
         lifecycle.Reset();
         Assert.IsFalse(lifecycle.IsCurrent(replacement));
     }
+
+    [TestMethod]
+    public void ActivateRange_RejectsResultsFromAnOlderViewport()
+    {
+        var lifecycle = new FilmstripSourceLifecycle();
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+
+        lifecycle.Activate(source, 10);
+        Assert.IsTrue(lifecycle.IsCurrent(source, 10));
+
+        lifecycle.Activate(source, 11);
+        Assert.IsFalse(lifecycle.IsCurrent(source, 10));
+        Assert.IsTrue(lifecycle.IsCurrent(source, 11));
+    }
 }

@@ -23,7 +23,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var worker = new FfmpegFrameWorker(ffmpegPath);
-        if (requests.Count > 0 && _sourceLifecycle.Activate(requests[0].Source))
+        if (requests.Count > 0
+            && _sourceLifecycle.Activate(requests[0].Source, requests[0].RangeGeneration))
             _control.ResetSource(requests[0].Source);
         _control.SetUnavailable(false);
         _control.SetLoadingStates(requests.Select(request => FilmstripCacheKey.Create(
@@ -75,7 +76,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch
         {
-            if (IsCurrent(request, token)) _control.PublishFailure(key);
+            if (IsCurrent(request, token))
+                _control.PublishFailure(key, () => IsCurrent(request, token));
         }
     }
 
@@ -96,7 +98,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
         FilmstripFrameLease lease)
     {
         if (IsCurrent(request, token))
-            _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready);
+            _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready,
+                () => IsCurrent(request, token));
         else
             lease.Dispose();
     }
@@ -112,7 +115,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
 
     private bool IsCurrent(FilmstripFrameRequest request, CancellationToken token)
     {
-        return _scheduler.IsCurrent(token) && _sourceLifecycle.IsCurrent(request.Source);
+        return _scheduler.IsCurrent(token)
+            && _sourceLifecycle.IsCurrent(request.Source, request.RangeGeneration);
     }
 
     public void Dispose()

@@ -65,6 +65,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 - **Focused validation (2026-12-06):** The scheduler test group passed 11/11 tests. The scheduler now coalesces samples by source, timestamp, interval, and presentation mode (ignoring obsolete range-generation metadata), caps the queued batch at 64 requests before creating task objects, limits active extraction through the existing concurrency gate, and cancels the previous batch when a newer viewport is scheduled.
 - **Combined validation:** Scheduler, range-prototype, and filmstrip-control focused tests passed 27/27 in one test host; no hang or stale-result failure was observed.
 
+## M3.3 source and range generation publication
+
+- **Focused validation (2026-12-06):** Release filmstrip lifecycle, scheduler, and control tests passed 25/25. The active lifecycle now tracks both source identity and range generation. Cache publication and failure publication re-check that identity, and queued WinForms publication delegates re-check it again on the control thread before accepting or retaining a late result.
+
 ## Commands and results
 
 Run from the repository root after implementation:

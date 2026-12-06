@@ -60,6 +60,11 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 - **Focused automated validation (2026-12-05):** `dotnet test src\tests\ScriptSyncPilot.FunscriptEditor.Tests\ScriptSyncPilot.FunscriptEditor.Tests.csproj --configuration Release --filter "FullyQualifiedName~RangeExtractionPrototypeTests" --verbosity minimal` passed 5/5 tests. Tests use an injected fake process for deterministic cancellation and malformed/short-output behavior, without timing assertions.
 - **Reports:** `M2_PROTOTYPE_4K_REPORT.md` and `M2_PROTOTYPE_720P_REPORT.md`; report metadata omits media paths and file names.
 
+## M3.2 bounded viewport scheduling
+
+- **Focused validation (2026-12-06):** The scheduler test group passed 11/11 tests. The scheduler now coalesces samples by source, timestamp, interval, and presentation mode (ignoring obsolete range-generation metadata), caps the queued batch at 64 requests before creating task objects, limits active extraction through the existing concurrency gate, and cancels the previous batch when a newer viewport is scheduled.
+- **Combined validation:** Scheduler, range-prototype, and filmstrip-control focused tests passed 27/27 in one test host; no hang or stale-result failure was observed.
+
 ## Commands and results
 
 Run from the repository root after implementation:

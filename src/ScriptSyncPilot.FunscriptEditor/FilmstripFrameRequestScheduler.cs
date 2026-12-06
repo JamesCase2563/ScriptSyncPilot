@@ -119,6 +119,8 @@ internal static class FilmstripFrameRequestPlanner
 /// <summary>Runs one current filmstrip request batch with bounded concurrency.</summary>
 internal sealed class FilmstripFrameRequestScheduler : IDisposable
 {
+    public const int MaximumQueuedRequests = FilmstripFrameRequestPlanner.MaximumFallbackRequests;
+
     private readonly int _maxConcurrency;
     private readonly object _gate = new();
     private CancellationTokenSource? _batchCancellation;
@@ -156,7 +158,18 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
         using var concurrency = new SemaphoreSlim(_maxConcurrency, _maxConcurrency);
         try
         {
-            var tasks = requests.Distinct().Select(async request =>
+            // Bound the work before creating task objects.  Viewport changes can
+            // arrive faster than extraction completes, so an unbounded input
+            // list must not become an unbounded set of waiting tasks.
+            var boundedRequests = requests
+                .DistinctBy(request => new RequestKey(
+                    request.Source,
+                    request.TimestampSeconds,
+                    request.SampleIntervalSeconds,
+                    request.PresentationMode))
+                .Take(MaximumQueuedRequests)
+                .ToArray();
+            var tasks = boundedRequests.Select(async request =>
             {
                 // A range can contain the same timestamp more than once after
                 // overlapping viewport/prefetch calculations.  The caller's
@@ -211,4 +224,10 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
     {
         if (_disposed) throw new ObjectDisposedException(nameof(FilmstripFrameRequestScheduler));
     }
+
+    private readonly record struct RequestKey(
+        FilmstripSourceIdentity Source,
+        double TimestampSeconds,
+        double SampleIntervalSeconds,
+        string PresentationMode);
 }

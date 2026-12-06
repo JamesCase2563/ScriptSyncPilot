@@ -56,7 +56,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 
 ## Milestone 4 — Correctness and stability tests
 
-- [ ] Test timestamp/PTS association, frame ordering, dimensions, and malformed output handling.
+- [x] Test timestamp/PTS association, frame ordering, dimensions, and malformed output handling.
 - [ ] Test cancellation during extraction, rapid viewport replacement, source reset, and disposal.
 - [ ] Test that stale results cannot publish after a newer range or media source is active.
 - [ ] Test bounded queues/concurrency and cache/lease behavior under eviction.

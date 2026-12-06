@@ -211,6 +211,18 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(31L, frames[1].FrameIndex);
     }
 
+    [TestMethod]
+    public void FrameSequence_RejectsOutOfOrderOrOutOfRangeMetadata()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 2);
+        var request = FilmstripFrameRangeRequest.Create(source, 1, 2, 3, "NoSbs");
+        using var first = CreateFrame(source, 1.5, 20);
+        using var second = CreateFrame(source, 1.4, 19);
+
+        Assert.ThrowsException<InvalidDataException>(() =>
+            FilmstripFrameSequence.Validate(request, [first, second]));
+    }
+
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp, long index) =>
         new(timestamp, new Bitmap(4, 2), source, index);
 

@@ -54,6 +54,18 @@ public sealed class RangeExtractionPrototypeTests
     }
 
     [TestMethod]
+    public async Task UnexpectedDimensions_RejectsOutputAndDisposesRangeProcess()
+    {
+        var process = new FakeRangeProcess(new MemoryStream(CreateBitmapBytes(131, 73)));
+
+        await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process));
+
+        Assert.IsTrue(process.WasKilled);
+        Assert.IsTrue(process.WasWaited);
+        Assert.IsTrue(process.WasDisposed);
+    }
+
+    [TestMethod]
     public async Task ShortOutput_ReturnsFailureAndDisposesRangeProcess()
     {
         var process = new FakeRangeProcess(
@@ -118,9 +130,9 @@ public sealed class RangeExtractionPrototypeTests
         return reverse ? requests.Reverse().ToArray() : requests;
     }
 
-    private static byte[] CreateBitmapBytes()
+    private static byte[] CreateBitmapBytes(int width = 130, int height = 73)
     {
-        using var bitmap = new Bitmap(130, 73);
+        using var bitmap = new Bitmap(width, height);
         using var stream = new MemoryStream();
         bitmap.Save(stream, ImageFormat.Bmp);
         return stream.ToArray();

@@ -85,6 +85,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Verification (2026-12-06):** The existing process-per-frame `FfmpegFrameWorker` path remains the active comparison baseline. Its benchmark reports, focused tests, conservative 64-request cap, bounded scheduler, and cancellation/error handling remain retained. The range-extraction prototype remains available for comparison and has not replaced the baseline before Milestone 5 verification.
 
+## M4.1 frame metadata and output validation
+
+- **Focused validation (2026-12-06):** Release scheduler, range-prototype, worker, and presentation tests passed 25/25. Coverage now verifies decoded PTS/frame-index association separate from the requested seek timestamp, ordered and in-range frame metadata, fixed 130×73 dimensions, malformed/truncated BMP rejection, and unexpected-dimension cleanup.
+
 ## Commands and results
 
 Run from the repository root after implementation:

@@ -89,6 +89,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release scheduler, range-prototype, worker, and presentation tests passed 25/25. Coverage now verifies decoded PTS/frame-index association separate from the requested seek timestamp, ordered and in-range frame metadata, fixed 130×73 dimensions, malformed/truncated BMP rejection, and unexpected-dimension cleanup.
 
+## M4.2 cancellation and lifecycle replacement
+
+- **Focused validation (2026-12-06):** Release scheduler, lifecycle, range-prototype, and worker tests passed 26/26. Coverage verifies cancellation during active extraction, rapid viewport replacement, source reset invalidation, and idempotent scheduler disposal while active work is being cancelled.
+
 ## Commands and results
 
 Run from the repository root after implementation:

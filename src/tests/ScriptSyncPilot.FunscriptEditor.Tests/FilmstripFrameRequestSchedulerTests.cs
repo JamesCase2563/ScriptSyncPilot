@@ -58,6 +58,34 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public async Task Scheduler_DisposeCancelsActiveExtraction()
+    {
+        var scheduler = new FilmstripFrameRequestScheduler(1);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var extraction = scheduler.ScheduleAsync(
+            [new(source, 0, 1, "NoSbs")],
+            async (_, token) =>
+            {
+                started.SetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                catch (OperationCanceledException)
+                {
+                    cancelled.SetResult();
+                    throw;
+                }
+            });
+
+        await started.Task;
+        scheduler.Dispose();
+        await cancelled.Task;
+
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
+        scheduler.Dispose();
+    }
+
+    [TestMethod]
     public async Task Scheduler_DoesNotPublishStaleResultAfterReplacement()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(1);

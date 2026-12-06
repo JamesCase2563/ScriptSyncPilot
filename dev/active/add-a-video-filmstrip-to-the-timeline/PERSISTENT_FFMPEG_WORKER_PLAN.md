@@ -52,7 +52,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 - [x] Return verified decoded PTS/frame identity with each image. Do not treat the requested seek timestamp as the exact displayed frame time.
 - [x] Retain presentation-size limits, cache byte/entry limits, and lease-safe disposal.
 - [x] Keep extraction failures and cancellation non-blocking for timeline editing and playback.
-- [ ] Preserve the current implementation as the comparison baseline until the selected approach passes verification.
+- [x] Preserve the current implementation as the comparison baseline until the selected approach passes verification.
 
 ## Milestone 4 — Correctness and stability tests
 

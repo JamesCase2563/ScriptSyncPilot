@@ -81,6 +81,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release scheduler, worker, lifecycle, and control tests passed 28/28. Superseded viewport work is cancelled through the scheduler token, FFmpeg cancellation kills/drains the process asynchronously with bounded cleanup, per-frame extraction failures are converted to filmstrip failure state, and the debounced `MainForm` request remains fire-and-forget so timeline editing and playback are not awaited by thumbnail extraction.
 
+## M3.7 baseline preservation
+
+- **Verification (2026-12-06):** The existing process-per-frame `FfmpegFrameWorker` path remains the active comparison baseline. Its benchmark reports, focused tests, conservative 64-request cap, bounded scheduler, and cancellation/error handling remain retained. The range-extraction prototype remains available for comparison and has not replaced the baseline before Milestone 5 verification.
+
 ## Commands and results
 
 Run from the repository root after implementation:

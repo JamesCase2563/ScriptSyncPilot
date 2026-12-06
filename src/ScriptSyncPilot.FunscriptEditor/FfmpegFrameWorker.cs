@@ -10,6 +10,10 @@ internal readonly record struct FilmstripFrameExtractionMeasurement(
     long OutputBytes,
     double? DecodedTimestampSeconds);
 
+internal readonly record struct FilmstripDecodedFrameMetadata(
+    double TimestampSeconds,
+    long FrameIndex);
+
 internal sealed class FfmpegFrameWorker
 {
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
@@ -41,9 +45,10 @@ internal sealed class FfmpegFrameWorker
         };
         startInfo.ArgumentList.Add("-hide_banner");
         startInfo.ArgumentList.Add("-loglevel");
-        startInfo.ArgumentList.Add(captureDecodedTimestamp ? "info" : "error");
-        if (captureDecodedTimestamp)
-            startInfo.ArgumentList.Add("-copyts");
+        // showinfo is required for frame identity. The requested -ss value is
+        // only a seek target and must never be presented as decoded frame time.
+        startInfo.ArgumentList.Add("info");
+        startInfo.ArgumentList.Add("-copyts");
         startInfo.ArgumentList.Add("-ss");
         startInfo.ArgumentList.Add(request.TimestampSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("-i");
@@ -52,7 +57,7 @@ internal sealed class FfmpegFrameWorker
         startInfo.ArgumentList.Add("1");
         startInfo.ArgumentList.Add("-vf");
         var filter = FilmstripPresentation.GetFilter(request.PresentationMode);
-        startInfo.ArgumentList.Add(captureDecodedTimestamp ? $"{filter},showinfo" : filter);
+        startInfo.ArgumentList.Add($"{filter},showinfo");
         startInfo.ArgumentList.Add("-f");
         startInfo.ArgumentList.Add("image2pipe");
         startInfo.ArgumentList.Add("-vcodec");
@@ -91,7 +96,14 @@ internal sealed class FfmpegFrameWorker
             throw new InvalidDataException("FFmpeg returned an unbounded filmstrip frame size.");
         var image = new Bitmap(decoded);
         bitmapDecodeTimer.Stop();
-        var frame = new FilmstripFrame(request.TimestampSeconds, image, request.Source);
+        var metadata = TryReadDecodedFrameMetadata(stderr)
+            ?? throw new InvalidDataException("FFmpeg did not report decoded frame metadata.");
+        var frame = new FilmstripFrame(
+            metadata.TimestampSeconds,
+            image,
+            request.Source,
+            metadata.FrameIndex,
+            request.TimestampSeconds);
         if (onMeasurement is not null)
         {
             try
@@ -101,7 +113,7 @@ internal sealed class FfmpegFrameWorker
                     processRunTimer.Elapsed.TotalMilliseconds,
                     bitmapDecodeTimer.Elapsed.TotalMilliseconds,
                     output.Length,
-                    captureDecodedTimestamp ? TryReadDecodedTimestamp(stderr) : null));
+                    metadata.TimestampSeconds));
             }
             catch
             {
@@ -112,7 +124,7 @@ internal sealed class FfmpegFrameWorker
         return frame;
     }
 
-    private static double? TryReadDecodedTimestamp(string stderr)
+    internal static FilmstripDecodedFrameMetadata? TryReadDecodedFrameMetadata(string stderr)
     {
         const string marker = "pts_time:";
         var markerIndex = stderr.IndexOf(marker, StringComparison.Ordinal);
@@ -123,15 +135,24 @@ internal sealed class FfmpegFrameWorker
         while (valueEnd < stderr.Length && !char.IsWhiteSpace(stderr[valueEnd]))
             valueEnd++;
 
-        return double.TryParse(
+        if (!double.TryParse(
                 stderr.AsSpan(valueStart, valueEnd - valueStart),
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture,
-                out var timestamp)
-            && double.IsFinite(timestamp)
-            && timestamp >= 0
-                ? timestamp
-                : null;
+                out var timestamp)) return null;
+        if (!double.IsFinite(timestamp) || timestamp < 0) return null;
+
+        long frameIndex = -1;
+        var frameMarker = stderr.LastIndexOf(" n:", markerIndex, StringComparison.Ordinal);
+        if (frameMarker >= 0)
+        {
+            var indexStart = frameMarker + 3;
+            while (indexStart < markerIndex && char.IsWhiteSpace(stderr[indexStart])) indexStart++;
+            var indexEnd = indexStart;
+            while (indexEnd < markerIndex && char.IsDigit(stderr[indexEnd])) indexEnd++;
+            long.TryParse(stderr.AsSpan(indexStart, indexEnd - indexStart), out frameIndex);
+        }
+        return new(timestamp, frameIndex);
     }
 
     private static void TryKillProcessTree(Process process)

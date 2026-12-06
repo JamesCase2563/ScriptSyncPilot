@@ -7,6 +7,25 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class FfmpegFrameWorkerTests
 {
     [TestMethod]
+    public void DecodedMetadata_UsesPtsAndFrameIndexInsteadOfSeekTarget()
+    {
+        var metadata = FfmpegFrameWorker.TryReadDecodedFrameMetadata(
+            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:1234 pts_time:1.2345 pos:0");
+
+        Assert.IsNotNull(metadata);
+        Assert.AreEqual(1.2345, metadata.Value.TimestampSeconds, 0.000001);
+        Assert.AreEqual(7L, metadata.Value.FrameIndex);
+    }
+
+    [TestMethod]
+    public void DecodedMetadata_RejectsMissingOrInvalidPts()
+    {
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo n: 1"));
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo pts_time:-1"));
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo pts_time:not-a-time"));
+    }
+
+    [TestMethod]
     public async Task Cancellation_StopsSlowFrameRequestWithoutWaitingForDecode()
     {
         if (!FfmpegDiscovery.TryResolve("ffmpeg", out var ffmpegPath))

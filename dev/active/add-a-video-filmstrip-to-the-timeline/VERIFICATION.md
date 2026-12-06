@@ -69,6 +69,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release filmstrip lifecycle, scheduler, and control tests passed 25/25. The active lifecycle now tracks both source identity and range generation. Cache publication and failure publication re-check that identity, and queued WinForms publication delegates re-check it again on the control thread before accepting or retaining a late result.
 
+## M3.4 decoded frame identity
+
+- **Focused validation (2026-12-06):** Release worker, scheduler, and lifecycle tests passed 16/16. FFmpeg extraction now enables `showinfo`, requires a finite non-negative decoded `pts_time`, parses the decoder frame number when reported, and stores those values on `FilmstripFrame`. The requested seek timestamp is retained only as `RequestedTimestampSeconds`; it is no longer used as the displayed frame timestamp.
+
 ## Commands and results
 
 Run from the repository root after implementation:

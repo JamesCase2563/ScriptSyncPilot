@@ -97,6 +97,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release control, scheduler, lifecycle, and range-prototype tests passed 36/36. Coverage verifies stale scheduler callbacks are rejected after viewport replacement, source/range lifecycle generations invalidate older work, and the control publication boundary rejects stale media/range results without retaining their leases.
 
+## M4.4 bounded work and eviction ownership
+
+- **Focused validation (2026-12-06):** Release scheduler, cache, and control tests passed 35/35. Coverage verifies the 64-request queue cap, active extraction concurrency limit, entry-count and byte-budget eviction, LRU behavior, and lease-safe bitmap disposal when an evicted frame is still being displayed.
+
 ## Commands and results
 
 Run from the repository root after implementation:

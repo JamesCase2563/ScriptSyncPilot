@@ -59,7 +59,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 - [x] Test timestamp/PTS association, frame ordering, dimensions, and malformed output handling.
 - [x] Test cancellation during extraction, rapid viewport replacement, source reset, and disposal.
 - [x] Test that stale results cannot publish after a newer range or media source is active.
-- [ ] Test bounded queues/concurrency and cache/lease behavior under eviction.
+- [x] Test bounded queues/concurrency and cache/lease behavior under eviction.
 - [ ] Keep unit tests deterministic; test behavior, not machine-dependent elapsed-time thresholds.
 
 ## Milestone 5 — Compare with baseline

@@ -50,7 +50,7 @@ The measured prototype is one bounded FFmpeg process per visible range. It is ra
 - [x] Keep request queues and active extraction bounded; coalesce duplicate samples and cancel work made obsolete by a newer viewport.
 - [x] Reject results from obsolete source/range generations and prevent late results from reaching the control.
 - [x] Return verified decoded PTS/frame identity with each image. Do not treat the requested seek timestamp as the exact displayed frame time.
-- [ ] Retain presentation-size limits, cache byte/entry limits, and lease-safe disposal.
+- [x] Retain presentation-size limits, cache byte/entry limits, and lease-safe disposal.
 - [ ] Keep extraction failures and cancellation non-blocking for timeline editing and playback.
 - [ ] Preserve the current implementation as the comparison baseline until the selected approach passes verification.
 

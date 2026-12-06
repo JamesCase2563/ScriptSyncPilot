@@ -73,6 +73,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release worker, scheduler, and lifecycle tests passed 16/16. FFmpeg extraction now enables `showinfo`, requires a finite non-negative decoded `pts_time`, parses the decoder frame number when reported, and stores those values on `FilmstripFrame`. The requested seek timestamp is retained only as `RequestedTimestampSeconds`; it is no longer used as the displayed frame timestamp.
 
+## M3.5 resource bounds and ownership
+
+- **Focused validation (2026-12-06):** Release presentation, cache, worker, and control tests passed 26/26. FFmpeg presentation output remains fixed at 130×73, the cache enforces both entry and byte budgets, and lease references defer bitmap disposal until the final lease is released, including eviction, replacement, clear, and cache disposal paths.
+
 ## Commands and results
 
 Run from the repository root after implementation:

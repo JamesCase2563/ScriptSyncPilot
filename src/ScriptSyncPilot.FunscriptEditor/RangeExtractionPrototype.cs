@@ -111,7 +111,7 @@ internal static class RangeExtractionPrototype
         {
             while (decoded < count)
             {
-                var imageBytes = await ReadBmpAsync(process.StandardOutput, cancellationToken);
+                var imageBytes = await ReadBmpAsync(process.StandardOutput, cancellationToken).ConfigureAwait(false);
                 if (imageBytes is null) break;
                 using var stream = new MemoryStream(imageBytes);
                 using var image = new Bitmap(stream);
@@ -136,8 +136,8 @@ internal static class RangeExtractionPrototype
                 decoded++;
                 if (double.IsNaN(firstFrame)) firstFrame = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
             }
-            await process.WaitForExitAsync(cancellationToken);
-            var stderr = await stderrTask;
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
             var decodedPts = PtsPattern.Matches(stderr).Select(match =>
                 double.Parse(match.Groups["value"].Value, CultureInfo.InvariantCulture)).ToArray();
             var errors = decodedPts.Take(Math.Min(decodedPts.Length, ordered.Length))
@@ -159,7 +159,7 @@ internal static class RangeExtractionPrototype
         {
             try
             {
-                await StopAndDrainAsync(process, stderrTask);
+                await StopAndDrainAsync(process, stderrTask).ConfigureAwait(false);
             }
             catch (Exception cleanupException)
             {
@@ -196,14 +196,14 @@ internal static class RangeExtractionPrototype
             throw new InvalidOperationException("Could not terminate the failed range process.", exception);
         }
 
-        await process.WaitForExitAsync(CancellationToken.None).WaitAsync(CleanupTimeout);
-        await stderrTask.WaitAsync(CleanupTimeout);
+        await process.WaitForExitAsync(CancellationToken.None).WaitAsync(CleanupTimeout).ConfigureAwait(false);
+        await stderrTask.WaitAsync(CleanupTimeout).ConfigureAwait(false);
     }
 
     private static async Task<byte[]?> ReadBmpAsync(Stream stream, CancellationToken token)
     {
         var header = new byte[6];
-        var read = await ReadAtMostAsync(stream, header, token);
+        var read = await ReadAtMostAsync(stream, header, token).ConfigureAwait(false);
         if (read == 0) return null;
         if (read != header.Length || header[0] != 'B' || header[1] != 'M')
             throw new InvalidDataException("Range prototype returned malformed BMP framing.");
@@ -212,7 +212,7 @@ internal static class RangeExtractionPrototype
             throw new InvalidDataException("Range prototype returned an invalid BMP payload length.");
         var payload = new byte[size];
         Buffer.BlockCopy(header, 0, payload, 0, header.Length);
-        await ReadExactlyAsync(stream, payload.AsMemory(header.Length), token);
+        await ReadExactlyAsync(stream, payload.AsMemory(header.Length), token).ConfigureAwait(false);
         return payload;
     }
 
@@ -221,7 +221,7 @@ internal static class RangeExtractionPrototype
         var total = 0;
         while (total < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(total), token);
+            var read = await stream.ReadAsync(buffer.AsMemory(total), token).ConfigureAwait(false);
             if (read == 0) break;
             total += read;
         }
@@ -232,7 +232,7 @@ internal static class RangeExtractionPrototype
     {
         while (!buffer.IsEmpty)
         {
-            var read = await stream.ReadAsync(buffer, token);
+            var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
             if (read == 0) throw new EndOfStreamException("Range prototype ended inside a BMP payload.");
             buffer = buffer[read..];
         }

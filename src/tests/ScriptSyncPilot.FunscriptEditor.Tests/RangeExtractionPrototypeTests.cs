@@ -7,6 +7,7 @@ using ScriptSyncPilot.FunscriptEditor;
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class RangeExtractionPrototypeTests
 {
     [TestMethod]

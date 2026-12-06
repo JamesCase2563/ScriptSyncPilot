@@ -4,7 +4,8 @@ using ScriptSyncPilot.FunscriptEditor;
 
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
-[TestClass]
+[STATestClass]
+[DoNotParallelize]
 public sealed class FilmstripControlTests
 {
     [TestMethod]

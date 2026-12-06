@@ -5,6 +5,7 @@ using ScriptSyncPilot.FunscriptEditor;
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class FilmstripFrameRequestSchedulerTests
 {
     [TestMethod]
@@ -95,7 +96,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
         await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
     }
 
-    [TestMethod]
+    [STATestMethod]
     public void Pipeline_ResetSourceIsIdempotentAndClearsControl()
     {
         using var control = new FilmstripControl();
@@ -109,7 +110,14 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
-    public async Task Scheduler_RespectsConcurrencyLimit()
+    public void Scheduler_RespectsConcurrencyLimit()
+    {
+        Assert.IsTrue(
+            Task.Run(Scheduler_RespectsConcurrencyLimitAsync).Wait(TimeSpan.FromSeconds(5)),
+            "The bounded scheduler test did not complete within its cleanup budget.");
+    }
+
+    private static async Task Scheduler_RespectsConcurrencyLimitAsync()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(2);
         var active = 0;
@@ -119,13 +127,21 @@ public sealed class FilmstripFrameRequestSchedulerTests
             .Select(index => new FilmstripFrameRequest(source, index, 1, "NoSbs"))
             .ToArray();
 
-        await scheduler.ScheduleAsync(requests, async (_, token) =>
+        scheduler.ScheduleAsync(requests, (_, token) => Task.Run(() =>
         {
+            token.ThrowIfCancellationRequested();
             var current = Interlocked.Increment(ref active);
             InterlockedMax(ref maximum, current);
-            await Task.Delay(5, token);
-            Interlocked.Decrement(ref active);
-        });
+            try
+            {
+                Thread.Sleep(5);
+                token.ThrowIfCancellationRequested();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        }, token)).GetAwaiter().GetResult();
 
         Assert.IsTrue(maximum <= 2, $"Maximum concurrency was {maximum}.");
     }

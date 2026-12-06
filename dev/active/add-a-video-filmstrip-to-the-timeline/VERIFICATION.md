@@ -77,6 +77,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release presentation, cache, worker, and control tests passed 26/26. FFmpeg presentation output remains fixed at 130×73, the cache enforces both entry and byte budgets, and lease references defer bitmap disposal until the final lease is released, including eviction, replacement, clear, and cache disposal paths.
 
+## M3.6 non-blocking failure and cancellation
+
+- **Focused validation (2026-12-06):** Release scheduler, worker, lifecycle, and control tests passed 28/28. Superseded viewport work is cancelled through the scheduler token, FFmpeg cancellation kills/drains the process asynchronously with bounded cleanup, per-frame extraction failures are converted to filmstrip failure state, and the debounced `MainForm` request remains fire-and-forget so timeline editing and playback are not awaited by thumbnail extraction.
+
 ## Commands and results
 
 Run from the repository root after implementation:

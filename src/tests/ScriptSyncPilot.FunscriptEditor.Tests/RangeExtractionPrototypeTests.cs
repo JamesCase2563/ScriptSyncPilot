@@ -23,7 +23,7 @@ public sealed class RangeExtractionPrototypeTests
             cancellation.Token,
             _ => process);
 
-        await process.ReadStarted.WaitAsync(TimeSpan.FromSeconds(2));
+        await process.ReadStarted;
         cancellation.Cancel();
 
         await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);

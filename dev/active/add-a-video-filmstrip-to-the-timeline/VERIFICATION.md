@@ -101,6 +101,10 @@ Use FunscriptEditor on Windows with mpv, a local video with visible motion chang
 
 - **Focused validation (2026-12-06):** Release scheduler, cache, and control tests passed 35/35. Coverage verifies the 64-request queue cap, active extraction concurrency limit, entry-count and byte-budget eviction, LRU behavior, and lease-safe bitmap disposal when an evicted frame is still being displayed.
 
+## M4.5 deterministic unit tests
+
+- **Focused validation (2026-12-06):** Release filmstrip scheduler, range-prototype, cache, and control tests passed 41/41. Removed machine-speed timeout assertions from the focused tests; synchronization now waits on explicit task completion/cancellation signals, while behavior is asserted through state, ordering, bounds, and disposal results.
+
 ## Commands and results
 
 Run from the repository root after implementation:

@@ -140,9 +140,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
     [TestMethod]
     public void Scheduler_RespectsConcurrencyLimit()
     {
-        Assert.IsTrue(
-            Task.Run(Scheduler_RespectsConcurrencyLimitAsync).Wait(TimeSpan.FromSeconds(5)),
-            "The bounded scheduler test did not complete within its cleanup budget.");
+        Task.Run(Scheduler_RespectsConcurrencyLimitAsync).GetAwaiter().GetResult();
     }
 
     private static async Task Scheduler_RespectsConcurrencyLimitAsync()

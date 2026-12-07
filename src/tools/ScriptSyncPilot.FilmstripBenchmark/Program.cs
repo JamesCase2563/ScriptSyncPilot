@@ -228,9 +228,9 @@ internal static class Program
             AppendRangePrototypeReport(report, prototypeScenario);
         }
 
-        var stressResults = await RunRangeChangeStressAsync(options, profile);
-        allResults.AddRange(stressResults);
-        AppendRangeChangeReport(report, stressResults);
+        var stressScenario = await RunRangeChangeStressAsync(options, profile);
+        allResults.AddRange(stressScenario.BatchResults);
+        AppendRangeChangeReport(report, stressScenario.BatchResults, stressScenario.MaxConcurrentProcesses);
         var timestampToleranceMilliseconds = Math.Max(0.5, 500 / profile.FrameRate);
         var baselineTimestampViolations = CountTimestampErrorsOutsideTolerance(
             allResults.SelectMany(result => result.PtsErrorMilliseconds),
@@ -247,7 +247,8 @@ internal static class Program
             hasPrototypeFailures
                 || allResults.Any(result => result.Failures > 0)
                 || baselineTimestampViolations > 0
-                || prototypeTimestampViolations > 0);
+                || prototypeTimestampViolations > 0
+                || stressScenario.MaxConcurrentProcesses > MaximumConcurrency);
     }
 
     private static void AppendRangePrototypeReport(StringBuilder report, RangePrototypeScenario scenario)
@@ -299,9 +300,10 @@ internal static class Program
         string ffmpegPath,
         IReadOnlyList<FilmstripFrameRequest> requests,
         FilmstripFrameCache cache,
-        FilmstripFrameRequestScheduler scheduler)
+        FilmstripFrameRequestScheduler scheduler,
+        SharedProcessConcurrencyTracker? sharedProcessConcurrency = null)
     {
-        var metrics = new BatchMetrics(requests.Count);
+        var metrics = new BatchMetrics(requests.Count, sharedProcessConcurrency);
         var batchStart = Stopwatch.GetTimestamp();
         var worker = new FfmpegFrameWorker(ffmpegPath);
         var scheduleTask = scheduler.ScheduleAsync(requests, async (request, cancellationToken) =>
@@ -382,13 +384,14 @@ internal static class Program
         return metrics.CreateResult(ElapsedMilliseconds(batchStart));
     }
 
-    private static async Task<IReadOnlyList<BatchResult>> RunRangeChangeStressCoreAsync(
+    private static async Task<RangeChangeStressResult> RunRangeChangeStressCoreAsync(
         BenchmarkOptions options,
         MediaProfile profile)
     {
         var source = new FilmstripSourceIdentity("benchmark-source", 2);
         using var cache = new FilmstripFrameCache(256);
         using var scheduler = new FilmstripFrameRequestScheduler(MaximumConcurrency);
+        var processConcurrency = new SharedProcessConcurrencyTracker();
         var results = new List<BatchResult>(3);
         var pendingBatches = new List<Task<BatchResult>>(3);
         var spans = new[] { 0.5, 1.0, 0.5 };
@@ -402,7 +405,8 @@ internal static class Program
                 options.FfmpegPath,
                 requests,
                 cache,
-                scheduler);
+                scheduler,
+                processConcurrency);
             pendingBatches.Add(batchTask);
             if (index < spans.Length - 1)
                 await Task.Delay(RangeChangeDelayMilliseconds);
@@ -410,7 +414,7 @@ internal static class Program
 
         foreach (var pendingBatch in pendingBatches)
             results.Add(await pendingBatch.ConfigureAwait(false));
-        return results;
+        return new(results, processConcurrency.MaxConcurrentProcesses);
     }
 
     private static void AppendScenarioReport(
@@ -441,7 +445,7 @@ internal static class Program
         report.AppendLine();
     }
 
-    private static Task<IReadOnlyList<BatchResult>> RunRangeChangeStressAsync(
+    private static Task<RangeChangeStressResult> RunRangeChangeStressAsync(
         BenchmarkOptions options,
         MediaProfile profile) =>
         RunRangeChangeStressCoreAsync(options, profile);
@@ -457,11 +461,14 @@ internal static class Program
         report.AppendLine($"- **{name}:** p50 {Percentile(samples, 0.50) / 1024d:0.0} KiB; p95 {Percentile(samples, 0.95) / 1024d:0.0} KiB; n={samples.Length}");
     }
 
-    private static void AppendRangeChangeReport(StringBuilder report, IReadOnlyList<BatchResult> results)
+    private static void AppendRangeChangeReport(
+        StringBuilder report,
+        IReadOnlyList<BatchResult> results,
+        int maxConcurrentProcesses)
     {
         report.AppendLine("## Rapid range-change scenario");
         report.AppendLine();
-        report.AppendLine($"Three ranges were scheduled with {RangeChangeDelayMilliseconds} ms between them (0.5 s, 1 s, 0.5 s). Superseded batches: {results.Count(result => result.BatchCancelled || result.CancelledRequests > 0)}; cancelled requests: {results.Sum(result => result.CancelledRequests)}; process starts: {results.Sum(result => result.ProcessStarts)}; max concurrent processes: {results.Max(result => result.MaxConcurrentProcesses)}; stale frames discarded: {results.Sum(result => result.StaleDiscards)}.");
+        report.AppendLine($"Three ranges were scheduled with {RangeChangeDelayMilliseconds} ms between them (0.5 s, 1 s, 0.5 s). Superseded batches: {results.Count(result => result.BatchCancelled || result.CancelledRequests > 0)}; cancelled requests: {results.Sum(result => result.CancelledRequests)}; process starts: {results.Sum(result => result.ProcessStarts)}; scenario-wide max concurrent processes: {maxConcurrentProcesses} (configured limit: {MaximumConcurrency}); stale frames discarded: {results.Sum(result => result.StaleDiscards)}.");
         var finalRange = results[^1];
         report.AppendLine($"Final range: {finalRange.FramesReady}/{finalRange.RequestedFrames} frames ready in {finalRange.TotalMilliseconds:0.0} ms; {finalRange.Failures} failures.");
         AppendFailureTypes(report, results);
@@ -550,6 +557,10 @@ internal static class Program
 
     private sealed record BenchmarkOutput(string Report, bool HasFailures);
 
+    private sealed record RangeChangeStressResult(
+        IReadOnlyList<BatchResult> BatchResults,
+        int MaxConcurrentProcesses);
+
     private sealed record MediaProfile(
         string Extension,
         long FileBytes,
@@ -587,7 +598,9 @@ internal static class Program
         IReadOnlyList<BatchResult> BaselineRuns,
         IReadOnlyList<RangePrototypeResult> PrototypeRuns);
 
-    private sealed class BatchMetrics(int requestedFrames)
+    private sealed class BatchMetrics(
+        int requestedFrames,
+        SharedProcessConcurrencyTracker? sharedProcessConcurrency = null)
     {
         private readonly long _startedAt = Stopwatch.GetTimestamp();
         private readonly ConcurrentBag<double> _queueWait = [];
@@ -614,6 +627,7 @@ internal static class Program
         public void RecordProcessStarted()
         {
             Interlocked.Increment(ref _processStarts);
+            sharedProcessConcurrency?.RecordStarted();
             var active = Interlocked.Increment(ref _activeProcesses);
             var currentMax = Volatile.Read(ref _maxConcurrentProcesses);
             while (active > currentMax)
@@ -624,7 +638,11 @@ internal static class Program
             }
         }
 
-        public void RecordProcessFinished() => Interlocked.Decrement(ref _activeProcesses);
+        public void RecordProcessFinished()
+        {
+            Interlocked.Decrement(ref _activeProcesses);
+            sharedProcessConcurrency?.RecordFinished();
+        }
 
         public void RecordExtraction(double requestedTimestampSeconds, FilmstripFrameExtractionMeasurement measurement)
         {
@@ -679,5 +697,27 @@ internal static class Program
                 _outputBytes.ToArray(),
                 _ptsError.ToArray());
         }
+    }
+
+    private sealed class SharedProcessConcurrencyTracker
+    {
+        private int _activeProcesses;
+        private int _maxConcurrentProcesses;
+
+        public int MaxConcurrentProcesses => Volatile.Read(ref _maxConcurrentProcesses);
+
+        public void RecordStarted()
+        {
+            var active = Interlocked.Increment(ref _activeProcesses);
+            var currentMax = Volatile.Read(ref _maxConcurrentProcesses);
+            while (active > currentMax)
+            {
+                var previous = Interlocked.CompareExchange(ref _maxConcurrentProcesses, active, currentMax);
+                if (previous == currentMax) break;
+                currentMax = previous;
+            }
+        }
+
+        public void RecordFinished() => Interlocked.Decrement(ref _activeProcesses);
     }
 }

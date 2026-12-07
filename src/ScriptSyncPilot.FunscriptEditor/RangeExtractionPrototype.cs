@@ -14,6 +14,19 @@ internal sealed record RangePrototypeResult(
     double[] TimestampErrorsMilliseconds,
     string? Failure);
 
+internal sealed record RangeExtractionFrameResult(
+    FilmstripFrameRequest Request,
+    FilmstripFrame? Frame,
+    string? Failure);
+
+internal sealed record RangeExtractionResult(
+    IReadOnlyList<RangeExtractionFrameResult> Frames,
+    string? Failure)
+{
+    public IReadOnlyList<FilmstripFrame> DecodedFrames =>
+        Frames.Where(result => result.Frame is not null).Select(result => result.Frame!).ToArray();
+}
+
 internal interface IRangeExtractionProcess : IDisposable
 {
     Stream StandardOutput { get; }
@@ -59,6 +72,106 @@ internal static class RangeExtractionPrototype
     private const int Width = 130;
     private const int Height = 73;
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Editor-facing range extraction. Unlike <see cref="RunAsync"/>, this
+    /// method returns owned frames with decoder metadata and per-request
+    /// failures; the caller owns and must dispose returned frames.
+    /// </summary>
+    public static async Task<RangeExtractionResult> ExtractFramesAsync(
+        string mediaPath,
+        string ffmpegPath,
+        IReadOnlyList<FilmstripFrameRequest> requests,
+        double frameRate,
+        CancellationToken cancellationToken = default,
+        Func<ProcessStartInfo, IRangeExtractionProcess>? processFactory = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
+        ArgumentNullException.ThrowIfNull(requests);
+        ValidateSamplingDensity(requests, frameRate);
+        if (requests.Count == 0) return new([], null);
+
+        var ordered = requests.OrderBy(request => request.TimestampSeconds).ToArray();
+        if (ordered.Length > FilmstripFrameRequestPlanner.MaximumFallbackRequests)
+            throw new ArgumentOutOfRangeException(nameof(requests), "The range exceeds the bounded frame limit.");
+        if (ordered.Select(request => request.TimestampSeconds).Distinct().Count() != ordered.Length)
+            throw new ArgumentException("The range requires distinct sample timestamps.", nameof(requests));
+
+        var start = ordered[0].TimestampSeconds;
+        var duration = Math.Max(ordered[^1].TimestampSeconds - start + 1, 1);
+        var info = new ProcessStartInfo
+        {
+            FileName = ffmpegPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in new[]
+        {
+            "-hide_banner", "-loglevel", "info", "-copyts", "-start_at_zero", "-ss",
+            start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
+            duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
+            "-vf", BuildFilter(ordered), "-frames:v", ordered.Length.ToString(CultureInfo.InvariantCulture),
+            "-fps_mode", "passthrough", "-f", "image2pipe", "-vcodec", "bmp", "-pix_fmt", "bgra", "pipe:1",
+        }) info.ArgumentList.Add(argument);
+
+        using var process = (processFactory ?? ProcessRangeExtractionProcess.Start)(info);
+        var stderrTask = process.StandardError;
+        var bitmaps = new List<Bitmap>();
+        try
+        {
+            while (bitmaps.Count < ordered.Length)
+            {
+                var bytes = await ReadBmpAsync(process.StandardOutput, cancellationToken).ConfigureAwait(false);
+                if (bytes is null) break;
+                using var stream = new MemoryStream(bytes);
+                using var decoded = new Bitmap(stream);
+                if (decoded.Width != Width || decoded.Height != Height)
+                    throw new InvalidDataException("Range extraction returned an unexpected thumbnail size.");
+                bitmaps.Add(new Bitmap(decoded));
+            }
+
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var metadata = FfmpegFrameWorker.ReadDecodedFrameMetadataRecords(
+                await stderrTask.ConfigureAwait(false));
+            var results = new List<RangeExtractionFrameResult>(ordered.Length);
+            for (var index = 0; index < ordered.Length; index++)
+            {
+                var request = ordered[index];
+                if (index >= bitmaps.Count)
+                {
+                    results.Add(new(request, null, "No decoded image was returned for this request."));
+                    continue;
+                }
+                if (index >= metadata.Length)
+                {
+                    bitmaps[index].Dispose();
+                    results.Add(new(request, null, "No verified decoded PTS/frame identity was returned."));
+                    continue;
+                }
+                var decoded = metadata[index];
+                results.Add(new(request,
+                    new FilmstripFrame(decoded.TimestampSeconds, bitmaps[index], request.Source,
+                        decoded.FrameIndex, request.TimestampSeconds), null));
+                bitmaps[index] = null!;
+            }
+            var failure = process.ExitCode == 0 ? null : "FFmpeg range process failed.";
+            return new(results, failure);
+        }
+        catch
+        {
+            foreach (var bitmap in bitmaps) bitmap?.Dispose();
+            try { await StopAndDrainAsync(process, stderrTask).ConfigureAwait(false); }
+            catch { /* preserve the extraction failure */ }
+            throw;
+        }
+        finally
+        {
+            foreach (var bitmap in bitmaps) bitmap?.Dispose();
+        }
+    }
 
     public static async Task<RangePrototypeResult> RunAsync(
         string mediaPath,

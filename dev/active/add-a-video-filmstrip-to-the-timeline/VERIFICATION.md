@@ -129,3 +129,7 @@ git diff --check
 ```
 
 Record test counts, Windows/.NET/mpv versions, media/container details, extraction strategy, manual results, performance observations, and unresolved limitations here.
+
+## M6.1 editor-facing range extraction
+
+- **Focused validation (2026-12-07):** Release `RangeExtractionPrototypeTests` passed 9/9. Added `ExtractFramesAsync`, which returns owned decoded `FilmstripFrame` instances with verified PTS/frame identity and a per-request `RangeExtractionFrameResult` containing either the frame or a failure description. The benchmark `RunAsync` metrics path remains available for comparison; pipeline/control wiring is M6.2.

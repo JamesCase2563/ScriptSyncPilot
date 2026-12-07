@@ -100,6 +100,46 @@ public sealed class RangeExtractionPrototypeTests
     }
 
     [TestMethod]
+    public async Task EditorExtraction_ReturnsFramesWithVerifiedMetadataAndPerFrameFailures()
+    {
+        var bitmap = CreateBitmapBytes();
+        var process = new FakeRangeProcess(
+            new MemoryStream(bitmap.Concat(bitmap).ToArray()),
+            "[Parsed_showinfo_0 @ 0x1] n: 4 pts:0 pts_time:0.25" + Environment.NewLine
+            + "[Parsed_showinfo_0 @ 0x1] n: 5 pts:1 pts_time:0.75");
+
+        var result = await RangeExtractionPrototype.ExtractFramesAsync(
+            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process);
+
+        Assert.IsNull(result.Failure);
+        Assert.AreEqual(2, result.Frames.Count);
+        Assert.IsNull(result.Frames[0].Failure);
+        Assert.AreEqual(0.25, result.Frames[0].Frame!.TimestampSeconds, 0.000001);
+        Assert.AreEqual(4L, result.Frames[0].Frame!.FrameIndex);
+        Assert.AreEqual(0.75, result.Frames[1].Frame!.TimestampSeconds, 0.000001);
+        Assert.AreEqual(5L, result.Frames[1].Frame!.FrameIndex);
+        foreach (var frame in result.DecodedFrames) frame.Dispose();
+    }
+
+    [TestMethod]
+    public async Task EditorExtraction_ReportsMissingMetadataPerFrame()
+    {
+        var bitmap = CreateBitmapBytes();
+        var process = new FakeRangeProcess(
+            new MemoryStream(bitmap.Concat(bitmap).ToArray()),
+            "[Parsed_showinfo_0 @ 0x1] n: 4 pts:0 pts_time:0.25");
+
+        var result = await RangeExtractionPrototype.ExtractFramesAsync(
+            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process);
+
+        Assert.IsNull(result.Failure);
+        Assert.IsNull(result.Frames[0].Failure);
+        Assert.IsNotNull(result.Frames[1].Failure);
+        Assert.IsNull(result.Frames[1].Frame);
+        foreach (var frame in result.DecodedFrames) frame.Dispose();
+    }
+
+    [TestMethod]
     public async Task SamplingDenserThanFrameRate_IsRejectedBeforeStartingProcess()
     {
         var processStarted = false;

@@ -4,7 +4,8 @@ using ScriptSyncPilot.FunscriptEditor;
 
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
-[TestClass]
+[STATestClass]
+[DoNotParallelize]
 public sealed class FilmstripControlTests
 {
     [TestMethod]
@@ -110,6 +111,69 @@ public sealed class FilmstripControlTests
 
         Assert.AreEqual(Color.FromArgb(24, 24, 24).ToArgb(), bitmap.GetPixel(5, 10).ToArgb());
         Assert.AreEqual(Color.FromArgb(45, 45, 45).ToArgb(), bitmap.GetPixel(210, 10).ToArgb());
+    }
+
+    [TestMethod]
+    public void PublishFailure_UpdatesOnlyTheActiveSourcePlaceholder()
+    {
+        using var control = new FilmstripControl { Size = new Size(640, FilmstripControl.DefaultHeight) };
+        control.UpdateViewport(0, 100, 10);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var replacement = new FilmstripSourceIdentity("movie.mkv", 2);
+        var key = FilmstripCacheKey.Create(source, 1.3, 1.3, "NoSbs");
+        control.ResetSource(source);
+        control.SetLoadingStates([key]);
+
+        control.PublishFailure(key);
+
+        using var bitmap = new Bitmap(control.Width, control.Height);
+        control.DrawToBitmap(bitmap, control.ClientRectangle);
+        Assert.AreEqual(Color.FromArgb(78, 45, 45).ToArgb(), bitmap.GetPixel(66, 8).ToArgb());
+
+        var replacementKey = FilmstripCacheKey.Create(replacement, 1.3, 1.3, "NoSbs");
+        control.ResetSource(replacement);
+        control.SetLoadingStates([replacementKey]);
+        control.PublishFailure(key);
+        control.DrawToBitmap(bitmap, control.ClientRectangle);
+
+        Assert.AreEqual(Color.FromArgb(45, 45, 45).ToArgb(), bitmap.GetPixel(66, 8).ToArgb());
+    }
+
+    [TestMethod]
+    public void PublishLease_RejectsStaleRangeResultAndDisposesLease()
+    {
+        using var control = new FilmstripControl();
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        using var cache = new FilmstripFrameCache(2);
+        var key = FilmstripCacheKey.Create(source, 1, 1.3, "NoSbs");
+        cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), source));
+        Assert.IsTrue(cache.TryAcquire(key, out var lease));
+        control.ResetSource(source);
+
+        control.PublishLease(key, lease!, FilmstripFrameVisualState.Ready, () => false);
+
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        cache.Clear();
+        Assert.IsTrue(lease!.Frame.IsDisposed);
+    }
+
+    [TestMethod]
+    public void PublishLease_RejectsStaleMediaResultAndDisposesLease()
+    {
+        using var control = new FilmstripControl();
+        var oldSource = new FilmstripSourceIdentity("old.mkv", 1);
+        var currentSource = new FilmstripSourceIdentity("new.mkv", 2);
+        using var cache = new FilmstripFrameCache(2);
+        var key = FilmstripCacheKey.Create(oldSource, 1, 1.3, "NoSbs");
+        cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), oldSource));
+        Assert.IsTrue(cache.TryAcquire(key, out var lease));
+        control.ResetSource(currentSource);
+
+        control.PublishLease(key, lease!, FilmstripFrameVisualState.Ready);
+
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        cache.Clear();
+        Assert.IsTrue(lease!.Frame.IsDisposed);
     }
 
     [TestMethod]

@@ -7,6 +7,56 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class FfmpegFrameWorkerTests
 {
     [TestMethod]
+    public void DecodedMetadata_UsesPtsAndFrameIndexInsteadOfSeekTarget()
+    {
+        var metadata = FfmpegFrameWorker.TryReadDecodedFrameMetadata(
+            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:   1234 pts_time:1.2345 pos:0");
+
+        Assert.IsNotNull(metadata);
+        Assert.AreEqual(1.2345, metadata.Value.TimestampSeconds, 0.000001);
+        Assert.AreEqual(7L, metadata.Value.FrameIndex);
+    }
+
+    [TestMethod]
+    public void DecodedMetadata_IgnoresInputMetadataContainingPtsTime()
+    {
+        var stderr = string.Join(Environment.NewLine,
+            "Input #0, matroska,webm, from 'movie.mkv':",
+            "  title           : pts_time:0",
+            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:1234 pts_time:1.2345 pos:0");
+
+        var metadata = FfmpegFrameWorker.TryReadDecodedFrameMetadata(stderr);
+
+        Assert.IsNotNull(metadata);
+        Assert.AreEqual(1.2345, metadata.Value.TimestampSeconds, 0.000001);
+        Assert.AreEqual(7L, metadata.Value.FrameIndex);
+    }
+
+    [TestMethod]
+    public void DecodedMetadata_RejectsMissingOrInvalidPts()
+    {
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo n: 1"));
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo pts_time:-1"));
+        Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo pts_time:not-a-time"));
+    }
+
+    [TestMethod]
+    public void Frame_RetainsDecodedTimestampSeparatelyFromRequestedSeek()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        using var frame = new FilmstripFrame(
+            1.2345,
+            new System.Drawing.Bitmap(130, 73),
+            source,
+            frameIndex: 7,
+            requestedTimestampSeconds: 1.2);
+
+        Assert.AreEqual(1.2345, frame.TimestampSeconds, 0.000001);
+        Assert.AreEqual(1.2, frame.RequestedTimestampSeconds);
+        Assert.AreEqual(7L, frame.FrameIndex);
+    }
+
+    [TestMethod]
     public async Task Cancellation_StopsSlowFrameRequestWithoutWaitingForDecode()
     {
         if (!FfmpegDiscovery.TryResolve("ffmpeg", out var ffmpegPath))

@@ -88,11 +88,16 @@ These remediation tasks are ordered to address the high-severity startup/zoom ri
 - [x] M5.9 Remove independent live-frame ownership from `FilmstripControl`; retain only a bounded viewport snapshot with source/cache generation validation and explicit lease release.
 - [x] M5.10 Centralize filmstrip invalidation in `MainForm` for thumbnail disablement, FFmpeg failure, media replacement, detach/session replacement, and close. Keep cancellation/status updates separate from mpv and timeline state.
 
-### 6. Replace fallback extraction with the persistent worker
+### 6. Integrate range extraction into the editor
 
-- [ ] M6.1 Implement one long-lived FFmpeg worker per media source using a request channel and bounded request queue.
-- [ ] M6.2 Preserve exact PTS/frame metadata through the worker protocol, including malformed-output handling, restart, media replacement, and cancellation behavior.
-- [ ] M6.3 Retire the process-per-frame fallback after persistent-worker tests and performance verification pass; do not increase request limits before then.
+The benchmark-proven one-process visible-range extractor is the selected candidate. It must become an editor-facing path before the process-per-frame baseline is removed. A persistent worker remains an optional implementation detail only if range extraction cannot meet the editor lifecycle requirements without it.
+
+- [ ] M6.1 Adapt the range-extraction prototype into an editor-facing extractor that returns decoded frames, verified PTS/frame identity, and per-frame failure information instead of benchmark-only metrics.
+- [ ] M6.2 Connect range extraction to `FilmstripFramePipeline`, the shared bounded cache, lease publication, `FilmstripControl`, and the existing source/range generation lifecycle. Preserve bounded requests, cancellation, stale-result rejection, and non-blocking timeline/playback behavior.
+- [ ] M6.3 Preserve malformed-output handling, fixed presentation dimensions, SBS configuration, media replacement, restart/cleanup, and exact frame-selection timestamps through the integrated path.
+- [ ] M6.4 Add editor-level integration tests for range publication, cache ownership, rapid viewport replacement, cancellation, source reset, failures, and disposal.
+- [ ] M6.5 Repeat the baseline comparison through the editor path, including Release tests/build, manual smoke testing, first-frame/range completion, PTS accuracy, process/concurrency bounds, and memory/lease behavior.
+- [ ] M6.6 Retire the process-per-frame fallback only after the integrated candidate passes M6.4–M6.5. Keep the baseline available until then.
 
 ### 7. Verify and close
 

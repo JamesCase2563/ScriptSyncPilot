@@ -1,9 +1,26 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace ScriptSyncPilot.FunscriptEditor;
+
+internal readonly record struct FilmstripFrameExtractionMeasurement(
+    double ProcessStartMilliseconds,
+    double ProcessRunMilliseconds,
+    double BitmapDecodeMilliseconds,
+    long OutputBytes,
+    double? DecodedTimestampSeconds);
+
+internal readonly record struct FilmstripDecodedFrameMetadata(
+    double TimestampSeconds,
+    long FrameIndex);
 
 internal sealed class FfmpegFrameWorker
 {
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
+    private static readonly Regex ShowinfoFrameRecordPattern = new(
+        @"^\[Parsed_showinfo_\d+ @ [^\]]+\][ \t]*n:[ \t]*(?<index>\d+)[ \t]+pts:[ \t]*[^ \t]+[ \t]+pts_time:(?<timestamp>-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
     private readonly string _executablePath;
 
     public FfmpegFrameWorker(string executablePath)
@@ -15,9 +32,13 @@ internal sealed class FfmpegFrameWorker
     public async Task<FilmstripFrame> ExtractAsync(
         string mediaPath,
         FilmstripFrameRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? onProcessStarted = null,
+        Action<FilmstripFrameExtractionMeasurement>? onMeasurement = null,
+        bool captureDecodedTimestamp = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
+        var processStartTimer = Stopwatch.StartNew();
         var startInfo = new ProcessStartInfo
         {
             FileName = _executablePath,
@@ -28,7 +49,11 @@ internal sealed class FfmpegFrameWorker
         };
         startInfo.ArgumentList.Add("-hide_banner");
         startInfo.ArgumentList.Add("-loglevel");
-        startInfo.ArgumentList.Add("error");
+        // showinfo is required for frame identity. The requested -ss value is
+        // only a seek target and must never be presented as decoded frame time.
+        startInfo.ArgumentList.Add("info");
+        startInfo.ArgumentList.Add("-copyts");
+        startInfo.ArgumentList.Add("-start_at_zero");
         startInfo.ArgumentList.Add("-ss");
         startInfo.ArgumentList.Add(request.TimestampSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("-i");
@@ -36,7 +61,8 @@ internal sealed class FfmpegFrameWorker
         startInfo.ArgumentList.Add("-frames:v");
         startInfo.ArgumentList.Add("1");
         startInfo.ArgumentList.Add("-vf");
-        startInfo.ArgumentList.Add(FilmstripPresentation.GetFilter(request.PresentationMode));
+        var filter = FilmstripPresentation.GetFilter(request.PresentationMode);
+        startInfo.ArgumentList.Add($"{filter},showinfo");
         startInfo.ArgumentList.Add("-f");
         startInfo.ArgumentList.Add("image2pipe");
         startInfo.ArgumentList.Add("-vcodec");
@@ -46,6 +72,9 @@ internal sealed class FfmpegFrameWorker
         startInfo.ArgumentList.Add("pipe:1");
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("FFmpeg could not be started.");
+        processStartTimer.Stop();
+        onProcessStarted?.Invoke();
+        var processRunTimer = Stopwatch.StartNew();
         await using var output = new MemoryStream();
         var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(output, cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
@@ -60,15 +89,73 @@ internal sealed class FfmpegFrameWorker
             await DrainAfterCancellationAsync(stdoutTask, stderrTask, process).ConfigureAwait(false);
             throw;
         }
+        processRunTimer.Stop();
         if (process.ExitCode != 0 || output.Length == 0)
             throw new InvalidDataException("FFmpeg did not return a frame.");
 
+        var stderr = await stderrTask.ConfigureAwait(false);
+        var metadata = TryReadDecodedFrameMetadata(stderr)
+            ?? throw new InvalidDataException("FFmpeg did not report decoded frame metadata.");
+        var bitmapDecodeTimer = Stopwatch.StartNew();
         output.Position = 0;
         using var decoded = new Bitmap(output);
         if (decoded.Width != FilmstripPresentation.Width || decoded.Height != FilmstripPresentation.Height)
             throw new InvalidDataException("FFmpeg returned an unbounded filmstrip frame size.");
         var image = new Bitmap(decoded);
-        return new FilmstripFrame(request.TimestampSeconds, image, request.Source);
+        bitmapDecodeTimer.Stop();
+        var frame = new FilmstripFrame(
+            metadata.TimestampSeconds,
+            image,
+            request.Source,
+            metadata.FrameIndex,
+            request.TimestampSeconds);
+        if (onMeasurement is not null)
+        {
+            try
+            {
+                onMeasurement(new FilmstripFrameExtractionMeasurement(
+                    processStartTimer.Elapsed.TotalMilliseconds,
+                    processRunTimer.Elapsed.TotalMilliseconds,
+                    bitmapDecodeTimer.Elapsed.TotalMilliseconds,
+                    output.Length,
+                    metadata.TimestampSeconds));
+            }
+            catch
+            {
+                frame.Dispose();
+                throw;
+            }
+        }
+        return frame;
+    }
+
+    internal static FilmstripDecodedFrameMetadata? TryReadDecodedFrameMetadata(string stderr)
+    {
+        var records = ReadDecodedFrameMetadataRecords(stderr);
+        return records.Length == 0 ? null : records[0];
+    }
+
+    internal static FilmstripDecodedFrameMetadata[] ReadDecodedFrameMetadataRecords(string stderr)
+    {
+        var records = new List<FilmstripDecodedFrameMetadata>();
+        foreach (Match match in ShowinfoFrameRecordPattern.Matches(stderr))
+        {
+            if (!double.TryParse(
+                    match.Groups["timestamp"].Value,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out var timestamp)
+                || !double.IsFinite(timestamp)
+                || timestamp < 0
+                || !long.TryParse(
+                    match.Groups["index"].Value,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var frameIndex))
+                continue;
+            records.Add(new(timestamp, frameIndex));
+        }
+        return records.ToArray();
     }
 
     private static void TryKillProcessTree(Process process)

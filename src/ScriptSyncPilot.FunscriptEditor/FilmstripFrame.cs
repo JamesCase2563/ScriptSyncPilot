@@ -6,7 +6,8 @@ namespace ScriptSyncPilot.FunscriptEditor;
 internal sealed record FilmstripSourceIdentity(string MediaPath, long Generation);
 
 /// <summary>
-/// A decoded filmstrip frame with the exact media timestamp used for selection.
+/// A decoded filmstrip frame. TimestampSeconds is decoder-reported media time;
+/// it is deliberately not the requested seek timestamp.
 /// The bitmap is owned by this instance and must be disposed when the frame leaves
 /// the cache or is rejected as stale.
 /// </summary>
@@ -17,7 +18,8 @@ internal sealed class FilmstripFrame : IDisposable
         double timestampSeconds,
         Bitmap image,
         FilmstripSourceIdentity source,
-        long frameIndex = -1)
+        long frameIndex = -1,
+        double? requestedTimestampSeconds = null)
     {
         if (!double.IsFinite(timestampSeconds) || timestampSeconds < 0)
             throw new ArgumentOutOfRangeException(nameof(timestampSeconds));
@@ -27,6 +29,7 @@ internal sealed class FilmstripFrame : IDisposable
         ArgumentNullException.ThrowIfNull(source);
 
         TimestampSeconds = timestampSeconds;
+        RequestedTimestampSeconds = requestedTimestampSeconds;
         FrameIndex = frameIndex;
         Image = image;
         Width = image.Width;
@@ -35,6 +38,7 @@ internal sealed class FilmstripFrame : IDisposable
     }
 
     public double TimestampSeconds { get; }
+    public double? RequestedTimestampSeconds { get; }
     public long FrameIndex { get; }
     public Bitmap Image { get; }
     public int Width { get; }

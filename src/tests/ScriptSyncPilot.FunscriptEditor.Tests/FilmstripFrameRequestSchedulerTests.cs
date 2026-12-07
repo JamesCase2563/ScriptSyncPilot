@@ -5,6 +5,7 @@ using ScriptSyncPilot.FunscriptEditor;
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class FilmstripFrameRequestSchedulerTests
 {
     [TestMethod]
@@ -57,6 +58,109 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public async Task Scheduler_RetainsInflightRequestsSharedByUpdatedRanges()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstRequest = new FilmstripFrameRequest(source, 0, 1, "NoSbs", 1);
+        var obsoleteRequest = new FilmstripFrameRequest(source, 1, 1, "NoSbs", 1);
+        var replacementRequest = new FilmstripFrameRequest(source, 2, 1, "NoSbs", 2);
+        var retainedRuns = 0;
+        var obsoleteRuns = 0;
+        var replacementRuns = 0;
+        var active = 0;
+        var maximumActive = 0;
+
+        var firstBatch = scheduler.ScheduleAsync([firstRequest, obsoleteRequest], async (request, _) =>
+        {
+            var currentActive = Interlocked.Increment(ref active);
+            InterlockedMax(ref maximumActive, currentActive);
+            try
+            {
+                if (request.TimestampSeconds == firstRequest.TimestampSeconds)
+                {
+                    Interlocked.Increment(ref retainedRuns);
+                    firstStarted.SetResult();
+                    await releaseFirst.Task;
+                }
+                else
+                {
+                    Interlocked.Increment(ref obsoleteRuns);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        });
+        await firstStarted.Task;
+
+        var nextBatch = scheduler.ScheduleAsync(
+            [firstRequest with { RangeGeneration = 2 }, replacementRequest],
+            (request, _) =>
+            {
+                var currentActive = Interlocked.Increment(ref active);
+                InterlockedMax(ref maximumActive, currentActive);
+                try
+                {
+                    if (request.TimestampSeconds == replacementRequest.TimestampSeconds)
+                        Interlocked.Increment(ref replacementRuns);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+                return Task.CompletedTask;
+            });
+
+        releaseFirst.SetResult();
+        await nextBatch;
+        try
+        {
+            await firstBatch;
+            Assert.Fail("The batch containing an obsolete queued request should be cancelled.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.AreEqual(1, retainedRuns);
+        Assert.AreEqual(0, obsoleteRuns);
+        Assert.AreEqual(1, replacementRuns);
+        Assert.AreEqual(1, maximumActive);
+    }
+
+    [TestMethod]
+    public async Task Scheduler_DisposeCancelsActiveExtraction()
+    {
+        var scheduler = new FilmstripFrameRequestScheduler(1);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var extraction = scheduler.ScheduleAsync(
+            [new(source, 0, 1, "NoSbs")],
+            async (_, token) =>
+            {
+                started.SetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                catch (OperationCanceledException)
+                {
+                    cancelled.SetResult();
+                    throw;
+                }
+            });
+
+        await started.Task;
+        scheduler.Dispose();
+        await cancelled.Task;
+
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
+        scheduler.Dispose();
+    }
+
+    [TestMethod]
     public async Task Scheduler_DoesNotPublishStaleResultAfterReplacement()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(1);
@@ -95,7 +199,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
         await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
     }
 
-    [TestMethod]
+    [STATestMethod]
     public void Pipeline_ResetSourceIsIdempotentAndClearsControl()
     {
         using var control = new FilmstripControl();
@@ -108,8 +212,61 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(0, control.TrackedStateCount);
     }
 
+    [STATestMethod]
+    public void Pipeline_RestoresCachedFramesForUnchangedRequestsAfterViewportClearsLeases()
+    {
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var request = new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs");
+        var key = FilmstripCacheKey.Create(
+            source, request.TimestampSeconds, request.SampleIntervalSeconds, request.PresentationMode);
+        var cache = (FilmstripFrameCache)typeof(FilmstripFramePipeline)
+            .GetField("_cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(pipeline)!;
+        cache.Put(key, CreateFrame(source, request.TimestampSeconds, 7));
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", [request]).GetAwaiter().GetResult();
+        Assert.AreEqual(1, control.TrackedFrameCount);
+
+        control.UpdateViewport(0, 50, 10);
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        control.UpdateViewport(0, 100, 10);
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", [request]).GetAwaiter().GetResult();
+
+        Assert.AreEqual(1, control.TrackedFrameCount);
+    }
+
+    [STATestMethod]
+    public void Pipeline_RetriesMissingFramesForUnchangedRequests()
+    {
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var request = new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs");
+        var key = FilmstripCacheKey.Create(
+            source, request.TimestampSeconds, request.SampleIntervalSeconds, request.PresentationMode);
+        var states = (Dictionary<long, FilmstripFrameVisualState>)typeof(FilmstripControl)
+            .GetField("_states", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(control)!;
+        var missingExecutable = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "ffmpeg.exe");
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", missingExecutable, [request]).GetAwaiter().GetResult();
+        Assert.AreEqual(FilmstripFrameVisualState.Failed, states[key.TimestampMilliseconds]);
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", missingExecutable, [request]).GetAwaiter().GetResult();
+
+        Assert.AreEqual(FilmstripFrameVisualState.Failed, states[key.TimestampMilliseconds]);
+    }
+
     [TestMethod]
-    public async Task Scheduler_RespectsConcurrencyLimit()
+    public void Scheduler_RespectsConcurrencyLimit()
+    {
+        Task.Run(Scheduler_RespectsConcurrencyLimitAsync).GetAwaiter().GetResult();
+    }
+
+    private static async Task Scheduler_RespectsConcurrencyLimitAsync()
     {
         using var scheduler = new FilmstripFrameRequestScheduler(2);
         var active = 0;
@@ -119,13 +276,21 @@ public sealed class FilmstripFrameRequestSchedulerTests
             .Select(index => new FilmstripFrameRequest(source, index, 1, "NoSbs"))
             .ToArray();
 
-        await scheduler.ScheduleAsync(requests, async (_, token) =>
+        scheduler.ScheduleAsync(requests, (_, token) => Task.Run(() =>
         {
+            token.ThrowIfCancellationRequested();
             var current = Interlocked.Increment(ref active);
             InterlockedMax(ref maximum, current);
-            await Task.Delay(5, token);
-            Interlocked.Decrement(ref active);
-        });
+            try
+            {
+                Thread.Sleep(5);
+                token.ThrowIfCancellationRequested();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        }, token)).GetAwaiter().GetResult();
 
         Assert.IsTrue(maximum <= 2, $"Maximum concurrency was {maximum}.");
     }
@@ -145,6 +310,29 @@ public sealed class FilmstripFrameRequestSchedulerTests
         });
 
         Assert.AreEqual(1, count);
+    }
+
+    [TestMethod]
+    public async Task Scheduler_CoalescesAcrossRangeGenerationsAndBoundsQueue()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(2);
+        var source = new FilmstripSourceIdentity("movie.mkv", 7);
+        var requests = Enumerable.Range(0, FilmstripFrameRequestScheduler.MaximumQueuedRequests + 20)
+            .Select(index => new FilmstripFrameRequest(
+                source, index, 0.5, "NoSbs", index + 1L))
+            .Concat([
+                new FilmstripFrameRequest(source, 0, 0.5, "NoSbs", 999),
+                new FilmstripFrameRequest(source, 1, 0.5, "NoSbs", 1000)])
+            .ToArray();
+        var count = 0;
+
+        await scheduler.ScheduleAsync(requests, (_, _) =>
+        {
+            Interlocked.Increment(ref count);
+            return Task.CompletedTask;
+        });
+
+        Assert.AreEqual(FilmstripFrameRequestScheduler.MaximumQueuedRequests, count);
     }
 
     [TestMethod]
@@ -170,6 +358,18 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(1.001, frames[0].TimestampSeconds, 0.000001);
         Assert.AreEqual(30L, frames[0].FrameIndex);
         Assert.AreEqual(31L, frames[1].FrameIndex);
+    }
+
+    [TestMethod]
+    public void FrameSequence_RejectsOutOfOrderOrOutOfRangeMetadata()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 2);
+        var request = FilmstripFrameRangeRequest.Create(source, 1, 2, 3, "NoSbs");
+        using var first = CreateFrame(source, 1.5, 20);
+        using var second = CreateFrame(source, 1.4, 19);
+
+        Assert.ThrowsException<InvalidDataException>(() =>
+            FilmstripFrameSequence.Validate(request, [first, second]));
     }
 
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp, long index) =>

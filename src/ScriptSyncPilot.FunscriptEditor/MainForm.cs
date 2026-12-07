@@ -101,8 +101,9 @@ public sealed class MainForm : Form
     private long _keyboardSpeedGeneration;
     private long _filmstripMediaGeneration;
     private long _filmstripRangeGeneration;
-    private CancellationTokenSource? _filmstripViewportDebounce;
-    private const int FilmstripDebounceMilliseconds = 75;
+    private bool _filmstripViewportDispatchScheduled;
+    private bool _filmstripViewportRequestPending;
+    private const int FilmstripRequestIntervalMilliseconds = 75;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -257,65 +258,75 @@ public sealed class MainForm : Form
 
     private void RequestFilmstripVisibleRange()
     {
-        _filmstripViewportDebounce?.Cancel();
-        _filmstripViewportDebounce?.Dispose();
-        var debounce = new CancellationTokenSource();
-        _filmstripViewportDebounce = debounce;
-        _ = RequestFilmstripVisibleRangeDebouncedAsync(debounce);
+        _filmstripViewportRequestPending = true;
+        if (_filmstripViewportDispatchScheduled) return;
+        _filmstripViewportDispatchScheduled = true;
+        _ = RequestFilmstripVisibleRangeThrottledAsync();
     }
 
-    private async Task RequestFilmstripVisibleRangeDebouncedAsync(CancellationTokenSource debounce)
+    private async Task RequestFilmstripVisibleRangeThrottledAsync()
     {
         try
         {
-            await Task.Delay(FilmstripDebounceMilliseconds, debounce.Token);
-            if (!ReferenceEquals(_filmstripViewportDebounce, debounce)) return;
-            await RequestFilmstripVisibleRangeCoreAsync(debounce.Token);
+            var intervalTicks = FilmstripRequestIntervalMilliseconds * (double)Stopwatch.Frequency / 1000;
+            var nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+            while (_filmstripViewportRequestPending)
+            {
+                var delayTicks = nextRequestAt - Stopwatch.GetTimestamp();
+                if (delayTicks > 0)
+                    await Task.Delay(TimeSpan.FromSeconds((double)delayTicks / Stopwatch.Frequency));
+
+                _filmstripViewportRequestPending = false;
+                nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+                _ = RequestFilmstripVisibleRangeCoreAsync();
+            }
         }
-        catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
         finally
         {
-            if (ReferenceEquals(_filmstripViewportDebounce, debounce)) _filmstripViewportDebounce = null;
-            debounce.Dispose();
+            _filmstripViewportDispatchScheduled = false;
+            if (_filmstripViewportRequestPending) RequestFilmstripVisibleRange();
         }
     }
 
-    private async Task RequestFilmstripVisibleRangeCoreAsync(CancellationToken cancellationToken)
+    private async Task RequestFilmstripVisibleRangeCoreAsync()
     {
-        if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
-            || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
-            return;
-
-        var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
-        var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
-        var rangeGeneration = ++_filmstripRangeGeneration;
-        var sampleIntervalSeconds = FilmstripControl.GetSampleIntervalSeconds(_timeline.PixelsPerSecond);
-        var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
-            source,
-            _timeline.ViewStartSeconds,
-            _timeline.ViewStartSeconds + viewportSeconds,
-            sampleIntervalSeconds,
-            0,
-            _timeline.DurationSeconds,
-            "NoSbs",
-            FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
-        var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
-            source,
-            _timeline.ViewStartSeconds,
-            _timeline.ViewStartSeconds + viewportSeconds,
-            sampleIntervalSeconds,
-            1,
-            _timeline.DurationSeconds,
-            "NoSbs",
-            8);
-        var requests = visibleRequests.Concat(prefetchRequests).Distinct()
-            .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
-            .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
-
-        cancellationToken.ThrowIfCancellationRequested();
         try
         {
+            if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
+                || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
+                return;
+
+            var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
+            var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
+            var rangeGeneration = ++_filmstripRangeGeneration;
+            var sampleIntervalSeconds = FilmstripControl.GetSampleIntervalSeconds(_timeline.PixelsPerSecond);
+            var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+                source,
+                _timeline.ViewStartSeconds,
+                _timeline.ViewStartSeconds + viewportSeconds,
+                sampleIntervalSeconds,
+                0,
+                _timeline.DurationSeconds,
+                "NoSbs",
+                FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
+            var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+                source,
+                _timeline.ViewStartSeconds,
+                _timeline.ViewStartSeconds + viewportSeconds,
+                sampleIntervalSeconds,
+                1,
+                _timeline.DurationSeconds,
+                "NoSbs",
+                8);
+            var requests = visibleRequests.Concat(prefetchRequests).Distinct()
+                .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
+                .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
+
             await _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer viewport superseded this range.
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {

@@ -231,11 +231,23 @@ internal static class Program
         var stressResults = await RunRangeChangeStressAsync(options, profile);
         allResults.AddRange(stressResults);
         AppendRangeChangeReport(report, stressResults);
+        var timestampToleranceMilliseconds = Math.Max(0.5, 500 / profile.FrameRate);
+        var baselineTimestampViolations = CountTimestampErrorsOutsideTolerance(
+            allResults.SelectMany(result => result.PtsErrorMilliseconds),
+            timestampToleranceMilliseconds);
+        var prototypeTimestampViolations = CountTimestampErrorsOutsideTolerance(
+            prototypeScenarios.SelectMany(scenario => scenario.PrototypeRuns)
+                .SelectMany(result => result.TimestampErrorsMilliseconds),
+            timestampToleranceMilliseconds);
         var hasPrototypeFailures = prototypeScenarios.SelectMany(scenario => scenario.PrototypeRuns)
             .Any(result => result.Failure is not null);
+        report.AppendLine($"Timestamp accuracy tolerance: {timestampToleranceMilliseconds:0.###} ms (half a source frame). Baseline violations: {baselineTimestampViolations}; prototype violations: {prototypeTimestampViolations}.");
         return new BenchmarkOutput(
             report.ToString(),
-            hasPrototypeFailures || allResults.Any(result => result.Failures > 0));
+            hasPrototypeFailures
+                || allResults.Any(result => result.Failures > 0)
+                || baselineTimestampViolations > 0
+                || prototypeTimestampViolations > 0);
     }
 
     private static void AppendRangePrototypeReport(StringBuilder report, RangePrototypeScenario scenario)
@@ -493,6 +505,9 @@ internal static class Program
 
     private static string FormatFrameRate(double frameRate) =>
         frameRate > 0 ? frameRate.ToString("0.###", CultureInfo.InvariantCulture) : "unknown";
+
+    private static int CountTimestampErrorsOutsideTolerance(IEnumerable<double> errors, double toleranceMilliseconds) =>
+        errors.Count(error => !double.IsFinite(error) || error > toleranceMilliseconds);
 
     private static double ElapsedMilliseconds(long startTimestamp) =>
         Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;

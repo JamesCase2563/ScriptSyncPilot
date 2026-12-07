@@ -90,6 +90,8 @@ internal sealed class FfmpegFrameWorker
             throw new InvalidDataException("FFmpeg did not return a frame.");
 
         var stderr = await stderrTask.ConfigureAwait(false);
+        var metadata = TryReadDecodedFrameMetadata(stderr)
+            ?? throw new InvalidDataException("FFmpeg did not report decoded frame metadata.");
         var bitmapDecodeTimer = Stopwatch.StartNew();
         output.Position = 0;
         using var decoded = new Bitmap(output);
@@ -97,8 +99,6 @@ internal sealed class FfmpegFrameWorker
             throw new InvalidDataException("FFmpeg returned an unbounded filmstrip frame size.");
         var image = new Bitmap(decoded);
         bitmapDecodeTimer.Stop();
-        var metadata = TryReadDecodedFrameMetadata(stderr)
-            ?? throw new InvalidDataException("FFmpeg did not report decoded frame metadata.");
         var frame = new FilmstripFrame(
             metadata.TimestampSeconds,
             image,

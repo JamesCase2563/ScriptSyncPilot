@@ -180,10 +180,18 @@ internal static class Program
         report.AppendLine("Media path and file name are intentionally omitted. First-frame timing ends when the decoded frame is cached; WinForms paint/display time is not measured.");
         report.AppendLine();
 
-        foreach (var span in new[] { 0.5, 1.0 })
+        var scenarios = new[] { 0.5, 1.0 }
+            .Select(span =>
+            {
+                var source = new FilmstripSourceIdentity("benchmark-source", 1);
+                var requests = PlanRequests(source, profile.DurationSeconds, span, 0, 1);
+                RangeExtractionPrototype.ValidateSamplingDensity(requests, profile.FrameRate);
+                return (Span: span, Requests: requests);
+            })
+            .ToArray();
+
+        foreach (var (span, requests) in scenarios)
         {
-            var source = new FilmstripSourceIdentity("benchmark-source", 1);
-            var requests = PlanRequests(source, profile.DurationSeconds, span, 0, 1);
             using var cache = new FilmstripFrameCache(256);
             using var scheduler = new FilmstripFrameRequestScheduler(MaximumConcurrency);
             var coldResults = new List<BatchResult>(options.Runs);
@@ -210,7 +218,11 @@ internal static class Program
             AppendScenarioReport(report, span, requests.Count, coldResults, warmResult);
             var prototypeRuns = new List<RangePrototypeResult>(options.Runs);
             for (var run = 0; run < options.Runs; run++)
-                prototypeRuns.Add(await RangeExtractionPrototype.RunAsync(options.MediaPath, options.FfmpegPath, requests));
+                prototypeRuns.Add(await RangeExtractionPrototype.RunAsync(
+                    options.MediaPath,
+                    options.FfmpegPath,
+                    requests,
+                    profile.FrameRate));
             var prototypeScenario = new RangePrototypeScenario(span, requests.Count, coldResults, prototypeRuns);
             prototypeScenarios.Add(prototypeScenario);
             AppendRangePrototypeReport(report, prototypeScenario);

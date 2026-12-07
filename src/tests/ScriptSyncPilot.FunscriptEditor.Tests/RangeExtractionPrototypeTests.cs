@@ -20,6 +20,7 @@ public sealed class RangeExtractionPrototypeTests
             "fixture.mp4",
             "ffmpeg",
             CreateRequests(),
+            30,
             cancellation.Token,
             _ => process);
 
@@ -98,11 +99,38 @@ public sealed class RangeExtractionPrototypeTests
         }
     }
 
+    [TestMethod]
+    public async Task SamplingDenserThanFrameRate_IsRejectedBeforeStartingProcess()
+    {
+        var processStarted = false;
+        var source = new FilmstripSourceIdentity("fixture.mp4", 1);
+        var requests = new[]
+        {
+            new FilmstripFrameRequest(source, 0.065, 0.065, "NoSbs"),
+            new FilmstripFrameRequest(source, 0.13, 0.065, "NoSbs"),
+        };
+
+        await Assert.ThrowsExceptionAsync<ArgumentOutOfRangeException>(() =>
+            RangeExtractionPrototype.RunAsync(
+                "fixture.mp4",
+                "ffmpeg",
+                requests,
+                10,
+                processFactory: _ =>
+                {
+                    processStarted = true;
+                    return new FakeRangeProcess(Stream.Null);
+                }));
+
+        Assert.IsFalse(processStarted);
+    }
+
     private static Task<RangePrototypeResult> RunAsync(FakeRangeProcess process) =>
         RangeExtractionPrototype.RunAsync(
             "fixture.mp4",
             "ffmpeg",
             CreateRequests(),
+            30,
             processFactory: _ => process);
 
     private static async Task<RangePrototypeResult> RunWithOrderedFramesAsync()
@@ -116,6 +144,7 @@ public sealed class RangeExtractionPrototypeTests
             "fixture.mp4",
             "ffmpeg",
             CreateRequests(reverse: true),
+            30,
             processFactory: _ => process);
     }
 

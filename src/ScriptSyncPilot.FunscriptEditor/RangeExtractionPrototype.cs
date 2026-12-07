@@ -66,12 +66,14 @@ internal static class RangeExtractionPrototype
         string mediaPath,
         string ffmpegPath,
         IReadOnlyList<FilmstripFrameRequest> requests,
+        double frameRate,
         CancellationToken cancellationToken = default,
         Func<ProcessStartInfo, IRangeExtractionProcess>? processFactory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
         ArgumentNullException.ThrowIfNull(requests);
+        ValidateSamplingDensity(requests, frameRate);
         if (requests.Count == 0) return new(0, 0, 0, 0, double.NaN, [], null);
         var ordered = requests.OrderBy(request => request.TimestampSeconds).ToArray();
         if (ordered.Length > FilmstripFrameRequestPlanner.MaximumFallbackRequests)
@@ -170,6 +172,19 @@ internal static class RangeExtractionPrototype
             }
             throw;
         }
+    }
+
+    public static void ValidateSamplingDensity(IReadOnlyList<FilmstripFrameRequest> requests, double frameRate)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (!double.IsFinite(frameRate) || frameRate <= 0)
+            throw new ArgumentOutOfRangeException(nameof(frameRate), "A valid media frame rate is required.");
+
+        var minimumIntervalSeconds = 1 / frameRate;
+        if (requests.Any(request => request.SampleIntervalSeconds + 1e-9 < minimumIntervalSeconds))
+            throw new ArgumentOutOfRangeException(
+                nameof(requests),
+                $"The range prototype cannot sample more densely than the media frame rate ({frameRate:0.###} fps).");
     }
 
     private static string BuildFilter(IReadOnlyList<FilmstripFrameRequest> requests)

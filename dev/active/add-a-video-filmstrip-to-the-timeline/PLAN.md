@@ -107,17 +107,20 @@ The benchmark-proven one-process visible-range extractor is the selected candida
 - [ ] Update editor architecture and keyboard/mouse documentation as implemented.
 - [ ] Record the implementation PR and archive the work folder when complete.
 
-### Optional investigation — crop positioning
+### 8. Investigate thumbnail crop positioning
 
-- [ ] Investigate whether authors benefit from horizontal or vertical crop positioning when thumbnail display zoom is greater than 1×.
-- [ ] If useful and bounded, optionally add a simple crop-position control while retaining centered cropping as the default and fallback.
-- [ ] Verify that crop-position changes repaint cached thumbnails without triggering new FFmpeg extraction, increasing cache size, or affecting timeline timestamps.
+- [ ] M8.1 Investigate whether authors benefit from horizontal or vertical crop positioning when thumbnail display zoom is greater than 1×.
+- [ ] M8.2 Record the decision and, if useful, add a bounded crop-position control while retaining centered cropping as the default and fallback.
+- [ ] M8.3 Verify that crop-position changes repaint cached thumbnails without triggering new FFmpeg extraction, increasing cache size, or affecting timeline timestamps.
 
-### Optional investigation — approximate overview fallback
+### 9. Evaluate the conditional reduced-density overview fallback
 
-- [ ] If frame-accurate extraction is too slow in verification, investigate stable time-bucket thumbnails as a performance fallback.
-- [ ] Keep approximate thumbnails visibly distinct and never use them as exact frame-authoring targets without an explicit user action and exact-frame request.
+- [ ] M9.1 If frame-accurate extraction is too slow in verification, investigate a lower-density overview that selects one representative decoded frame per stable time bucket instead of extracting every source frame.
+- [ ] M9.2 Document the performance and accuracy tradeoffs, and keep overview frames visibly distinct from exact frames.
+- [ ] M9.3 Do not treat an overview frame as an exact frame target; request and verify its exact source frame before any exact-frame navigation or authoring action.
 
-### Optional future investigations
+### 10. Investigate frame-accurate detail mode
 
-- Investigate a frame-accurate detail mode that extracts every source video frame within the visible waveform range. The author would zoom in until individual thumbnails are readable; retain exact PTS/frame metadata, cancellation, and hard bounds for frame count, memory, and extraction time.
+- [ ] M10.1 Prototype and evaluate a detail mode that extracts every source video frame within the visible waveform range as the author zooms in until individual thumbnails are readable.
+- [ ] M10.2 Retain exact PTS/frame metadata, cancellation, and hard bounds for frame count, memory, and extraction time.
+- [ ] M10.3 Document whether the detail mode should be integrated based on usability, performance, and resource-bound results.

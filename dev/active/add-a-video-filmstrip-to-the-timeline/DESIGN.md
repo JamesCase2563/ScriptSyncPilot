@@ -47,7 +47,7 @@ Separate timeline zoom from thumbnail display zoom:
 
 At the default display zoom, render the full aspect-preserving frame. At higher display zoom, render a centered crop from the cached frame so each visible thumbnail shows a larger portion of the scene. Keep the full decoded thumbnail in the cache; changing display zoom must not trigger new FFmpeg extraction.
 
-A future enhancement may allow horizontal or vertical crop positioning. The first implementation should use centered cropping to keep the interaction predictable and bounded.
+The plan requires evaluating horizontal or vertical crop positioning. Centered cropping remains the default; any positioning control must remain bounded and repaint cached frames without triggering extraction.
 
 ## Decision 3 — frame-accurate extraction
 

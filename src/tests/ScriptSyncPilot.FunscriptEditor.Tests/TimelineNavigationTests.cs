@@ -327,28 +327,27 @@ public sealed class TimelineNavigationTests
         timeline.UpdateDuration(120);
         timeline.PixelsPerSecond = 100;
         timeline.SetPlayheadAtFollowAnchor(10);
-        var pendingRequest = GetField<CancellationTokenSource>(form, "_filmstripViewportRequest");
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"));
 
         timeline.SetPlayhead(11, followPlayback: true);
-        Assert.AreSame(pendingRequest, GetField<CancellationTokenSource>(form, "_filmstripViewportRequest"),
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"),
             "Playback updates must not restart the pending filmstrip request interval.");
         Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds,
             "The filmstrip viewport must stay synchronized immediately.");
 
         timeline.SetPlayhead(12, followPlayback: true);
-        Assert.AreSame(pendingRequest, GetField<CancellationTokenSource>(form, "_filmstripViewportRequest"));
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"));
         Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds);
 
         var timeout = Stopwatch.StartNew();
-        while (typeof(MainForm).GetField("_filmstripViewportRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
-                   .GetValue(form) is not null
+        while (GetField<bool>(form, "_filmstripViewportDispatchScheduled")
                && timeout.Elapsed < TimeSpan.FromSeconds(1))
         {
             Application.DoEvents();
             Thread.Sleep(5);
         }
-        Assert.IsNull(typeof(MainForm).GetField("_filmstripViewportRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(form), "The coalesced request should finish after playback updates stop.");
+        Assert.IsFalse(GetField<bool>(form, "_filmstripViewportDispatchScheduled"),
+            "The coalesced dispatch should finish after playback updates stop.");
     }
 
     [STATestMethod]

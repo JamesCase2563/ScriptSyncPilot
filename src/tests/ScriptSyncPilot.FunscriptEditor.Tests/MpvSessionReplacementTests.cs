@@ -34,9 +34,9 @@ public sealed class MpvSessionReplacementTests
         SetField(form, "_mpv", session);
         var pendingType = typeof(EditorForm).GetNestedType("PendingMpvSeek", BindingFlags.NonPublic)!;
         var superseded = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 2.0, 1L], culture: null)!;
+            binder: null, args: [session, 2.0, 1L, false], culture: null)!;
         var current = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 3.0, 2L], culture: null)!;
+            binder: null, args: [session, 3.0, 2L, false], culture: null)!;
         SetField(form, "_mpvSeekGeneration", 2L);
         SetField(form, "_pendingMpvSeek", current);
         timeline.SetPlayhead(3.0);
@@ -60,7 +60,7 @@ public sealed class MpvSessionReplacementTests
 
         var pendingType = typeof(EditorForm).GetNestedType("PendingMpvSeek", BindingFlags.NonPublic)!;
         var pending = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 3.0, 1L], culture: null)!;
+            binder: null, args: [session, 3.0, 1L, false], culture: null)!;
         SetField(form, "_mpvSeekGeneration", 1L);
         SetField(form, "_pendingMpvSeek", pending);
 

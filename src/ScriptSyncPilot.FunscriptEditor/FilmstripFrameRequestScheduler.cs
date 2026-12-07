@@ -116,18 +116,20 @@ internal static class FilmstripFrameRequestPlanner
     }
 }
 
-/// <summary>Runs one current filmstrip request batch with bounded concurrency.</summary>
+/// <summary>Reconciles the active filmstrip requests while preserving shared work and bounded concurrency.</summary>
 internal sealed class FilmstripFrameRequestScheduler : IDisposable
 {
-    private readonly int _maxConcurrency;
+    public const int MaximumQueuedRequests = FilmstripFrameRequestPlanner.MaximumFallbackRequests;
+
     private readonly object _gate = new();
-    private CancellationTokenSource? _batchCancellation;
-    private bool _disposed;
+    private readonly SemaphoreSlim _concurrency;
+    private readonly Dictionary<RequestKey, ScheduledRequest> _activeRequests = new();
+    private volatile bool _disposed;
 
     public FilmstripFrameRequestScheduler(int maxConcurrency)
     {
         if (maxConcurrency <= 0) throw new ArgumentOutOfRangeException(nameof(maxConcurrency));
-        _maxConcurrency = maxConcurrency;
+        _concurrency = new SemaphoreSlim(maxConcurrency, maxConcurrency);
     }
 
     public Task ScheduleAsync(
@@ -136,79 +138,156 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
     {
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(requestFrame);
-        CancellationTokenSource batch;
+        var boundedRequests = requests
+            .DistinctBy(request => RequestKey.Create(request))
+            .Take(MaximumQueuedRequests)
+            .ToArray();
+        var desiredKeys = boundedRequests.Select(RequestKey.Create).ToHashSet();
+        var cancelled = new List<ScheduledRequest>();
+        var started = new List<(RequestKey Key, ScheduledRequest Request)>();
+        ScheduledRequest[] current;
         lock (_gate)
         {
             ThrowIfDisposed();
-            _batchCancellation?.Cancel();
-            batch = new CancellationTokenSource();
-            _batchCancellation = batch;
+
+            foreach (var (key, active) in _activeRequests.ToArray())
+            {
+                if (desiredKeys.Contains(key)) continue;
+                _activeRequests.Remove(key);
+                cancelled.Add(active);
+            }
+
+            foreach (var request in boundedRequests)
+            {
+                var key = RequestKey.Create(request);
+                if (_activeRequests.ContainsKey(key)) continue;
+                var scheduled = new ScheduledRequest(request, requestFrame);
+                _activeRequests.Add(key, scheduled);
+                started.Add((key, scheduled));
+            }
+
+            current = boundedRequests
+                .Select(request => _activeRequests[RequestKey.Create(request)])
+                .ToArray();
         }
 
-        return RunBatchAsync(requests, requestFrame, batch);
+        foreach (var scheduled in cancelled)
+            Cancel(scheduled);
+        foreach (var (key, scheduled) in started)
+            _ = RunRequestAsync(key, scheduled);
+
+        return Task.WhenAll(current.Select(scheduled => scheduled.Completion.Task));
     }
 
-    private async Task RunBatchAsync(
-        IReadOnlyList<FilmstripFrameRequest> requests,
-        Func<FilmstripFrameRequest, CancellationToken, Task> requestFrame,
-        CancellationTokenSource batch)
+    private async Task RunRequestAsync(RequestKey key, ScheduledRequest scheduled)
     {
-        using var concurrency = new SemaphoreSlim(_maxConcurrency, _maxConcurrency);
+        var cancelled = false;
+        Exception? failure = null;
         try
         {
-            var tasks = requests.Distinct().Select(async request =>
+            await _concurrency.WaitAsync(scheduled.Token).ConfigureAwait(false);
+            try
             {
-                // A range can contain the same timestamp more than once after
-                // overlapping viewport/prefetch calculations.  The caller's
-                // callback is only invoked for the first equivalent request.
-                await concurrency.WaitAsync(batch.Token).ConfigureAwait(false);
-                try
-                {
-                    await requestFrame(request, batch.Token).ConfigureAwait(false);
-                }
-                finally
-                {
-                    concurrency.Release();
-                }
-            });
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+                await scheduled.RequestFrame(scheduled.Request, scheduled.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _concurrency.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
         }
         finally
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_batchCancellation, batch)) _batchCancellation = null;
+                if (_activeRequests.TryGetValue(key, out var current)
+                    && ReferenceEquals(current, scheduled))
+                    _activeRequests.Remove(key);
             }
-            batch.Dispose();
+            scheduled.Cancellation.Dispose();
         }
+
+        if (cancelled)
+            scheduled.Completion.TrySetCanceled();
+        else if (failure is not null)
+            scheduled.Completion.TrySetException(failure);
+        else
+            scheduled.Completion.TrySetResult();
     }
 
-    /// <summary>
-    /// Returns whether a callback result still belongs to the active batch.
-    /// Workers should check this before publishing decoded frames, since an
-    /// already-running decode may observe cancellation only after it returns.
-    /// </summary>
-    public bool IsCurrent(CancellationToken batchToken) =>
-        !batchToken.IsCancellationRequested && !_disposed;
+    /// <summary>Returns whether an extraction's cancellation token is still active.</summary>
+    public bool IsCurrent(CancellationToken requestToken) =>
+        !requestToken.IsCancellationRequested && !_disposed;
 
     public void CancelCurrent()
     {
-        lock (_gate) _batchCancellation?.Cancel();
+        ScheduledRequest[] cancelled;
+        lock (_gate)
+        {
+            cancelled = _activeRequests.Values.ToArray();
+            _activeRequests.Clear();
+        }
+        foreach (var scheduled in cancelled)
+            Cancel(scheduled);
     }
 
     public void Dispose()
     {
+        ScheduledRequest[] cancelled;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-            _batchCancellation?.Cancel();
-            _batchCancellation = null;
+            cancelled = _activeRequests.Values.ToArray();
+            _activeRequests.Clear();
         }
+        foreach (var scheduled in cancelled)
+            Cancel(scheduled);
+    }
+
+    private static void Cancel(ScheduledRequest scheduled)
+    {
+        try { scheduled.Cancellation.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private void ThrowIfDisposed()
     {
         if (_disposed) throw new ObjectDisposedException(nameof(FilmstripFrameRequestScheduler));
+    }
+
+    private sealed class ScheduledRequest
+    {
+        public ScheduledRequest(
+            FilmstripFrameRequest request,
+            Func<FilmstripFrameRequest, CancellationToken, Task> requestFrame)
+        {
+            Request = request;
+            RequestFrame = requestFrame;
+            Token = Cancellation.Token;
+        }
+
+        public FilmstripFrameRequest Request { get; }
+        public Func<FilmstripFrameRequest, CancellationToken, Task> RequestFrame { get; }
+        public CancellationToken Token { get; }
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationTokenSource Cancellation { get; } = new();
+    }
+
+    private readonly record struct RequestKey(
+        FilmstripSourceIdentity Source,
+        double TimestampSeconds,
+        double SampleIntervalSeconds,
+        string PresentationMode)
+    {
+        public static RequestKey Create(FilmstripFrameRequest request) =>
+            new(request.Source, request.TimestampSeconds, request.SampleIntervalSeconds, request.PresentationMode);
     }
 }

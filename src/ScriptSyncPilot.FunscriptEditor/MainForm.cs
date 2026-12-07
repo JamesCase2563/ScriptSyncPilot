@@ -101,8 +101,9 @@ public sealed class MainForm : Form
     private long _keyboardSpeedGeneration;
     private long _filmstripMediaGeneration;
     private long _filmstripRangeGeneration;
-    private CancellationTokenSource? _filmstripViewportDebounce;
-    private const int FilmstripDebounceMilliseconds = 75;
+    private bool _filmstripViewportDispatchScheduled;
+    private bool _filmstripViewportRequestPending;
+    private const int FilmstripRequestIntervalMilliseconds = 75;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -247,76 +248,85 @@ public sealed class MainForm : Form
     {
         // The timestamp comes from FilmstripFrame metadata, not from the
         // clicked screen coordinate. Keep the marker exact even when detached.
-        _timeline.SetPlayheadAtFollowAnchor(exactTimestampSeconds);
+        _timeline.SuspendPlaybackFollow();
+        _timeline.SetPlayhead(exactTimestampSeconds);
         _thumbnailStatusLabel.Text = $"  Thumbnail: {exactTimestampSeconds:0.###} s";
         // Reuse the normal session-aware path so paused playback verification,
         // replacement, detach, cancellation, and error handling stay unified.
-        OnSeekRequested(exactTimestampSeconds);
+        SeekTo(exactTimestampSeconds, preserveViewport: true);
     }
 
     private void RequestFilmstripVisibleRange()
     {
-        _filmstripViewportDebounce?.Cancel();
-        _filmstripViewportDebounce?.Dispose();
-        var debounce = new CancellationTokenSource();
-        _filmstripViewportDebounce = debounce;
-        _ = RequestFilmstripVisibleRangeDebouncedAsync(debounce);
+        _filmstripViewportRequestPending = true;
+        if (_filmstripViewportDispatchScheduled) return;
+        _filmstripViewportDispatchScheduled = true;
+        _ = RequestFilmstripVisibleRangeThrottledAsync();
     }
 
-    private async Task RequestFilmstripVisibleRangeDebouncedAsync(CancellationTokenSource debounce)
+    private async Task RequestFilmstripVisibleRangeThrottledAsync()
     {
         try
         {
-            await Task.Delay(FilmstripDebounceMilliseconds, debounce.Token);
-            if (!ReferenceEquals(_filmstripViewportDebounce, debounce)) return;
-            await RequestFilmstripVisibleRangeCoreAsync(debounce.Token);
+            var intervalTicks = FilmstripRequestIntervalMilliseconds * (double)Stopwatch.Frequency / 1000;
+            var nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+            while (_filmstripViewportRequestPending)
+            {
+                var delayTicks = nextRequestAt - Stopwatch.GetTimestamp();
+                if (delayTicks > 0)
+                    await Task.Delay(TimeSpan.FromSeconds((double)delayTicks / Stopwatch.Frequency));
+
+                _filmstripViewportRequestPending = false;
+                nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+                _ = RequestFilmstripVisibleRangeCoreAsync();
+            }
         }
-        catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
         finally
         {
-            if (ReferenceEquals(_filmstripViewportDebounce, debounce)) _filmstripViewportDebounce = null;
-            debounce.Dispose();
+            _filmstripViewportDispatchScheduled = false;
+            if (_filmstripViewportRequestPending) RequestFilmstripVisibleRange();
         }
     }
 
-    private async Task RequestFilmstripVisibleRangeCoreAsync(CancellationToken cancellationToken)
+    private async Task RequestFilmstripVisibleRangeCoreAsync()
     {
-        if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
-            || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
-            return;
-
-        var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
-        var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
-        var rangeGeneration = ++_filmstripRangeGeneration;
-        var sampleIntervalSeconds = Math.Max(
-            1.0 / 60.0,
-            FilmstripControl.ThumbnailWidth / Math.Max(0.001, _timeline.PixelsPerSecond));
-        var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
-            source,
-            _timeline.ViewStartSeconds,
-            _timeline.ViewStartSeconds + viewportSeconds,
-            sampleIntervalSeconds,
-            0,
-            _timeline.DurationSeconds,
-            "NoSbs",
-            FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
-        var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
-            source,
-            _timeline.ViewStartSeconds,
-            _timeline.ViewStartSeconds + viewportSeconds,
-            sampleIntervalSeconds,
-            1,
-            _timeline.DurationSeconds,
-            "NoSbs",
-            8);
-        var requests = visibleRequests.Concat(prefetchRequests).Distinct()
-            .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
-            .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
-
-        cancellationToken.ThrowIfCancellationRequested();
         try
         {
+            if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
+                || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
+                return;
+
+            var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
+            var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
+            var rangeGeneration = ++_filmstripRangeGeneration;
+            var sampleIntervalSeconds = FilmstripControl.GetSampleIntervalSeconds(_timeline.PixelsPerSecond);
+            var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+                source,
+                _timeline.ViewStartSeconds,
+                _timeline.ViewStartSeconds + viewportSeconds,
+                sampleIntervalSeconds,
+                0,
+                _timeline.DurationSeconds,
+                "NoSbs",
+                FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
+            var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
+                source,
+                _timeline.ViewStartSeconds,
+                _timeline.ViewStartSeconds + viewportSeconds,
+                sampleIntervalSeconds,
+                1,
+                _timeline.DurationSeconds,
+                "NoSbs",
+                8);
+            var requests = visibleRequests.Concat(prefetchRequests).Distinct()
+                .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
+                .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
+
             await _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer viewport superseded this range.
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {
@@ -822,9 +832,11 @@ public sealed class MainForm : Form
 
     private Control BuildZoomBar()
     {
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 4, RowCount = 1, AutoSize = true, Padding = new Padding(6, 0, 6, 0) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 6, RowCount = 1, AutoSize = true, Padding = new Padding(6, 0, 6, 0) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Zoom", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 12, 6, 3) }, 0, 0);
@@ -833,9 +845,27 @@ public sealed class MainForm : Form
 
         _centerPlayheadButton.Margin = new Padding(6, 8, 3, 3);
         layout.Controls.Add(_centerPlayheadButton, 2, 0);
+        var halfSecond = new Button
+        {
+            Text = "0.5 s",
+            AutoSize = true,
+            Margin = new Padding(6, 8, 3, 3),
+            AccessibleDescription = "Show a half-second timeline span centered on the playhead.",
+        };
+        halfSecond.Click += (_, _) => _timeline.ZoomToSpan(0.5);
+        layout.Controls.Add(halfSecond, 3, 0);
+        var oneSecond = new Button
+        {
+            Text = "1 s",
+            AutoSize = true,
+            Margin = new Padding(6, 8, 3, 3),
+            AccessibleDescription = "Show a one-second timeline span centered on the playhead.",
+        };
+        oneSecond.Click += (_, _) => _timeline.ZoomToSpan(1);
+        layout.Controls.Add(oneSecond, 4, 0);
         var fit = new Button { Text = "Fit All", AutoSize = true, Margin = new Padding(6, 8, 3, 3) };
         fit.Click += (_, _) => _timeline.ZoomToFit();
-        layout.Controls.Add(fit, 3, 0);
+        layout.Controls.Add(fit, 5, 0);
         return layout;
     }
 
@@ -1540,15 +1570,18 @@ public sealed class MainForm : Form
     }
 
     private void OnSeekRequested(double seconds)
+        => SeekTo(seconds, preserveViewport: false);
+
+    private void SeekTo(double seconds, bool preserveViewport)
     {
         var session = _mpv;
         if (session is null) return;
         var generation = ++_mpvSeekGeneration;
         var pending = session.IsPaused
-            ? new PendingMpvSeek(session, seconds, generation)
+            ? new PendingMpvSeek(session, seconds, generation, preserveViewport)
             : null;
         _pendingMpvSeek = pending;
-        _ = SeekAsync(session, seconds, pending);
+        _ = SeekAsync(session, seconds, pending, preserveViewport);
     }
 
     private void MovePlayheadTo(double seconds)
@@ -1557,7 +1590,11 @@ public sealed class MainForm : Form
         OnSeekRequested(seconds);
     }
 
-    private async Task SeekAsync(MpvSession session, double seconds, PendingMpvSeek? pendingSeek)
+    private async Task SeekAsync(
+        MpvSession session,
+        double seconds,
+        PendingMpvSeek? pendingSeek,
+        bool preserveViewport)
     {
         try
         {
@@ -1571,9 +1608,17 @@ public sealed class MainForm : Form
             if (pendingSeek is not null && IsCurrentPendingSeek(pendingSeek))
             {
                 _pendingMpvSeek = null;
-                _timeline.SetPlayheadAtFollowAnchor(session.PositionSeconds);
+                UpdatePlayheadAfterSeek(session.PositionSeconds, preserveViewport);
             }
         }
+    }
+
+    private void UpdatePlayheadAfterSeek(double seconds, bool preserveViewport)
+    {
+        if (preserveViewport)
+            _timeline.SetPlayhead(seconds);
+        else
+            _timeline.SetPlayheadAtFollowAnchor(seconds);
     }
 
     private async Task VerifyPendingPausedSeekAsync(PendingMpvSeek pendingSeek)
@@ -1598,7 +1643,7 @@ public sealed class MainForm : Form
                     if (IsPositionNearSeekTarget(pendingSeek.TargetSeconds, actualSeconds, pendingSeek.Session.FrameRate))
                     {
                         _pendingMpvSeek = null;
-                        _timeline.SetPlayheadAtFollowAnchor(actualSeconds);
+                        UpdatePlayheadAfterSeek(actualSeconds, pendingSeek.PreserveViewport);
                         _timeLabel.Text = $"{actualSeconds:0.000} / {pendingSeek.Session.DurationSeconds:0.000} s";
                         return;
                     }
@@ -1683,5 +1728,9 @@ public sealed class MainForm : Form
         }
     }
 
-    private sealed record PendingMpvSeek(MpvSession Session, double TargetSeconds, long Generation);
+    private sealed record PendingMpvSeek(
+        MpvSession Session,
+        double TargetSeconds,
+        long Generation,
+        bool PreserveViewport);
 }

@@ -6,10 +6,9 @@ internal sealed class FilmstripFramePipeline : IDisposable
     private readonly FilmstripFrameCache _cache;
     private readonly FilmstripFrameRequestScheduler _scheduler;
     private readonly FilmstripControl _control;
-    private FfmpegFrameWorker? _worker;
-    private readonly object _sourceGate = new();
-    private FilmstripSourceIdentity? _source;
-    private long _sourceGeneration;
+    private readonly FilmstripSourceLifecycle _sourceLifecycle = new();
+    private readonly object _requestGate = new();
+    private HashSet<FilmstripCacheKey> _activeRequestKeys = [];
     private bool _disposed;
 
     public FilmstripFramePipeline(FilmstripControl control, int cacheCapacity = 256, int maxConcurrency = 2)
@@ -25,81 +24,118 @@ internal sealed class FilmstripFramePipeline : IDisposable
         IReadOnlyList<FilmstripFrameRequest> requests)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _worker = new FfmpegFrameWorker(ffmpegPath);
-        var sourceChanged = false;
-        lock (_sourceGate)
+        var keys = requests.Select(request => FilmstripCacheKey.Create(
+            request.Source,
+            request.TimestampSeconds,
+            request.SampleIntervalSeconds,
+            request.PresentationMode)).ToArray();
+        FfmpegFrameWorker worker;
+        lock (_requestGate)
         {
-            if (requests.Count > 0 && (_source is null || _source != requests[0].Source))
-            {
-                _source = requests[0].Source;
-                sourceChanged = true;
-            }
+            var requestKeys = keys.ToHashSet();
+            worker = new FfmpegFrameWorker(ffmpegPath);
+            if (!_activeRequestKeys.SetEquals(requestKeys))
+                _activeRequestKeys = requestKeys;
         }
-        if (sourceChanged) _control.ResetSource(requests[0].Source);
-        _control.SetUnavailable(false);
-        _control.SetLoadingStates(requests.Select(request => request.TimestampSeconds));
 
-        return _scheduler.ScheduleAsync(requests, async (request, token) =>
+        if (requests.Count > 0 && _sourceLifecycle.Activate(requests[0].Source))
+            _control.ResetSource(requests[0].Source);
+        _control.SetUnavailable(false);
+        _control.SetLoadingStates(keys);
+
+        return _scheduler.ScheduleAsync(requests, (request, token) =>
+            ProcessRequestAsync(mediaPath, worker, request, token));
+    }
+
+    private async Task ProcessRequestAsync(
+        string mediaPath,
+        FfmpegFrameWorker worker,
+        FilmstripFrameRequest request,
+        CancellationToken token)
+    {
+        if (!IsCurrent(request, token)) return;
+        var key = FilmstripCacheKey.Create(
+            request.Source,
+            request.TimestampSeconds,
+            request.SampleIntervalSeconds,
+            request.PresentationMode);
+        if (TryPublishCachedFrame(key, request, token)) return;
+
+        try
         {
-            if (!IsCurrent(request, token)) return;
-            var key = FilmstripCacheKey.Create(request.Source, request.TimestampSeconds,
-                request.SampleIntervalSeconds, request.PresentationMode);
-            if (_cache.TryAcquire(key, out var cachedLease) && cachedLease is not null)
+            var frame = await worker.ExtractAsync(mediaPath, request, token).ConfigureAwait(false);
+            if (!IsCurrent(request, token))
             {
-                if (IsCurrent(request, token)) _control.PublishLease(key, cachedLease, FilmstripFrameVisualState.Ready);
-                else cachedLease.Dispose();
+                frame.Dispose();
                 return;
             }
 
             try
             {
-                var frame = await _worker.ExtractAsync(mediaPath, request, token).ConfigureAwait(false);
-                if (!IsCurrent(request, token))
-                {
-                    frame.Dispose();
-                    return;
-                }
                 _cache.Put(key, frame);
-                if (IsCurrent(request, token) && _cache.TryAcquire(key, out var lease) && lease is not null)
-                    _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready);
-                else
-                    frame.Dispose();
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch
             {
-                if (IsCurrent(request, token))
-                    if (!_control.IsDisposed)
-                    {
-                        try { _control.BeginInvoke(new Action(() => _control.SetFrameState(request.TimestampSeconds, FilmstripFrameVisualState.Failed))); }
-                        catch (InvalidOperationException) { }
-                    }
+                frame.Dispose();
+                throw;
             }
-        });
+
+            if (_cache.TryAcquire(key, out var lease) && lease is not null)
+                PublishFrameIfCurrent(key, request, token, lease);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch
+        {
+            if (IsCurrent(request, token))
+                _control.PublishFailure(key, () => IsCurrent(request, token));
+        }
+    }
+
+    private bool TryPublishCachedFrame(
+        FilmstripCacheKey key,
+        FilmstripFrameRequest request,
+        CancellationToken token)
+    {
+        if (!_cache.TryAcquire(key, out var lease) || lease is null) return false;
+        PublishFrameIfCurrent(key, request, token, lease);
+        return true;
+    }
+
+    private void PublishFrameIfCurrent(
+        FilmstripCacheKey key,
+        FilmstripFrameRequest request,
+        CancellationToken token,
+        FilmstripFrameLease lease)
+    {
+        if (IsCurrent(request, token))
+            _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready,
+                () => IsCurrent(request, token));
+        else
+            lease.Dispose();
     }
 
     public void ResetSource(FilmstripSourceIdentity? source = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        lock (_sourceGate)
-        {
-            _sourceGeneration++;
-            _source = source;
-        }
+        lock (_requestGate)
+            _activeRequestKeys.Clear();
+        _sourceLifecycle.Reset(source);
         _scheduler.CancelCurrent();
         _control.ResetSource(source);
         _cache.Clear();
-        _worker = null;
     }
 
     private bool IsCurrent(FilmstripFrameRequest request, CancellationToken token)
     {
-        lock (_sourceGate)
-        {
-            return _scheduler.IsCurrent(token)
-                && _source is not null
-                && _source == request.Source;
-        }
+        if (!_scheduler.IsCurrent(token) || !_sourceLifecycle.IsCurrent(request.Source))
+            return false;
+        var key = FilmstripCacheKey.Create(
+            request.Source,
+            request.TimestampSeconds,
+            request.SampleIntervalSeconds,
+            request.PresentationMode);
+        lock (_requestGate)
+            return _activeRequestKeys.Contains(key);
     }
 
     public void Dispose()

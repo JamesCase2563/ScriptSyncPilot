@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.Common;
@@ -8,6 +9,49 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class TimelineNavigationTests
 {
+    [STATestMethod]
+    public void ZoomToSpan_CentersHalfSecondAndOneSecondMovementSpansOnPlayhead()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(120);
+        timeline.SetPlayhead(30);
+        var trackWidth = timeline.ClientSize.Width - timeline.Padding.Horizontal - 40.0;
+
+        timeline.ZoomToSpan(1);
+
+        Assert.AreEqual(trackWidth, timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.5, timeline.ViewStartSeconds, 0.001);
+
+        timeline.ZoomToSpan(0.5);
+
+        Assert.AreEqual(2000, timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.75, timeline.ViewStartSeconds, 0.001);
+    }
+
+    [STATestMethod]
+    public void ZoomBar_PresetsFrameMovementSpansAroundPlayhead()
+    {
+        using var form = new MainForm(new EditorSettings());
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        form.Show();
+        timeline.UpdateDuration(120);
+        timeline.SetPlayhead(30);
+        var zoomBar = form.Controls.OfType<TableLayoutPanel>()
+            .Single(panel => panel.Controls.OfType<TrackBar>().Any());
+        var oneSecond = zoomBar.Controls.OfType<Button>().Single(button => button.Text == "1 s");
+        var halfSecond = zoomBar.Controls.OfType<Button>().Single(button => button.Text == "0.5 s");
+        var trackWidth = timeline.ClientSize.Width - timeline.Padding.Horizontal - 40.0;
+
+        oneSecond.PerformClick();
+        Assert.AreEqual(1.0, trackWidth / timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.5, timeline.ViewStartSeconds, 0.001);
+
+        halfSecond.PerformClick();
+        Assert.AreEqual(0.5, trackWidth / timeline.PixelsPerSecond, 0.001);
+        Assert.AreEqual(29.75, timeline.ViewStartSeconds, 0.001);
+        form.Close();
+    }
+
     [STATestMethod]
     public void PreviousAndNext_NavigateStrictlyRelativeToPlayheadAndRequestSeek()
     {
@@ -253,6 +297,59 @@ public sealed class TimelineNavigationTests
         form.Close();
     }
 
+    [TestMethod]
+    public void PlayheadFollowing_RaisesViewChangedWhenViewportMoves()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 10;
+        var viewChanges = 0;
+        timeline.ViewChanged += (_, _) => viewChanges++;
+
+        timeline.SetPlayhead(1, followPlayback: true);
+        Assert.AreEqual(1, viewChanges);
+
+        timeline.SetPlayhead(2, followPlayback: false);
+        Assert.AreEqual(1, viewChanges, "Moving only the playhead must not invalidate the filmstrip range.");
+
+        timeline.SetPlayheadAtFollowAnchor(3);
+        Assert.AreEqual(2, viewChanges, "An explicit seek that scrolls the viewport must update filmstrip alignment.");
+    }
+
+    [STATestMethod]
+    public void PlaybackFollowing_ThrottlesFilmstripRequestsWithoutDelayingViewportSync()
+    {
+        using var form = new MainForm(new EditorSettings { VideoThumbnailsEnabled = false });
+        form.Show();
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        var filmstrip = GetField<FilmstripControl>(form, "_filmstrip");
+        timeline.Size = new Size(800, 400);
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetPlayheadAtFollowAnchor(10);
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"));
+
+        timeline.SetPlayhead(11, followPlayback: true);
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"),
+            "Playback updates must not restart the pending filmstrip request interval.");
+        Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds,
+            "The filmstrip viewport must stay synchronized immediately.");
+
+        timeline.SetPlayhead(12, followPlayback: true);
+        Assert.IsTrue(GetField<bool>(form, "_filmstripViewportDispatchScheduled"));
+        Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds);
+
+        var timeout = Stopwatch.StartNew();
+        while (GetField<bool>(form, "_filmstripViewportDispatchScheduled")
+               && timeout.Elapsed < TimeSpan.FromSeconds(1))
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        Assert.IsFalse(GetField<bool>(form, "_filmstripViewportDispatchScheduled"),
+            "The coalesced dispatch should finish after playback updates stop.");
+    }
+
     [STATestMethod]
     public void UnfocusedTimeline_DoesNotConsumePointShortcuts()
     {
@@ -397,6 +494,34 @@ public sealed class TimelineNavigationTests
         StringAssert.Contains(hint.Text, "Ctrl+Down = next");
         StringAssert.Contains(hint.Text, "Ctrl+Enter = selected");
         Assert.AreEqual(6, seeks.Count);
+        form.Close();
+    }
+
+    [STATestMethod]
+    public void FilmstripSelection_MovesMarkerWithoutMovingOrFollowingTimelineViewport()
+    {
+        using var form = new MainForm(new EditorSettings());
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        form.Show();
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetPlayheadAtFollowAnchor(10);
+        var originalViewStart = timeline.ViewStartSeconds;
+
+        typeof(MainForm).GetMethod("OnFilmstripFrameSelected", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(form, [12.5]);
+
+        Assert.AreEqual(12.5, timeline.PlayheadSeconds);
+        Assert.AreEqual(originalViewStart, timeline.ViewStartSeconds, 0.000001);
+        timeline.SetPlayhead(13, followPlayback: true);
+        Assert.AreEqual(originalViewStart, timeline.ViewStartSeconds, 0.000001,
+            "Playback following remains suspended after selecting a filmstrip tile.");
+
+        timeline.CenterPlayhead();
+        var centeredViewStart = timeline.ViewStartSeconds;
+        timeline.SetPlayhead(14, followPlayback: true);
+        Assert.AreNotEqual(centeredViewStart, timeline.ViewStartSeconds,
+            "Center Playhead resumes normal playback following.");
         form.Close();
     }
 

@@ -24,7 +24,8 @@ public sealed class TimelineControl : Control
     private const int ValueBarWidth = 40;
     private const int FocusIndicatorWidth = 2;
     private const int ScrollbarUnitsPerSecond = 1000;
-    private const double AbsoluteMaxPixelsPerSecond = 2000;
+    private const double DefaultMaximumPixelsPerSecond = 2000;
+    private const double MinimumMovementSpanSeconds = 0.5;
     private const double FallbackDurationSeconds = 60;
     private const int OutOfMovieOverlayAlpha = 125;
     private const int MaximumScrollbarValue = int.MaxValue - 2;
@@ -42,6 +43,7 @@ public sealed class TimelineControl : Control
     private double _viewStartSeconds;
     private double _playheadSeconds;
     private double? _followAnchorX;
+    private bool _playbackFollowEnabled = true;
     private double _scrollbarUnitsPerSecond = ScrollbarUnitsPerSecond;
 
     private int? _draggingIndex;
@@ -157,9 +159,18 @@ public sealed class TimelineControl : Control
     public double MinPixelsPerSecond => Math.Max(0.001, TrackAreaWidth / DurationSeconds);
 
     [System.ComponentModel.Browsable(false)]
-    public double MaxPixelsPerSecond => Math.Max(MinPixelsPerSecond, AbsoluteMaxPixelsPerSecond);
+    public double MaxPixelsPerSecond => Math.Max(
+        MinPixelsPerSecond,
+        Math.Max(DefaultMaximumPixelsPerSecond, Math.Max(1, TrackAreaWidth) / MinimumMovementSpanSeconds));
 
     public void ZoomToFit() => ZoomAt(MinPixelsPerSecond, 0, ContentLeft);
+
+    public void ZoomToSpan(double spanSeconds)
+    {
+        if (!double.IsFinite(spanSeconds) || spanSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(spanSeconds));
+        SetZoom(Math.Max(1, TrackAreaWidth) / spanSeconds, _playheadSeconds);
+    }
 
     public TimelineControl()
     {
@@ -291,13 +302,17 @@ public sealed class TimelineControl : Control
     {
         _playheadSeconds = seconds;
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        if (followPlayback && _panStartX is null && _draggingIndex is null && !_scrubbing)
+        if (followPlayback && _playbackFollowEnabled
+            && _panStartX is null && _draggingIndex is null && !_scrubbing)
         {
             // Position the viewport from the active anchor on every playback update.
             // Do not clamp here: an anchor may be outside the viewport, and following
             // must keep scrolling at the movie's rate even while the playhead is unseen.
+            var previousViewStart = _viewStartSeconds;
             _viewStartSeconds = seconds - (FollowAnchorX - ContentLeft) / _pixelsPerSecond;
             UpdateScrollBar();
+            if (_viewStartSeconds != previousViewStart)
+                ViewChanged?.Invoke(this, EventArgs.Empty);
         }
         Invalidate();
     }
@@ -311,6 +326,8 @@ public sealed class TimelineControl : Control
         Invalidate();
     }
 
+    internal void SuspendPlaybackFollow() => _playbackFollowEnabled = false;
+
     /// <summary>Moves the view to the current playhead and resets the anchor to the track center.</summary>
     public void CenterPlayhead()
     {
@@ -321,8 +338,12 @@ public sealed class TimelineControl : Control
 
     private void PositionViewAtFollowAnchor(double seconds)
     {
+        _playbackFollowEnabled = true;
+        var previousViewStart = _viewStartSeconds;
         _viewStartSeconds = seconds - (FollowAnchorX - ContentLeft) / _pixelsPerSecond;
         UpdateScrollBar();
+        if (_viewStartSeconds != previousViewStart)
+            ViewChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Sets the horizontal follow anchor. The coordinate may lie outside the viewport.</summary>

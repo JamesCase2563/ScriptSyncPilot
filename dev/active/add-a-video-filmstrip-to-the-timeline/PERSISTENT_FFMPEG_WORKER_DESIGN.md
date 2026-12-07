@@ -1,88 +1,61 @@
-# Persistent FFmpeg Worker Design
+# Filmstrip Extraction Performance Design
 
-**Finding:** 2 — FFmpeg is launched once per frame
+- **Finding:** 2 — FFmpeg is launched once per frame
+- **Status:** Measurement-first; extraction strategy not selected
 
-## Goal
+The filename is retained for existing links. A persistent FFmpeg process is not a requirement; the design goal is fast, stable, bounded thumbnail extraction with verified media-time identity.
 
-Replace process-per-frame thumbnail extraction with one bounded persistent FFmpeg process per media source.
+## Current baseline
 
-## Responsibilities
+Each thumbnail request starts a separate FFmpeg process and requests one frame. The scheduler bounds concurrency and cancels superseded batches, while the pipeline uses the bounded frame cache and publishes through leases. The worker currently tags each image with its requested timestamp and does not verify the actual decoded PTS. Visible images have been reported to take about 3–5 seconds to load after zoom.
+
+## Candidate strategies
+
+### Current process-per-thumbnail approach
+
+Keep the existing bounded extraction model and improve it only if baseline measurements identify a specific bottleneck. This remains the simplest option and the performance comparison baseline.
+
+### Bounded visible-range batching
+
+Run one FFmpeg invocation for a short visible range and emit multiple requested thumbnails from that decode. This is the preferred prototype if baseline measurements show repeated process startup or seeking is a significant cost. It must map every emitted image to its verified PTS and request, cancel promptly when the range becomes stale, and avoid decoding or retaining unbounded work.
+
+### Persistent worker host
+
+Consider a long-lived application-owned worker only if measurements show range batching is insufficient or repeated setup remains a significant cost. The host may be an in-process task/channel or a helper process; stock `ffmpeg.exe` does not accept the proposed newline-delimited JSON request protocol directly. Any custom inter-process protocol is conditional on choosing a separate helper process and demonstrating that its complexity is justified.
+
+## Shared responsibilities
 
 ### Pipeline
 
-`FilmstripFramePipeline` owns the worker lifecycle and request generation. It must start or replace the worker when media, FFmpeg executable, or presentation mode changes.
-
-### Worker
-
-`FfmpegFrameWorker` owns the FFmpeg process, stdin/stdout protocol, stderr draining, cancellation, and process-tree shutdown.
+Own media/range generations, cache lookup, worker lifecycle, and publication checks. Reject results that belong to an obsolete source or viewport range.
 
 ### Scheduler
 
-`FilmstripFrameRequestScheduler` remains responsible for active-range cancellation, duplicate coalescing, and bounded concurrency.
+Own bounded concurrency, duplicate coalescing, request ordering, and cancellation when a newer viewport supersedes active work.
 
-### Cache
+### Extractor
 
-`FilmstripFrameCache` remains responsible for presentation-sized frame ownership, byte limits, LRU eviction, leases, and disposal.
+Own FFmpeg arguments, output parsing, stderr draining, cancellation, and process-tree cleanup. Return each image with verified decoded PTS or frame identity; do not treat a requested seek time as exact frame identity.
 
-## Protocol
+### Cache and control
 
-Use newline-delimited JSON commands on stdin and a length-prefixed binary response stream on stdout:
+Keep presentation-sized image ownership, byte/entry limits, LRU eviction, leases, and disposal in the existing cache/control path. UI publication must remain non-blocking and reject stale media results.
 
-```text
-Command:
-{
-  "requestId": 123,
-  "timestampSeconds": 12.345,
-  "sourceGeneration": 7,
-  "presentationMode": "NoSbs"
-}
+## Correctness and stability requirements
 
-Response header:
-{
-  "requestId": 123,
-  "status": "frame",
-  "timestampSeconds": 12.345,
-  "frameIndex": 456,
-  "width": 130,
-  "height": 73,
-  "payloadLength": 37960
-}
-```
+- Every image is associated with its actual decoded PTS or frame index and is within one video frame of its selected sample.
+- Output dimensions and payload sizes are validated before image allocation or publication.
+- Queue depth, concurrent extraction, memory, and retained leases remain bounded.
+- Cancellation, source reset, rapid zoom/scroll, and close cannot publish stale results or leak processes/resources.
+- FFmpeg startup, malformed output, and extraction failures do not block timeline editing or mpv control; diagnostics must not expose private media paths.
+- Presentation mode, media identity, and range generation are included in result validation wherever needed to reject stale output.
 
-The response header is followed by exactly `payloadLength` BMP bytes. Failure responses contain `status`, `errorCode`, and a non-sensitive diagnostic message. Protocol requests and responses must carry media and range generations.
+## Benchmark and decision gate
 
-## Extraction
+Measure the current implementation first, then compare any candidate using the same machine, FFmpeg build, media, timestamps, cache state, and viewport spans. Record time to first thumbnail, time to complete the visible range, median and p95 latency, process starts, peak concurrency, memory, missed/failed frames, and PTS error. Use representative cold/warm runs for 0.5-second and 1-second spans.
 
-The worker uses one FFmpeg process for the current media source. It should:
+Do not add a timing assertion to ordinary unit tests. Set the latency target from the baseline, and adopt a candidate only if it materially improves visible load time without regressing timestamp accuracy, stability, cancellation, or resource bounds. Keep the current implementation if it meets the target after focused improvements.
 
-- Apply the selected 16:9/SBS crop and scale to 130x73 before BMP encoding.
-- Output BGRA/BMP-compatible presentation frames.
-- Verify dimensions and payload length before decoding.
-- Preserve exact PTS or frame index in the response when exposed reliably.
-- Never use the requested timestamp as exact frame identity unless FFmpeg confirms it.
+## Conditional protocol requirements
 
-Initially, retain random seek behavior only if exact PTS/frame identity is verified. If a robust contiguous decode stream is feasible, add it later and keep exact decoded PTS/frame metadata.
-
-## Cancellation
-
-- Queue work in a bounded channel with a strict maximum depth.
-- Cancel stale range requests in the pipeline/scheduler.
-- Include a generation and request ID in every response.
-- Ignore late responses whose generation, source, request ID, or presentation mode is obsolete.
-- Kill the process tree for worker reset, cancellation, and close.
-- Drain stdout, stderr, and process exit concurrently with a bounded cleanup timeout.
-
-## Lifecycle
-
-`ResetSource()` must cancel and stop the current worker, invalidate all generations, clear control leases, and clear the cache. The worker may be restarted only after the source, FFmpeg executable, and presentation mode are valid again.
-
-The UI must reject worker replies through both pipeline source checks and control source checks.
-
-## Failure contract
-
-- FFmpeg unavailable: disabled/non-blocking filmstrip status.
-- Process start failure: worker unavailable; normal timeline and mpv remain usable.
-- Malformed frame/error: mark only the affected request failed.
-- Protocol restart: restart once for the same source with a new worker generation.
-- Persistent restart failure: disable extraction and surface a diagnostic.
-- Cancellation: no error/status update and no stale frame publication.
+Only if a separate helper process is selected, define protocol versioning, newline encoding, length-prefix width and byte order, maximum command/payload sizes, request IDs, worker generations, response ordering, and non-sensitive error codes before implementation. Prefer an in-process channel when it meets the measured goal; do not add JSON/binary framing solely to make the worker appear persistent.

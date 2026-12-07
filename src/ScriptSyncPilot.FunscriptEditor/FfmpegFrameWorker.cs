@@ -19,7 +19,7 @@ internal sealed class FfmpegFrameWorker
 {
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
     private static readonly Regex ShowinfoFrameRecordPattern = new(
-        @"^\[Parsed_showinfo_\d+ @ [^\]]+\][ \t]*n:[ \t]*(?<index>\d+)[ \t]+pts:[^ \t]+[ \t]+pts_time:(?<timestamp>-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\b",
+        @"^\[Parsed_showinfo_\d+ @ [^\]]+\][ \t]*n:[ \t]*(?<index>\d+)[ \t]+pts:[ \t]*[^ \t]+[ \t]+pts_time:(?<timestamp>-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
     private readonly string _executablePath;
 

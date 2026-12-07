@@ -10,7 +10,7 @@ public sealed class FfmpegFrameWorkerTests
     public void DecodedMetadata_UsesPtsAndFrameIndexInsteadOfSeekTarget()
     {
         var metadata = FfmpegFrameWorker.TryReadDecodedFrameMetadata(
-            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:1234 pts_time:1.2345 pos:0");
+            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:   1234 pts_time:1.2345 pos:0");
 
         Assert.IsNotNull(metadata);
         Assert.AreEqual(1.2345, metadata.Value.TimestampSeconds, 0.000001);

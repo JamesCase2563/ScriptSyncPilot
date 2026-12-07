@@ -71,7 +71,7 @@ public sealed class RangeExtractionPrototypeTests
     {
         var process = new FakeRangeProcess(
             new MemoryStream(CreateBitmapBytes()),
-            "[Parsed_showinfo_0 @ 0x1] n:   0 pts:250 pts_time:0.25 pos:0");
+            "[Parsed_showinfo_0 @ 0x1] n:   0 pts:   250 pts_time:0.25 pos:0");
 
         var result = await RunAsync(process);
 
@@ -142,7 +142,7 @@ public sealed class RangeExtractionPrototypeTests
             string.Join(Environment.NewLine,
                 "Input #0, matroska,webm, from 'fixture.mp4':",
                 "  title           : pts_time:0",
-                "[Parsed_showinfo_0 @ 0x1] n:   0 pts:250 pts_time:0.25 pos:0",
+                "[Parsed_showinfo_0 @ 0x1] n:   0 pts:   250 pts_time:0.25 pos:0",
                 "[Parsed_showinfo_0 @ 0x1] n:   1 pts:750 pts_time:0.75 pos:1"));
         return await RangeExtractionPrototype.RunAsync(
             "fixture.mp4",

@@ -145,7 +145,7 @@ public sealed class FilmstripControlTests
         using var control = new FilmstripControl();
         var source = new FilmstripSourceIdentity("movie.mkv", 1);
         using var cache = new FilmstripFrameCache(2);
-        var key = FilmstripCacheKey.Create(source, 1, 1, "NoSbs");
+        var key = FilmstripCacheKey.Create(source, 1, 1.3, "NoSbs");
         cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), source));
         Assert.IsTrue(cache.TryAcquire(key, out var lease));
         control.ResetSource(source);
@@ -164,7 +164,7 @@ public sealed class FilmstripControlTests
         var oldSource = new FilmstripSourceIdentity("old.mkv", 1);
         var currentSource = new FilmstripSourceIdentity("new.mkv", 2);
         using var cache = new FilmstripFrameCache(2);
-        var key = FilmstripCacheKey.Create(oldSource, 1, 1, "NoSbs");
+        var key = FilmstripCacheKey.Create(oldSource, 1, 1.3, "NoSbs");
         cache.Put(key, new FilmstripFrame(1, new Bitmap(130, 73), oldSource));
         Assert.IsTrue(cache.TryAcquire(key, out var lease));
         control.ResetSource(currentSource);

@@ -95,7 +95,7 @@ internal static class RangeExtractionPrototype
         };
         foreach (var argument in new[]
         {
-            "-hide_banner", "-loglevel", "info", "-copyts", "-ss",
+            "-hide_banner", "-loglevel", "info", "-copyts", "-start_at_zero", "-ss",
             start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
             duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
             "-vf", filter, "-frames:v", count.ToString(CultureInfo.InvariantCulture),

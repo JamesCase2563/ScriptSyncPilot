@@ -49,6 +49,7 @@ internal sealed class FfmpegFrameWorker
         // only a seek target and must never be presented as decoded frame time.
         startInfo.ArgumentList.Add("info");
         startInfo.ArgumentList.Add("-copyts");
+        startInfo.ArgumentList.Add("-start_at_zero");
         startInfo.ArgumentList.Add("-ss");
         startInfo.ArgumentList.Add(request.TimestampSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("-i");

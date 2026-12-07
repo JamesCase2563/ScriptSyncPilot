@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace ScriptSyncPilot.FunscriptEditor;
 
@@ -17,6 +18,9 @@ internal readonly record struct FilmstripDecodedFrameMetadata(
 internal sealed class FfmpegFrameWorker
 {
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
+    private static readonly Regex ShowinfoFrameRecordPattern = new(
+        @"^\[Parsed_showinfo_\d+ @ [^\]]+\][ \t]*n:[ \t]*(?<index>\d+)[ \t]+pts:[^ \t]+[ \t]+pts_time:(?<timestamp>-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
     private readonly string _executablePath;
 
     public FfmpegFrameWorker(string executablePath)
@@ -127,33 +131,31 @@ internal sealed class FfmpegFrameWorker
 
     internal static FilmstripDecodedFrameMetadata? TryReadDecodedFrameMetadata(string stderr)
     {
-        const string marker = "pts_time:";
-        var markerIndex = stderr.IndexOf(marker, StringComparison.Ordinal);
-        if (markerIndex < 0) return null;
+        var records = ReadDecodedFrameMetadataRecords(stderr);
+        return records.Length == 0 ? null : records[0];
+    }
 
-        var valueStart = markerIndex + marker.Length;
-        var valueEnd = valueStart;
-        while (valueEnd < stderr.Length && !char.IsWhiteSpace(stderr[valueEnd]))
-            valueEnd++;
-
-        if (!double.TryParse(
-                stderr.AsSpan(valueStart, valueEnd - valueStart),
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out var timestamp)) return null;
-        if (!double.IsFinite(timestamp) || timestamp < 0) return null;
-
-        long frameIndex = -1;
-        var frameMarker = stderr.LastIndexOf(" n:", markerIndex, StringComparison.Ordinal);
-        if (frameMarker >= 0)
+    internal static FilmstripDecodedFrameMetadata[] ReadDecodedFrameMetadataRecords(string stderr)
+    {
+        var records = new List<FilmstripDecodedFrameMetadata>();
+        foreach (Match match in ShowinfoFrameRecordPattern.Matches(stderr))
         {
-            var indexStart = frameMarker + 3;
-            while (indexStart < markerIndex && char.IsWhiteSpace(stderr[indexStart])) indexStart++;
-            var indexEnd = indexStart;
-            while (indexEnd < markerIndex && char.IsDigit(stderr[indexEnd])) indexEnd++;
-            long.TryParse(stderr.AsSpan(indexStart, indexEnd - indexStart), out frameIndex);
+            if (!double.TryParse(
+                    match.Groups["timestamp"].Value,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out var timestamp)
+                || !double.IsFinite(timestamp)
+                || timestamp < 0
+                || !long.TryParse(
+                    match.Groups["index"].Value,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var frameIndex))
+                continue;
+            records.Add(new(timestamp, frameIndex));
         }
-        return new(timestamp, frameIndex);
+        return records.ToArray();
     }
 
     private static void TryKillProcessTree(Process process)

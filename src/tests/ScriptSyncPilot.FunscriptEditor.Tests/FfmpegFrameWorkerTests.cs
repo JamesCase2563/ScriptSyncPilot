@@ -18,6 +18,21 @@ public sealed class FfmpegFrameWorkerTests
     }
 
     [TestMethod]
+    public void DecodedMetadata_IgnoresInputMetadataContainingPtsTime()
+    {
+        var stderr = string.Join(Environment.NewLine,
+            "Input #0, matroska,webm, from 'movie.mkv':",
+            "  title           : pts_time:0",
+            "[Parsed_showinfo_0 @ 0x1] n:   7 pts:1234 pts_time:1.2345 pos:0");
+
+        var metadata = FfmpegFrameWorker.TryReadDecodedFrameMetadata(stderr);
+
+        Assert.IsNotNull(metadata);
+        Assert.AreEqual(1.2345, metadata.Value.TimestampSeconds, 0.000001);
+        Assert.AreEqual(7L, metadata.Value.FrameIndex);
+    }
+
+    [TestMethod]
     public void DecodedMetadata_RejectsMissingOrInvalidPts()
     {
         Assert.IsNull(FfmpegFrameWorker.TryReadDecodedFrameMetadata("showinfo n: 1"));

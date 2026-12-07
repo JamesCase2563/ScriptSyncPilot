@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace ScriptSyncPilot.FunscriptEditor;
 
@@ -60,7 +59,6 @@ internal static class RangeExtractionPrototype
     private const int Width = 130;
     private const int Height = 73;
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(2);
-    private static readonly Regex PtsPattern = new(@"pts_time:(?<value>-?[0-9]+(?:\.[0-9]+)?)", RegexOptions.Compiled);
 
     public static async Task<RangePrototypeResult> RunAsync(
         string mediaPath,
@@ -140,8 +138,9 @@ internal static class RangeExtractionPrototype
             }
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
-            var decodedPts = PtsPattern.Matches(stderr).Select(match =>
-                double.Parse(match.Groups["value"].Value, CultureInfo.InvariantCulture)).ToArray();
+            var decodedPts = FfmpegFrameWorker.ReadDecodedFrameMetadataRecords(stderr)
+                .Select(record => record.TimestampSeconds)
+                .ToArray();
             var errors = decodedPts.Take(Math.Min(decodedPts.Length, ordered.Length))
                 .Select((pts, index) => Math.Abs(ordered[index].TimestampSeconds - pts) * 1000)
                 .ToArray();

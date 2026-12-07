@@ -238,6 +238,28 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(1, control.TrackedFrameCount);
     }
 
+    [STATestMethod]
+    public void Pipeline_RetriesMissingFramesForUnchangedRequests()
+    {
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var request = new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs");
+        var key = FilmstripCacheKey.Create(
+            source, request.TimestampSeconds, request.SampleIntervalSeconds, request.PresentationMode);
+        var states = (Dictionary<long, FilmstripFrameVisualState>)typeof(FilmstripControl)
+            .GetField("_states", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(control)!;
+        var missingExecutable = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "ffmpeg.exe");
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", missingExecutable, [request]).GetAwaiter().GetResult();
+        Assert.AreEqual(FilmstripFrameVisualState.Failed, states[key.TimestampMilliseconds]);
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", missingExecutable, [request]).GetAwaiter().GetResult();
+
+        Assert.AreEqual(FilmstripFrameVisualState.Failed, states[key.TimestampMilliseconds]);
+    }
+
     [TestMethod]
     public void Scheduler_RespectsConcurrencyLimit()
     {

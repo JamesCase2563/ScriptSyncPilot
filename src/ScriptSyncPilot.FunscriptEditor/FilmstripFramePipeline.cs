@@ -29,17 +29,13 @@ internal sealed class FilmstripFramePipeline : IDisposable
             request.TimestampSeconds,
             request.SampleIntervalSeconds,
             request.PresentationMode)).ToArray();
-        FfmpegFrameWorker? worker = null;
-        var unchangedRequests = false;
+        FfmpegFrameWorker worker;
         lock (_requestGate)
         {
             var requestKeys = keys.ToHashSet();
-            unchangedRequests = _activeRequestKeys.SetEquals(requestKeys);
-            if (!unchangedRequests)
-            {
-                worker = new FfmpegFrameWorker(ffmpegPath);
+            worker = new FfmpegFrameWorker(ffmpegPath);
+            if (!_activeRequestKeys.SetEquals(requestKeys))
                 _activeRequestKeys = requestKeys;
-            }
         }
 
         if (requests.Count > 0 && _sourceLifecycle.Activate(requests[0].Source))
@@ -47,19 +43,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
         _control.SetUnavailable(false);
         _control.SetLoadingStates(keys);
 
-        if (unchangedRequests)
-        {
-            foreach (var (request, key) in requests.Zip(keys).DistinctBy(item => item.Second))
-            {
-                if (!_cache.TryAcquire(key, out var lease) || lease is null) continue;
-                _control.PublishLease(key, lease, FilmstripFrameVisualState.Ready,
-                    () => IsCurrent(request));
-            }
-            return Task.CompletedTask;
-        }
-
         return _scheduler.ScheduleAsync(requests, (request, token) =>
-            ProcessRequestAsync(mediaPath, worker!, request, token));
+            ProcessRequestAsync(mediaPath, worker, request, token));
     }
 
     private async Task ProcessRequestAsync(
@@ -142,12 +127,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
 
     private bool IsCurrent(FilmstripFrameRequest request, CancellationToken token)
     {
-        return _scheduler.IsCurrent(token) && IsCurrent(request);
-    }
-
-    private bool IsCurrent(FilmstripFrameRequest request)
-    {
-        if (!_sourceLifecycle.IsCurrent(request.Source)) return false;
+        if (!_scheduler.IsCurrent(token) || !_sourceLifecycle.IsCurrent(request.Source))
+            return false;
         var key = FilmstripCacheKey.Create(
             request.Source,
             request.TimestampSeconds,

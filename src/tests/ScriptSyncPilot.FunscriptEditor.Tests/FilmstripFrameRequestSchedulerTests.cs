@@ -212,6 +212,32 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(0, control.TrackedStateCount);
     }
 
+    [STATestMethod]
+    public void Pipeline_RestoresCachedFramesForUnchangedRequestsAfterViewportClearsLeases()
+    {
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var request = new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs");
+        var key = FilmstripCacheKey.Create(
+            source, request.TimestampSeconds, request.SampleIntervalSeconds, request.PresentationMode);
+        var cache = (FilmstripFrameCache)typeof(FilmstripFramePipeline)
+            .GetField("_cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(pipeline)!;
+        cache.Put(key, CreateFrame(source, request.TimestampSeconds, 7));
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", [request]).GetAwaiter().GetResult();
+        Assert.AreEqual(1, control.TrackedFrameCount);
+
+        control.UpdateViewport(0, 50, 10);
+        Assert.AreEqual(0, control.TrackedFrameCount);
+        control.UpdateViewport(0, 100, 10);
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", [request]).GetAwaiter().GetResult();
+
+        Assert.AreEqual(1, control.TrackedFrameCount);
+    }
+
     [TestMethod]
     public void Scheduler_RespectsConcurrencyLimit()
     {

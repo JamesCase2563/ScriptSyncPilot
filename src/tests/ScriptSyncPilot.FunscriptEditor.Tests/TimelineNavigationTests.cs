@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.Common;
@@ -313,6 +314,41 @@ public sealed class TimelineNavigationTests
 
         timeline.SetPlayheadAtFollowAnchor(3);
         Assert.AreEqual(2, viewChanges, "An explicit seek that scrolls the viewport must update filmstrip alignment.");
+    }
+
+    [STATestMethod]
+    public void PlaybackFollowing_ThrottlesFilmstripRequestsWithoutDelayingViewportSync()
+    {
+        using var form = new MainForm(new EditorSettings { VideoThumbnailsEnabled = false });
+        form.Show();
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        var filmstrip = GetField<FilmstripControl>(form, "_filmstrip");
+        timeline.Size = new Size(800, 400);
+        timeline.UpdateDuration(120);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetPlayheadAtFollowAnchor(10);
+        var pendingRequest = GetField<CancellationTokenSource>(form, "_filmstripViewportRequest");
+
+        timeline.SetPlayhead(11, followPlayback: true);
+        Assert.AreSame(pendingRequest, GetField<CancellationTokenSource>(form, "_filmstripViewportRequest"),
+            "Playback updates must not restart the pending filmstrip request interval.");
+        Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds,
+            "The filmstrip viewport must stay synchronized immediately.");
+
+        timeline.SetPlayhead(12, followPlayback: true);
+        Assert.AreSame(pendingRequest, GetField<CancellationTokenSource>(form, "_filmstripViewportRequest"));
+        Assert.AreEqual(timeline.ViewStartSeconds, filmstrip.ViewStartSeconds);
+
+        var timeout = Stopwatch.StartNew();
+        while (typeof(MainForm).GetField("_filmstripViewportRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
+                   .GetValue(form) is not null
+               && timeout.Elapsed < TimeSpan.FromSeconds(1))
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        Assert.IsNull(typeof(MainForm).GetField("_filmstripViewportRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(form), "The coalesced request should finish after playback updates stop.");
     }
 
     [STATestMethod]

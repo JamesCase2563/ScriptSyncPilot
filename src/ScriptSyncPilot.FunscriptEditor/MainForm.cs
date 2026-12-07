@@ -101,8 +101,9 @@ public sealed class MainForm : Form
     private long _keyboardSpeedGeneration;
     private long _filmstripMediaGeneration;
     private long _filmstripRangeGeneration;
-    private CancellationTokenSource? _filmstripViewportDebounce;
-    private const int FilmstripDebounceMilliseconds = 75;
+    private CancellationTokenSource? _filmstripViewportRequest;
+    private bool _filmstripViewportRequestPending;
+    private const int FilmstripRequestIntervalMilliseconds = 75;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -257,26 +258,36 @@ public sealed class MainForm : Form
 
     private void RequestFilmstripVisibleRange()
     {
-        _filmstripViewportDebounce?.Cancel();
-        _filmstripViewportDebounce?.Dispose();
-        var debounce = new CancellationTokenSource();
-        _filmstripViewportDebounce = debounce;
-        _ = RequestFilmstripVisibleRangeDebouncedAsync(debounce);
+        _filmstripViewportRequestPending = true;
+        if (_filmstripViewportRequest is not null) return;
+        var request = new CancellationTokenSource();
+        _filmstripViewportRequest = request;
+        _ = RequestFilmstripVisibleRangeThrottledAsync(request);
     }
 
-    private async Task RequestFilmstripVisibleRangeDebouncedAsync(CancellationTokenSource debounce)
+    private async Task RequestFilmstripVisibleRangeThrottledAsync(CancellationTokenSource request)
     {
         try
         {
-            await Task.Delay(FilmstripDebounceMilliseconds, debounce.Token);
-            if (!ReferenceEquals(_filmstripViewportDebounce, debounce)) return;
-            await RequestFilmstripVisibleRangeCoreAsync(debounce.Token);
+            var intervalTicks = FilmstripRequestIntervalMilliseconds * (double)Stopwatch.Frequency / 1000;
+            var nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+            while (_filmstripViewportRequestPending)
+            {
+                var delayTicks = nextRequestAt - Stopwatch.GetTimestamp();
+                if (delayTicks > 0)
+                    await Task.Delay(TimeSpan.FromSeconds((double)delayTicks / Stopwatch.Frequency), request.Token);
+                if (!ReferenceEquals(_filmstripViewportRequest, request)) return;
+
+                _filmstripViewportRequestPending = false;
+                nextRequestAt = Stopwatch.GetTimestamp() + (long)intervalTicks;
+                await RequestFilmstripVisibleRangeCoreAsync(request.Token);
+            }
         }
-        catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
         {
-            if (ReferenceEquals(_filmstripViewportDebounce, debounce)) _filmstripViewportDebounce = null;
-            debounce.Dispose();
+            if (ReferenceEquals(_filmstripViewportRequest, request)) _filmstripViewportRequest = null;
+            request.Dispose();
         }
     }
 

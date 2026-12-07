@@ -58,6 +58,81 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [TestMethod]
+    public async Task Scheduler_RetainsInflightRequestsSharedByUpdatedRanges()
+    {
+        using var scheduler = new FilmstripFrameRequestScheduler(1);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstRequest = new FilmstripFrameRequest(source, 0, 1, "NoSbs", 1);
+        var obsoleteRequest = new FilmstripFrameRequest(source, 1, 1, "NoSbs", 1);
+        var replacementRequest = new FilmstripFrameRequest(source, 2, 1, "NoSbs", 2);
+        var retainedRuns = 0;
+        var obsoleteRuns = 0;
+        var replacementRuns = 0;
+        var active = 0;
+        var maximumActive = 0;
+
+        var firstBatch = scheduler.ScheduleAsync([firstRequest, obsoleteRequest], async (request, _) =>
+        {
+            var currentActive = Interlocked.Increment(ref active);
+            InterlockedMax(ref maximumActive, currentActive);
+            try
+            {
+                if (request.TimestampSeconds == firstRequest.TimestampSeconds)
+                {
+                    Interlocked.Increment(ref retainedRuns);
+                    firstStarted.SetResult();
+                    await releaseFirst.Task;
+                }
+                else
+                {
+                    Interlocked.Increment(ref obsoleteRuns);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        });
+        await firstStarted.Task;
+
+        var nextBatch = scheduler.ScheduleAsync(
+            [firstRequest with { RangeGeneration = 2 }, replacementRequest],
+            (request, _) =>
+            {
+                var currentActive = Interlocked.Increment(ref active);
+                InterlockedMax(ref maximumActive, currentActive);
+                try
+                {
+                    if (request.TimestampSeconds == replacementRequest.TimestampSeconds)
+                        Interlocked.Increment(ref replacementRuns);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+                return Task.CompletedTask;
+            });
+
+        releaseFirst.SetResult();
+        await nextBatch;
+        try
+        {
+            await firstBatch;
+            Assert.Fail("The batch containing an obsolete queued request should be cancelled.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.AreEqual(1, retainedRuns);
+        Assert.AreEqual(0, obsoleteRuns);
+        Assert.AreEqual(1, replacementRuns);
+        Assert.AreEqual(1, maximumActive);
+    }
+
+    [TestMethod]
     public async Task Scheduler_DisposeCancelsActiveExtraction()
     {
         var scheduler = new FilmstripFrameRequestScheduler(1);

@@ -7,6 +7,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
     private readonly FilmstripFrameRequestScheduler _scheduler;
     private readonly FilmstripControl _control;
     private readonly FilmstripSourceLifecycle _sourceLifecycle = new();
+    private readonly object _requestGate = new();
+    private HashSet<FilmstripCacheKey> _activeRequestKeys = [];
     private bool _disposed;
 
     public FilmstripFramePipeline(FilmstripControl control, int cacheCapacity = 256, int maxConcurrency = 2)
@@ -22,16 +24,25 @@ internal sealed class FilmstripFramePipeline : IDisposable
         IReadOnlyList<FilmstripFrameRequest> requests)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var worker = new FfmpegFrameWorker(ffmpegPath);
-        if (requests.Count > 0
-            && _sourceLifecycle.Activate(requests[0].Source, requests[0].RangeGeneration))
-            _control.ResetSource(requests[0].Source);
-        _control.SetUnavailable(false);
-        _control.SetLoadingStates(requests.Select(request => FilmstripCacheKey.Create(
+        var keys = requests.Select(request => FilmstripCacheKey.Create(
             request.Source,
             request.TimestampSeconds,
             request.SampleIntervalSeconds,
-            request.PresentationMode)));
+            request.PresentationMode)).ToArray();
+        FfmpegFrameWorker worker;
+        lock (_requestGate)
+        {
+            var requestKeys = keys.ToHashSet();
+            if (_activeRequestKeys.SetEquals(requestKeys))
+                return Task.CompletedTask;
+            worker = new FfmpegFrameWorker(ffmpegPath);
+            _activeRequestKeys = requestKeys;
+        }
+
+        if (requests.Count > 0 && _sourceLifecycle.Activate(requests[0].Source))
+            _control.ResetSource(requests[0].Source);
+        _control.SetUnavailable(false);
+        _control.SetLoadingStates(keys);
 
         return _scheduler.ScheduleAsync(requests, (request, token) =>
             ProcessRequestAsync(mediaPath, worker, request, token));
@@ -107,6 +118,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
     public void ResetSource(FilmstripSourceIdentity? source = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_requestGate)
+            _activeRequestKeys.Clear();
         _sourceLifecycle.Reset(source);
         _scheduler.CancelCurrent();
         _control.ResetSource(source);
@@ -115,8 +128,15 @@ internal sealed class FilmstripFramePipeline : IDisposable
 
     private bool IsCurrent(FilmstripFrameRequest request, CancellationToken token)
     {
-        return _scheduler.IsCurrent(token)
-            && _sourceLifecycle.IsCurrent(request.Source, request.RangeGeneration);
+        if (!_scheduler.IsCurrent(token) || !_sourceLifecycle.IsCurrent(request.Source))
+            return false;
+        var key = FilmstripCacheKey.Create(
+            request.Source,
+            request.TimestampSeconds,
+            request.SampleIntervalSeconds,
+            request.PresentationMode);
+        lock (_requestGate)
+            return _activeRequestKeys.Contains(key);
     }
 
     public void Dispose()

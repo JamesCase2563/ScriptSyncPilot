@@ -1015,6 +1015,10 @@ public sealed class MainForm : Form
         InvalidateFilmstrip("Thumbnails: loading", unavailable: false);
         _videoPathBox.Text = dlg.FileName;
         _filmstripMediaGeneration++;
+        // Opening a video is also a valid thumbnail-only workflow.  Previously
+        // the first request was only triggered by an mpv duration notification,
+        // leaving the filmstrip stuck in Loading when mpv was not attached.
+        RequestFilmstripVisibleRange();
     }
 
     private async Task LaunchMpvAsync()

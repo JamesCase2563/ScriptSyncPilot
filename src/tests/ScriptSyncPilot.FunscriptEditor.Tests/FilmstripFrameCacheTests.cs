@@ -128,12 +128,21 @@ public sealed class FilmstripFrameCacheTests
     {
         using var cache = new FilmstripFrameCache(16);
         var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        // System.Drawing/GDI+ bitmap construction is not a safe concurrent
+        // operation. Create the owned images before starting the workers so
+        // this test exercises cache synchronization rather than platform
+        // bitmap construction and avoids crashing the test host.
+        var frames = Enumerable.Range(0, 8)
+            .Select(worker => Enumerable.Range(0, 100)
+                .Select(index => CreateFrame(source, (worker + index) % 24))
+                .ToArray())
+            .ToArray();
         await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
         {
             for (var index = 0; index < 100; index++)
             {
                 var key = Key(source, (worker + index) % 24);
-                cache.Put(key, CreateFrame(source, key.TimestampMilliseconds / 1000.0));
+                cache.Put(key, frames[worker][index]);
                 cache.TryGet(key, out _);
             }
         })));

@@ -48,6 +48,10 @@ internal sealed class FfmpegFrameWorker
             CreateNoWindow = true,
         };
         startInfo.ArgumentList.Add("-hide_banner");
+        // Never allow an editor-owned worker to wait for console input. This
+        // is especially important when cancellation races a fast FFmpeg
+        // failure (for example, a replaced or missing media source).
+        startInfo.ArgumentList.Add("-nostdin");
         startInfo.ArgumentList.Add("-loglevel");
         // showinfo is required for frame identity. The requested -ss value is
         // only a seek target and must never be presented as decoded frame time.

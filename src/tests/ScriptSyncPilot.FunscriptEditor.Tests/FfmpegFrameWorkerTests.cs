@@ -62,6 +62,14 @@ public sealed class FfmpegFrameWorkerTests
         if (!FfmpegDiscovery.TryResolve("ffmpeg", out var ffmpegPath))
             Assert.Inconclusive("FFmpeg is not installed in the test environment.");
 
+        // This deliberately slow fixture is supplied only by environments
+        // that want to exercise cancellation against an active decode. A
+        // missing placeholder must not start FFmpeg with an invalid path: that
+        // makes the test race process startup/failure and can leave the full
+        // Release test host waiting on platform-specific process cleanup.
+        if (!File.Exists("slow-test-input.mkv"))
+            Assert.Inconclusive("The optional slow-test-input.mkv fixture is not available.");
+
         var source = new FilmstripSourceIdentity("slow-test-input.mkv", 1);
         var request = new FilmstripFrameRequest(source, 0, 1, "NoSbs");
         using var cancellation = new CancellationTokenSource();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.FunscriptEditor;
@@ -124,32 +125,55 @@ public sealed class FilmstripFrameCacheTests
     }
 
     [TestMethod]
-    public async Task Cache_ConcurrentReadsAndWritesRemainConsistent()
+    public void Cache_ConcurrentReadsAndWritesRemainConsistent()
     {
-        using var cache = new FilmstripFrameCache(128);
-        var source = new FilmstripSourceIdentity("movie.mkv", 1);
-        // System.Drawing/GDI+ bitmap construction is not a safe concurrent
-        // operation. Create the owned images before starting the workers so
-        // this test exercises cache synchronization rather than platform
-        // bitmap construction and avoids crashing the test host.
         const int workerCount = 4;
-        const int iterationsPerWorker = 20;
+        const int iterationsPerWorker = 200;
+        using var cache = new FilmstripFrameCache(workerCount);
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        // Reuse preloaded entries so this test stresses cache synchronization
+        // without constructing or disposing GDI+ bitmaps on worker threads.
         var frames = Enumerable.Range(0, workerCount)
-            .Select(worker => Enumerable.Range(0, iterationsPerWorker)
-                .Select(index => CreateFrame(source, worker * iterationsPerWorker + index))
-                .ToArray())
+            .Select(index => CreateFrame(source, index))
             .ToArray();
-        await Task.WhenAll(Enumerable.Range(0, workerCount).Select(worker => Task.Run(() =>
-        {
-            for (var index = 0; index < iterationsPerWorker; index++)
-            {
-                var key = Key(source, worker * iterationsPerWorker + index);
-                cache.Put(key, frames[worker][index]);
-                cache.TryGet(key, out _);
-            }
-        })));
+        var keys = Enumerable.Range(0, workerCount)
+            .Select(index => Key(source, index))
+            .ToArray();
+        for (var index = 0; index < workerCount; index++)
+            cache.Put(keys[index], frames[index]);
 
-        Assert.IsTrue(cache.Count <= 16);
+        var failures = new ConcurrentQueue<Exception>();
+        using var start = new ManualResetEventSlim(false);
+        var workers = Enumerable.Range(0, workerCount).Select(worker =>
+        {
+            var thread = new Thread(() =>
+            {
+                start.Wait();
+                try
+                {
+                    for (var index = 0; index < iterationsPerWorker; index++)
+                    {
+                        var entry = (worker + index) % workerCount;
+                        cache.Put(keys[entry], frames[entry]);
+                        cache.TryGet(keys[entry], out _);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    failures.Enqueue(exception);
+                }
+            })
+            {
+                IsBackground = true,
+            };
+            thread.Start();
+            return thread;
+        }).ToArray();
+        start.Set();
+        foreach (var worker in workers) worker.Join();
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+        Assert.AreEqual(workerCount, cache.Count);
     }
 
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp) =>

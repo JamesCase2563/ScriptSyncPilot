@@ -25,10 +25,10 @@ public sealed class RangeExtractionPrototypeTests
             cancellation.Token,
             _ => process);
 
-        await process.ReadStarted;
+        await process.ReadStarted.ConfigureAwait(false);
         cancellation.Cancel();
 
-        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction).ConfigureAwait(false);
         Assert.IsTrue(process.WasKilled);
         Assert.IsTrue(process.WasWaited);
         Assert.IsTrue(process.WasDisposed);
@@ -46,9 +46,9 @@ public sealed class RangeExtractionPrototypeTests
         var process = new FakeRangeProcess(new MemoryStream(malformed));
 
         if (truncated)
-            await Assert.ThrowsExceptionAsync<EndOfStreamException>(() => RunAsync(process));
+            await Assert.ThrowsExceptionAsync<EndOfStreamException>(() => RunAsync(process)).ConfigureAwait(false);
         else
-            await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process));
+            await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process)).ConfigureAwait(false);
 
         Assert.IsTrue(process.WasKilled);
         Assert.IsTrue(process.WasWaited);
@@ -60,7 +60,7 @@ public sealed class RangeExtractionPrototypeTests
     {
         var process = new FakeRangeProcess(new MemoryStream(CreateBitmapBytes(131, 73)));
 
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process));
+        await Assert.ThrowsExceptionAsync<InvalidDataException>(() => RunAsync(process)).ConfigureAwait(false);
 
         Assert.IsTrue(process.WasKilled);
         Assert.IsTrue(process.WasWaited);
@@ -74,7 +74,7 @@ public sealed class RangeExtractionPrototypeTests
             new MemoryStream(CreateBitmapBytes()),
             "[Parsed_showinfo_0 @ 0x1] n:   0 pts:   250 pts_time:0.25 pos:0");
 
-        var result = await RunAsync(process);
+        var result = await RunAsync(process).ConfigureAwait(false);
 
         Assert.AreEqual(2, result.RequestedFrames);
         Assert.AreEqual(1, result.DecodedFrames);
@@ -88,8 +88,8 @@ public sealed class RangeExtractionPrototypeTests
     [TestMethod]
     public async Task RepeatedRuns_KeepFrameAndPtsOrderStable()
     {
-        var firstRun = await RunWithOrderedFramesAsync();
-        var secondRun = await RunWithOrderedFramesAsync();
+        var firstRun = await RunWithOrderedFramesAsync().ConfigureAwait(false);
+        var secondRun = await RunWithOrderedFramesAsync().ConfigureAwait(false);
 
         foreach (var result in new[] { firstRun, secondRun })
         {
@@ -110,7 +110,7 @@ public sealed class RangeExtractionPrototypeTests
             + "[Parsed_showinfo_0 @ 0x1] n: 5 pts:1 pts_time:0.75");
 
         var result = await RangeExtractionPrototype.ExtractFramesAsync(
-            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process);
+            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process).ConfigureAwait(false);
 
         Assert.IsNull(result.Failure);
         Assert.AreEqual(2, result.Frames.Count);
@@ -131,7 +131,7 @@ public sealed class RangeExtractionPrototypeTests
             "[Parsed_showinfo_0 @ 0x1] n: 4 pts:0 pts_time:0.25");
 
         var result = await RangeExtractionPrototype.ExtractFramesAsync(
-            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process);
+            "fixture.mp4", "ffmpeg", CreateRequests(), 24, processFactory: _ => process).ConfigureAwait(false);
 
         Assert.IsNull(result.Failure);
         Assert.IsNull(result.Frames[0].Failure);
@@ -152,7 +152,7 @@ public sealed class RangeExtractionPrototypeTests
 
         var result = await RangeExtractionPrototype.ExtractFramesAsync(
             "fixture.mp4", "ffmpeg", [request], 24,
-            processFactory: info => { startInfo = info; return process; });
+            processFactory: info => { startInfo = info; return process; }).ConfigureAwait(false);
 
         Assert.IsNull(result.Frames[0].Failure);
         Assert.IsTrue(
@@ -183,7 +183,7 @@ public sealed class RangeExtractionPrototypeTests
                 {
                     processStarted = true;
                     return new FakeRangeProcess(Stream.Null);
-                }));
+                })).ConfigureAwait(false);
 
         Assert.IsFalse(processStarted);
     }
@@ -212,7 +212,7 @@ public sealed class RangeExtractionPrototypeTests
             "ffmpeg",
             CreateRequests(reverse: true),
             30,
-            processFactory: _ => process);
+            processFactory: _ => process).ConfigureAwait(false);
     }
 
     private static IReadOnlyList<FilmstripFrameRequest> CreateRequests(bool reverse = false)
@@ -285,7 +285,7 @@ public sealed class RangeExtractionPrototypeTests
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             ReadStarted.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             return 0;
         }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

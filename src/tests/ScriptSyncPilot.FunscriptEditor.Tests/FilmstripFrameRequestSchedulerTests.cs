@@ -42,16 +42,16 @@ public sealed class FilmstripFrameRequestSchedulerTests
             async (_, token) =>
             {
                 started.SetResult();
-                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { cancelled.SetResult(); throw; }
             });
-        await started.Task;
+        await started.Task.ConfigureAwait(false);
         var second = scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
-        await cancelled.Task;
-        await second;
+        await cancelled.Task.ConfigureAwait(false);
+        await second.ConfigureAwait(false);
         try
         {
-            await first;
+            await first.ConfigureAwait(false);
             Assert.Fail("The superseded request batch should be cancelled.");
         }
         catch (OperationCanceledException)
@@ -85,7 +85,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
                 {
                     Interlocked.Increment(ref retainedRuns);
                     firstStarted.SetResult();
-                    await releaseFirst.Task;
+                    await releaseFirst.Task.ConfigureAwait(false);
                 }
                 else
                 {
@@ -97,7 +97,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
                 Interlocked.Decrement(ref active);
             }
         });
-        await firstStarted.Task;
+        await firstStarted.Task.ConfigureAwait(false);
 
         var nextBatch = scheduler.ScheduleAsync(
             [firstRequest with { RangeGeneration = 2 }, replacementRequest],
@@ -118,10 +118,10 @@ public sealed class FilmstripFrameRequestSchedulerTests
             });
 
         releaseFirst.SetResult();
-        await nextBatch;
+        await nextBatch.ConfigureAwait(false);
         try
         {
-            await firstBatch;
+            await firstBatch.ConfigureAwait(false);
             Assert.Fail("The batch containing an obsolete queued request should be cancelled.");
         }
         catch (OperationCanceledException)
@@ -146,7 +146,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
             async (_, token) =>
             {
                 started.SetResult();
-                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false); }
                 catch (OperationCanceledException)
                 {
                     cancelled.SetResult();
@@ -154,11 +154,11 @@ public sealed class FilmstripFrameRequestSchedulerTests
                 }
             });
 
-        await started.Task;
+        await started.Task.ConfigureAwait(false);
         scheduler.Dispose();
-        await cancelled.Task;
+        await cancelled.Task.ConfigureAwait(false);
 
-        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction);
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => extraction).ConfigureAwait(false);
         scheduler.Dispose();
     }
 
@@ -176,14 +176,14 @@ public sealed class FilmstripFrameRequestSchedulerTests
             async (_, token) =>
             {
                 started.SetResult();
-                await release.Task;
+                await release.Task.ConfigureAwait(false);
                 if (scheduler.IsCurrent(token)) Interlocked.Increment(ref accepted);
             });
-        await started.Task;
+        await started.Task.ConfigureAwait(false);
 
-        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
+        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask).ConfigureAwait(false);
         release.SetResult();
-        await first;
+        await first.ConfigureAwait(false);
 
         Assert.AreEqual(0, accepted);
     }
@@ -196,9 +196,10 @@ public sealed class FilmstripFrameRequestSchedulerTests
         await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
             scheduler.ScheduleAsync(
                 [new FilmstripFrameRequest(source, 0, 1, "NoSbs")],
-                static (_, _) => Task.FromException(new InvalidOperationException("decode failed"))));
+                static (_, _) => Task.FromException(new InvalidOperationException("decode failed"))))
+            .ConfigureAwait(false);
 
-        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask);
+        await scheduler.ScheduleAsync([], static (_, _) => Task.CompletedTask).ConfigureAwait(false);
     }
 
     [STATestMethod]
@@ -336,7 +337,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
         {
             Interlocked.Increment(ref count);
             return Task.CompletedTask;
-        });
+        }).ConfigureAwait(false);
 
         Assert.AreEqual(1, count);
     }
@@ -359,7 +360,7 @@ public sealed class FilmstripFrameRequestSchedulerTests
         {
             Interlocked.Increment(ref count);
             return Task.CompletedTask;
-        });
+        }).ConfigureAwait(false);
 
         Assert.AreEqual(FilmstripFrameRequestScheduler.MaximumQueuedRequests, count);
     }

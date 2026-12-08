@@ -55,6 +55,9 @@ The waveform and custom sliders implement left-button interaction only. There ar
 | Ctrl+Left / Ctrl+Right | Timeline focused; mpv attached | Step backward/forward ten seconds. Other focused controls retain their normal arrow-key behavior. |
 | Space | Timeline focused; no modifiers; mpv attached | Toggle mpv play/pause once per key press. |
 | Up / Down | Timeline focused; no modifiers; mpv attached and rate observed | Increase/decrease playback speed by 0.05× within the configured speed limits. |
+| Keypad `+` / `-` | Timeline focused; no modifiers | Select whole-number forward / fractional forward keypad playback mode. |
+| Keypad `*` / `/` | Timeline focused; no modifiers | Select whole-number reverse / fractional reverse keypad playback mode. Reverse mode requests mpv `play-direction=backward`; reverse playback may be choppy. |
+| Keypad `0`–`9` | Timeline focused; no modifiers | Set the direct speed target for the active keypad mode: whole mode uses `1`–`9`×; fraction mode uses `1`–`9` as `0.1`–`0.9`×. The visible keypad-mode indicator always shows the active direction and whole/fraction mode. |
 
 When the timeline has focus, arrow keys step video; they do not navigate between funscript points. When another control has focus, its normal keyboard behavior takes precedence. Point-navigation shortcuts are not currently implemented. The timeline's numeric position keys and Space action require timeline focus; the file shortcuts are also forwarded while the pattern dialog is open.
 
@@ -73,6 +76,7 @@ When the timeline has focus, arrow keys step video; they do not navigate between
 | Drag or click the horizontal scrollbar | Timeline scrollbar | Navigate the visible time range. |
 | Drag or click the zoom slider; click **Fit All** | Zoom controls | Change timeline zoom or fit the full duration in the view. |
 | Click a labeled menu item or button | Editor controls | Run the displayed action. This includes file operations, playback and frame/second stepping, speed controls, and pattern insertion. |
+| Click a filmstrip thumbnail | Filmstrip below the timeline | Select the exact decoded frame, show its timestamp, and route pause-preserving seek through the existing mpv session. Selection does not edit the script or dirty state. |
 
 ## Consistency notes
 

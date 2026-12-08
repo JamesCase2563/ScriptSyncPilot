@@ -101,10 +101,10 @@ The benchmark-proven one-process visible-range extractor is the selected candida
 
 ### 7. Verify and close
 
-- [ ] Run focused editor/media tests, the Release build, and the complete Release solution suite.
-- [ ] Manually verify alignment, zoom/scroll behavior, frame selection, pause/seek behavior, failures, detach/reattach, and long-media responsiveness.
-- [ ] Record Windows, mpv, media/container, extraction strategy, test counts, performance observations, and known limitations in `VERIFICATION.md`.
-- [ ] Update editor architecture and keyboard/mouse documentation as implemented.
+- [x] Run focused editor/media tests, the Release build, and the complete Release solution suite.
+- [x] Manually verify alignment, zoom/scroll behavior, frame selection, pause/seek behavior, failures, detach/reattach, and long-media responsiveness. Results and the known reverse-playback choppiness are recorded in `VERIFICATION.md`.
+- [x] Record Windows, mpv, media/container, extraction strategy, test counts, performance observations, and known limitations in `VERIFICATION.md`.
+- [x] Update editor architecture and keyboard/mouse documentation as implemented.
 - [ ] Record the implementation PR and archive the work folder when complete.
 
 ### 8. Investigate thumbnail crop positioning

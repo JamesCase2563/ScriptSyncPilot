@@ -165,3 +165,10 @@ Record test counts, Windows/.NET/mpv versions, media/container details, extracti
 - **FFmpeg cancellation hardening:** Worker processes now receive `-nostdin`, preventing a replaced/missing media request from waiting for console input during cancellation or failure cleanup.
 - **Test-host stability:** The optional slow FFmpeg cancellation test now reports Inconclusive when its deliberately slow fixture is absent instead of launching FFmpeg with a nonexistent path. The concurrent cache test now creates GDI bitmaps serially and retains concurrency for cache operations, avoiding a platform-level `System.Drawing` construction race.
 - **Validation:** The optional slow-decode test skips only when its fixture is absent, and the cache stress test keeps GDI bitmap creation on the test thread. Async scheduler/range test continuations use `ConfigureAwait(false)` to avoid deadlocking on the WinForms synchronization context. The post-fix manual editor smoke test passed with the supplied AVI and no mpv attached. The later full Release run passed 458 tests with 2 expected skips; editor-path metrics and lease cleanup are recorded above.
+
+## M6.6 baseline retirement
+
+- **Implementation:** Removed the process-per-frame `FfmpegFrameWorker` and its comparison tests from active source and test projects. The active editor path is now the bounded one-process range extraction pipeline.
+- **Retained archive:** The retired worker, focused worker tests, editor comparison test, and benchmark tool are preserved at `dev/archive/add-a-video-filmstrip-to-the-timeline/process-per-frame-baseline/`, outside the Visual Studio solution and project graph.
+- **Compatibility retained:** Decoded `showinfo` metadata parsing and presentation-mode filter definitions remain in the active editor as small shared helpers because the integrated range extractor still requires them; no per-frame process execution remains in active production code.
+- **Verification:** Release build and complete Release tests passed after retirement; M6.6 is complete. The archive is for historical comparison/rollback and is not compiled by the solution.

@@ -134,7 +134,7 @@ internal static class RangeExtractionPrototype
             }
 
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var metadata = FfmpegFrameWorker.ReadDecodedFrameMetadataRecords(
+            var metadata = FilmstripDecodedFrameMetadataParser.ReadAll(
                 await stderrTask.ConfigureAwait(false));
             var results = new List<RangeExtractionFrameResult>(ordered.Length);
             for (var index = 0; index < ordered.Length; index++)
@@ -251,7 +251,7 @@ internal static class RangeExtractionPrototype
             }
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
-            var decodedPts = FfmpegFrameWorker.ReadDecodedFrameMetadataRecords(stderr)
+            var decodedPts = FilmstripDecodedFrameMetadataParser.ReadAll(stderr)
                 .Select(record => record.TimestampSeconds)
                 .ToArray();
             var errors = decodedPts.Take(Math.Min(decodedPts.Length, ordered.Length))

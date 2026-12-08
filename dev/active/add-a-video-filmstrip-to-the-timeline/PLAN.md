@@ -97,7 +97,7 @@ The benchmark-proven one-process visible-range extractor is the selected candida
 - [x] M6.3 Preserve malformed-output handling, fixed presentation dimensions, SBS configuration, media replacement, restart/cleanup, and exact frame-selection timestamps through the integrated path.
 - [x] M6.4 Add editor-level integration tests for range publication, cache ownership, rapid viewport replacement, cancellation, source reset, failures, and disposal.
 - [x] M6.5 Repeat the baseline comparison through the editor path, including Release tests/build, manual smoke testing, first-frame/range completion, PTS accuracy, process/concurrency bounds, and memory/lease behavior. The opt-in reference-media comparison completed and is recorded in `VERIFICATION.md`; keep M6.6 separate because the baseline is still useful for comparison.
-- [ ] M6.6 Retire the process-per-frame fallback only after the integrated candidate passes M6.4–M6.5. Keep the baseline available until then.
+- [x] M6.6 Retire the process-per-frame fallback after the integrated candidate passed M6.4–M6.5. The editor and benchmark projects no longer include the process-per-frame implementation; the complete source and comparison tests are archived outside the solution under `dev/archive/add-a-video-filmstrip-to-the-timeline/process-per-frame-baseline/`.
 
 ### 7. Verify and close
 

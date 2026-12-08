@@ -3,7 +3,6 @@
     <Project Path="ScriptSyncPilot.Common/ScriptSyncPilot.Common.csproj" />
     <Project Path="ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor.csproj" />
     <Project Path="ScriptSyncPilot.HandySync/ScriptSyncPilot.HandySync.csproj" />
-    <Project Path="tools/ScriptSyncPilot.FilmstripBenchmark/ScriptSyncPilot.FilmstripBenchmark.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj" />

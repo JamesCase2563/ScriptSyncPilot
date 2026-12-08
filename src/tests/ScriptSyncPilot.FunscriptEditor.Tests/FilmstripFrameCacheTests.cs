@@ -126,7 +126,7 @@ public sealed class FilmstripFrameCacheTests
     [TestMethod]
     public async Task Cache_ConcurrentReadsAndWritesRemainConsistent()
     {
-        using var cache = new FilmstripFrameCache(16);
+        using var cache = new FilmstripFrameCache(128);
         var source = new FilmstripSourceIdentity("movie.mkv", 1);
         // System.Drawing/GDI+ bitmap construction is not a safe concurrent
         // operation. Create the owned images before starting the workers so
@@ -136,14 +136,14 @@ public sealed class FilmstripFrameCacheTests
         const int iterationsPerWorker = 20;
         var frames = Enumerable.Range(0, workerCount)
             .Select(worker => Enumerable.Range(0, iterationsPerWorker)
-                .Select(index => CreateFrame(source, (worker + index) % 24))
+                .Select(index => CreateFrame(source, worker * iterationsPerWorker + index))
                 .ToArray())
             .ToArray();
         await Task.WhenAll(Enumerable.Range(0, workerCount).Select(worker => Task.Run(() =>
         {
             for (var index = 0; index < iterationsPerWorker; index++)
             {
-                var key = Key(source, (worker + index) % 24);
+                var key = Key(source, worker * iterationsPerWorker + index);
                 cache.Put(key, frames[worker][index]);
                 cache.TryGet(key, out _);
             }

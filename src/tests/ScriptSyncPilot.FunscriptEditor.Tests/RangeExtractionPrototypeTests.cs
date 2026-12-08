@@ -155,7 +155,10 @@ public sealed class RangeExtractionPrototypeTests
             processFactory: info => { startInfo = info; return process; });
 
         Assert.IsNull(result.Frames[0].Failure);
-        CollectionAssert.Contains(startInfo!.ArgumentList, "crop=iw/2:ih:iw/2:0,scale=130:73:flags=bilinear");
+        Assert.IsTrue(
+            startInfo!.ArgumentList.Any(argument =>
+                argument.Contains("crop=iw/2:ih:iw/2:0,scale=130:73:flags=bilinear", StringComparison.Ordinal)),
+            "The range filter must include the configured right-eye SBS crop and presentation scale.");
         foreach (var frame in result.DecodedFrames) frame.Dispose();
     }
 

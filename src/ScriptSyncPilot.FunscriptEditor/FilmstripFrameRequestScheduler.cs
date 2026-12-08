@@ -124,6 +124,7 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
     private readonly object _gate = new();
     private readonly SemaphoreSlim _concurrency;
     private readonly Dictionary<RequestKey, ScheduledRequest> _activeRequests = new();
+    private CancellationTokenSource? _activeBatchCancellation;
     private volatile bool _disposed;
 
     public FilmstripFrameRequestScheduler(int maxConcurrency)
@@ -177,6 +178,48 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
             _ = RunRequestAsync(key, scheduled);
 
         return Task.WhenAll(current.Select(scheduled => scheduled.Completion.Task));
+    }
+
+    public Task ScheduleBatchAsync(
+        IReadOnlyList<FilmstripFrameRequest> requests,
+        Func<IReadOnlyList<FilmstripFrameRequest>, CancellationToken, Task> processBatch)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        ArgumentNullException.ThrowIfNull(processBatch);
+        var boundedRequests = requests
+            .DistinctBy(request => RequestKey.Create(request))
+            .Take(MaximumQueuedRequests)
+            .ToArray();
+        CancellationTokenSource batchCancellation;
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            _activeBatchCancellation?.Cancel();
+            batchCancellation = new CancellationTokenSource();
+            _activeBatchCancellation = batchCancellation;
+        }
+
+        return RunBatchAsync(boundedRequests, processBatch, batchCancellation);
+    }
+
+    private async Task RunBatchAsync(
+        IReadOnlyList<FilmstripFrameRequest> requests,
+        Func<IReadOnlyList<FilmstripFrameRequest>, CancellationToken, Task> processBatch,
+        CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await processBatch(requests, cancellation.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_activeBatchCancellation, cancellation))
+                    _activeBatchCancellation = null;
+            }
+            cancellation.Dispose();
+        }
     }
 
     private async Task RunRequestAsync(RequestKey key, ScheduledRequest scheduled)
@@ -233,6 +276,7 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
         {
             cancelled = _activeRequests.Values.ToArray();
             _activeRequests.Clear();
+            _activeBatchCancellation?.Cancel();
         }
         foreach (var scheduled in cancelled)
             Cancel(scheduled);
@@ -247,6 +291,8 @@ internal sealed class FilmstripFrameRequestScheduler : IDisposable
             _disposed = true;
             cancelled = _activeRequests.Values.ToArray();
             _activeRequests.Clear();
+            _activeBatchCancellation?.Cancel();
+            _activeBatchCancellation = null;
         }
         foreach (var scheduled in cancelled)
             Cancel(scheduled);

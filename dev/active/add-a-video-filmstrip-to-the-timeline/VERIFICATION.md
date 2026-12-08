@@ -133,3 +133,7 @@ Record test counts, Windows/.NET/mpv versions, media/container details, extracti
 ## M6.1 editor-facing range extraction
 
 - **Focused validation (2026-12-07):** Release `RangeExtractionPrototypeTests` passed 9/9. Added `ExtractFramesAsync`, which returns owned decoded `FilmstripFrame` instances with verified PTS/frame identity and a per-request `RangeExtractionFrameResult` containing either the frame or a failure description. The benchmark `RunAsync` metrics path remains available for comparison; pipeline/control wiring is M6.2.
+
+## M6.2 editor pipeline integration
+
+- **Focused validation (2026-12-08):** Release filmstrip tests passed 46/46. `FilmstripFramePipeline` now schedules one bounded range extraction per viewport batch, restores already cached frames, inserts returned frames into the shared byte/entry-bounded cache, acquires leases for `FilmstripControl`, and disposes stale or rejected frames. Source and range generations are checked before extraction, cache publication, failure publication, and queued UI publication. The existing scheduler cancellation path cancels superseded range batches and editor requests remain asynchronous/non-blocking.

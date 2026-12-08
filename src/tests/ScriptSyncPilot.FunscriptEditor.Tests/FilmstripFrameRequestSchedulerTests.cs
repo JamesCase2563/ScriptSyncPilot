@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.FunscriptEditor;
 
@@ -239,6 +241,33 @@ public sealed class FilmstripFrameRequestSchedulerTests
     }
 
     [STATestMethod]
+    public void Pipeline_PublishesRangeFramesAndOwnsThemThroughCacheAndLease()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var requests = new[]
+        {
+            new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs", 4),
+            new FilmstripFrameRequest(source, 2.6, 1.3, "NoSbs", 4),
+        };
+        var bmp = CreateBitmapBytes();
+        var process = new PipelineFakeProcess(
+            new MemoryStream(bmp.Concat(bmp).ToArray()),
+            "[Parsed_showinfo_0 @ 0x1] n: 10 pts:0 pts_time:1.3" + Environment.NewLine
+            + "[Parsed_showinfo_0 @ 0x1] n: 11 pts:1 pts_time:2.6");
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control, rangeProcessFactory: _ => process);
+
+        pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", requests).GetAwaiter().GetResult();
+
+        Assert.AreEqual(2, control.TrackedFrameCount);
+        var cache = (FilmstripFrameCache)typeof(FilmstripFramePipeline)
+            .GetField("_cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(pipeline)!;
+        Assert.AreEqual(2, cache.Count);
+        Assert.IsTrue(cache.BytesUsed > 0);
+    }
+
+    [STATestMethod]
     public void Pipeline_RetriesMissingFramesForUnchangedRequests()
     {
         using var control = new FilmstripControl();
@@ -374,6 +403,29 @@ public sealed class FilmstripFrameRequestSchedulerTests
 
     private static FilmstripFrame CreateFrame(FilmstripSourceIdentity source, double timestamp, long index) =>
         new(timestamp, new Bitmap(4, 2), source, index);
+
+    private static byte[] CreateBitmapBytes()
+    {
+        using var bitmap = new Bitmap(130, 73);
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, ImageFormat.Bmp);
+        return stream.ToArray();
+    }
+
+    private sealed class PipelineFakeProcess(Stream output, string standardError) : IRangeExtractionProcess
+    {
+        public Stream StandardOutput { get; } = output;
+        public Task<string> StandardError { get; } = Task.FromResult(standardError);
+        public bool HasExited { get; private set; }
+        public int ExitCode => 0;
+        public void Kill() => HasExited = true;
+        public Task WaitForExitAsync(CancellationToken cancellationToken)
+        {
+            HasExited = true;
+            return Task.CompletedTask;
+        }
+        public void Dispose() => StandardOutput.Dispose();
+    }
 
     private static void InterlockedMax(ref int target, int value)
     {

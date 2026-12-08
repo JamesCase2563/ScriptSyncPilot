@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace ScriptSyncPilot.FunscriptEditor;
 
 /// <summary>Connects bounded range extraction, cache ownership, UI publication, and source lifecycle.</summary>
@@ -6,16 +8,22 @@ internal sealed class FilmstripFramePipeline : IDisposable
     private readonly FilmstripFrameCache _cache;
     private readonly FilmstripFrameRequestScheduler _scheduler;
     private readonly FilmstripControl _control;
+    private readonly Func<ProcessStartInfo, IRangeExtractionProcess>? _rangeProcessFactory;
     private readonly FilmstripSourceLifecycle _sourceLifecycle = new();
     private readonly object _requestGate = new();
     private HashSet<FilmstripCacheKey> _activeRequestKeys = [];
     private bool _disposed;
 
-    public FilmstripFramePipeline(FilmstripControl control, int cacheCapacity = 256, int maxConcurrency = 2)
+    public FilmstripFramePipeline(
+        FilmstripControl control,
+        int cacheCapacity = 256,
+        int maxConcurrency = 2,
+        Func<ProcessStartInfo, IRangeExtractionProcess>? rangeProcessFactory = null)
     {
         _control = control;
         _cache = new FilmstripFrameCache(cacheCapacity);
         _scheduler = new FilmstripFrameRequestScheduler(maxConcurrency);
+        _rangeProcessFactory = rangeProcessFactory;
     }
 
     public Task RequestVisibleRangeAsync(string mediaPath, string ffmpegPath, IReadOnlyList<FilmstripFrameRequest> requests)
@@ -54,7 +62,7 @@ internal sealed class FilmstripFramePipeline : IDisposable
             }
             if (pending.Count == 0) return;
             var extraction = await RangeExtractionPrototype.ExtractFramesAsync(
-                mediaPath, ffmpegPath, pending, 60, token).ConfigureAwait(false);
+                mediaPath, ffmpegPath, pending, 60, token, _rangeProcessFactory).ConfigureAwait(false);
             foreach (var result in extraction.Frames)
             {
                 var request = result.Request;

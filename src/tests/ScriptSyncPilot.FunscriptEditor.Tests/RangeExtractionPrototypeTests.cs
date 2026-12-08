@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Diagnostics;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.FunscriptEditor;
@@ -136,6 +137,25 @@ public sealed class RangeExtractionPrototypeTests
         Assert.IsNull(result.Frames[0].Failure);
         Assert.IsNotNull(result.Frames[1].Failure);
         Assert.IsNull(result.Frames[1].Frame);
+        foreach (var frame in result.DecodedFrames) frame.Dispose();
+    }
+
+    [TestMethod]
+    public async Task EditorExtraction_PreservesSbsPresentationFilter()
+    {
+        var process = new FakeRangeProcess(
+            new MemoryStream(CreateBitmapBytes()),
+            "[Parsed_showinfo_0 @ 0x1] n: 4 pts:0 pts_time:0.25");
+        var request = new FilmstripFrameRequest(
+            new FilmstripSourceIdentity("fixture.mp4", 1), 0.25, 0.25, "Right");
+        ProcessStartInfo? startInfo = null;
+
+        var result = await RangeExtractionPrototype.ExtractFramesAsync(
+            "fixture.mp4", "ffmpeg", [request], 24,
+            processFactory: info => { startInfo = info; return process; });
+
+        Assert.IsNull(result.Frames[0].Failure);
+        CollectionAssert.Contains(startInfo!.ArgumentList, "crop=iw/2:ih:iw/2:0,scale=130:73:flags=bilinear");
         foreach (var frame in result.DecodedFrames) frame.Dispose();
     }
 

@@ -113,7 +113,7 @@ internal static class RangeExtractionPrototype
             "-hide_banner", "-loglevel", "info", "-copyts", "-start_at_zero", "-ss",
             start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
             duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
-            "-vf", BuildFilter(ordered), "-frames:v", ordered.Length.ToString(CultureInfo.InvariantCulture),
+            "-vf", BuildFilter(ordered, ordered[0].PresentationMode), "-frames:v", ordered.Length.ToString(CultureInfo.InvariantCulture),
             "-fps_mode", "passthrough", "-f", "image2pipe", "-vcodec", "bmp", "-pix_fmt", "bgra", "pipe:1",
         }) info.ArgumentList.Add(argument);
 
@@ -196,7 +196,7 @@ internal static class RangeExtractionPrototype
         var end = ordered[^1].TimestampSeconds;
         var count = ordered.Length;
         var duration = Math.Max(end - start + 1, 1);
-        var filter = BuildFilter(ordered);
+        var filter = BuildFilter(ordered, ordered[0].PresentationMode);
         using var cache = new FilmstripFrameCache(256);
         var info = new ProcessStartInfo
         {
@@ -299,7 +299,7 @@ internal static class RangeExtractionPrototype
                 $"The range prototype cannot sample more densely than the media frame rate ({frameRate:0.###} fps).");
     }
 
-    private static string BuildFilter(IReadOnlyList<FilmstripFrameRequest> requests)
+    private static string BuildFilter(IReadOnlyList<FilmstripFrameRequest> requests, string presentationMode)
     {
         var thresholdExpression = "1e12";
         for (var index = requests.Count - 1; index >= 0; index--)
@@ -308,7 +308,7 @@ internal static class RangeExtractionPrototype
             thresholdExpression = $"if(eq(selected_n,{index}),{timestamp},{thresholdExpression})";
         }
 
-        return $"select='gte(t,{thresholdExpression})',showinfo,scale={Width}:{Height}:flags=bilinear";
+        return $"select='gte(t,{thresholdExpression})',showinfo,{FilmstripPresentation.GetFilter(presentationMode)}";
     }
 
     private static async Task StopAndDrainAsync(IRangeExtractionProcess process, Task<string> stderrTask)

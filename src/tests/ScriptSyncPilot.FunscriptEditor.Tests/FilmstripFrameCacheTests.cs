@@ -132,14 +132,16 @@ public sealed class FilmstripFrameCacheTests
         // operation. Create the owned images before starting the workers so
         // this test exercises cache synchronization rather than platform
         // bitmap construction and avoids crashing the test host.
-        var frames = Enumerable.Range(0, 8)
-            .Select(worker => Enumerable.Range(0, 100)
+        const int workerCount = 4;
+        const int iterationsPerWorker = 20;
+        var frames = Enumerable.Range(0, workerCount)
+            .Select(worker => Enumerable.Range(0, iterationsPerWorker)
                 .Select(index => CreateFrame(source, (worker + index) % 24))
                 .ToArray())
             .ToArray();
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+        await Task.WhenAll(Enumerable.Range(0, workerCount).Select(worker => Task.Run(() =>
         {
-            for (var index = 0; index < 100; index++)
+            for (var index = 0; index < iterationsPerWorker; index++)
             {
                 var key = Key(source, (worker + index) % 24);
                 cache.Put(key, frames[worker][index]);

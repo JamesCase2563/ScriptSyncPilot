@@ -1,0 +1,38 @@
+# Issue 64: Minimal always-on-top GUI mode verification
+
+## Verification checklist
+
+- [ ] View-menu command is present, labeled clearly, and has the documented shortcut.
+- [ ] Minimal mode reduces the window to the intended compact layout.
+- [ ] Minimal mode sets `TopMost` and leaving the mode restores the previous value.
+- [ ] The compact layout has an obvious exit path.
+- [ ] Play/pause, seek/navigation, timeline editing, and required status controls remain usable.
+- [ ] Script contents, dirty state, undo/redo history, video path, mpv session, and device connection survive mode transitions.
+- [ ] Repeated toggles do not duplicate controls or event handlers.
+- [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
+- [ ] Accessibility names/descriptions exist for the mode command and compact controls.
+- [ ] Existing editor and solution tests remain green.
+
+## Automated checks
+
+Commands to run after implementation:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~Minimal|FullyQualifiedName~AlwaysOnTop|FullyQualifiedName~MainForm" --verbosity minimal
+dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity minimal
+```
+
+Record the date, environment, exact command, and pass/fail count here. Do not claim manual window behavior from automated tests alone.
+
+## Manual test matrix
+
+| Scenario | Expected result | Result |
+|---|---|---|
+| Enter minimal mode with video loaded | Compact window appears and stays above mpv/other windows | Pending |
+| Play, pause, seek, and navigate points | Existing playback and navigation behavior is unchanged | Pending |
+| Edit timeline and undo/redo | Edits and history remain intact | Pending |
+| Toggle minimal mode repeatedly | One consistent layout; no duplicated controls or callbacks | Pending |
+| Move/resize/minimize/restore | Window remains usable and mode state is consistent | Pending |
+| Leave minimal mode | Prior layout, bounds, focus behavior, and `TopMost` value are restored | Pending |
+| Close while minimal | Clean shutdown without stale callbacks or errors | Pending |

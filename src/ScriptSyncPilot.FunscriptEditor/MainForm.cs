@@ -298,9 +298,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
-                || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
-                return;
+            if (!CanRequestFilmstripVisibleRange()) return;
 
             var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
             var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
@@ -363,9 +361,16 @@ public sealed class MainForm : Form
         _settings.FilmstripPresentationMode = mode;
         _settings.Save();
         _filmstripRangeGeneration++;
-        InvalidateFilmstrip("Thumbnails: loading", unavailable: false);
+        _filmstripPipeline.ResetSource();
+        if (!CanRequestFilmstripVisibleRange()) return;
+        _filmstrip.SetUnavailable(false);
+        _thumbnailStatusLabel.Text = "  Thumbnails: loading";
         RequestFilmstripVisibleRange();
     }
+
+    private bool CanRequestFilmstripVisibleRange() =>
+        !_isClosing && _settings.VideoThumbnailsEnabled && _ffmpegAvailable
+        && !string.IsNullOrWhiteSpace(_videoPathBox.Text) && File.Exists(_videoPathBox.Text);
 
     private static string NormalizePresentationMode(string? mode) => mode switch
     {

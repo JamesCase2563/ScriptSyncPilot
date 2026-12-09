@@ -329,9 +329,18 @@ public sealed class MainForm : Form
                 .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
                 .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
 
-            await _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests);
+            var outcome = await _filmstripPipeline.RequestVisibleRangeAsync(
+                _videoPathBox.Text, _settings.FfmpegPath, requests);
             if (!_isClosing && rangeGeneration == _filmstripRangeGeneration)
-                _thumbnailStatusLabel.Text = "  Thumbnails: ready";
+            {
+                if (outcome.Succeeded)
+                    _thumbnailStatusLabel.Text = "  Thumbnails: ready";
+                else
+                {
+                    _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+                    Log($"Thumbnail extraction failed: {string.Join(" ", outcome.Failures)}");
+                }
+            }
         }
         catch (OperationCanceledException)
         {

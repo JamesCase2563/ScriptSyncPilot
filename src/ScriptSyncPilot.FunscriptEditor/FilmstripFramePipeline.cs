@@ -2,6 +2,11 @@ using System.Diagnostics;
 
 namespace ScriptSyncPilot.FunscriptEditor;
 
+internal sealed record FilmstripFramePipelineOutcome(IReadOnlyList<string> Failures)
+{
+    public bool Succeeded => Failures.Count == 0;
+}
+
 /// <summary>Connects bounded range extraction, cache ownership, UI publication, and source lifecycle.</summary>
 internal sealed class FilmstripFramePipeline : IDisposable
 {
@@ -26,7 +31,8 @@ internal sealed class FilmstripFramePipeline : IDisposable
         _rangeProcessFactory = rangeProcessFactory;
     }
 
-    public Task RequestVisibleRangeAsync(string mediaPath, string ffmpegPath, IReadOnlyList<FilmstripFrameRequest> requests)
+    public async Task<FilmstripFramePipelineOutcome> RequestVisibleRangeAsync(
+        string mediaPath, string ffmpegPath, IReadOnlyList<FilmstripFrameRequest> requests)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var keys = requests.Select(request => FilmstripCacheKey.Create(request.Source, request.TimestampSeconds,
@@ -40,14 +46,18 @@ internal sealed class FilmstripFramePipeline : IDisposable
             _control.ResetSource(requests[0].Source);
         _control.SetUnavailable(false);
         _control.SetLoadingStates(keys);
-        return _scheduler.ScheduleBatchAsync(requests, (bounded, token) =>
-            ProcessRangeAsync(mediaPath, ffmpegPath, bounded, token));
+        var outcome = new FilmstripFramePipelineOutcome([]);
+        await _scheduler.ScheduleBatchAsync(requests, async (bounded, token) =>
+        {
+            outcome = await ProcessRangeAsync(mediaPath, ffmpegPath, bounded, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return outcome;
     }
 
-    private async Task ProcessRangeAsync(string mediaPath, string ffmpegPath,
+    private async Task<FilmstripFramePipelineOutcome> ProcessRangeAsync(string mediaPath, string ffmpegPath,
         IReadOnlyList<FilmstripFrameRequest> requests, CancellationToken token)
     {
-        if (requests.Count == 0 || !IsCurrent(requests[0], token)) return;
+        if (requests.Count == 0 || !IsCurrent(requests[0], token)) return new([]);
         try
         {
             var pending = new List<FilmstripFrameRequest>(requests.Count);
@@ -60,9 +70,11 @@ internal sealed class FilmstripFramePipeline : IDisposable
                 else
                     pending.Add(request);
             }
-            if (pending.Count == 0) return;
+            if (pending.Count == 0) return new([]);
             var extraction = await RangeExtractionPrototype.ExtractFramesAsync(
                 mediaPath, ffmpegPath, pending, 60, token, _rangeProcessFactory).ConfigureAwait(false);
+            var failures = new List<string>();
+            if (extraction.Failure is not null) failures.Add(extraction.Failure);
             foreach (var result in extraction.Frames)
             {
                 var request = result.Request;
@@ -72,6 +84,7 @@ internal sealed class FilmstripFramePipeline : IDisposable
                 if (result.Frame is null)
                 {
                     _control.PublishFailure(key, () => IsCurrent(request, token));
+                    failures.Add(result.Failure ?? "A requested thumbnail could not be extracted.");
                     continue;
                 }
                 try { _cache.Put(key, result.Frame); }
@@ -79,9 +92,13 @@ internal sealed class FilmstripFramePipeline : IDisposable
                 if (_cache.TryAcquire(key, out var lease) && lease is not null)
                     PublishFrameIfCurrent(key, request, token, lease);
             }
+            return new(failures.Distinct().ToArray());
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return new([]);
+        }
+        catch (Exception exception)
         {
             foreach (var request in requests)
             {
@@ -90,6 +107,7 @@ internal sealed class FilmstripFramePipeline : IDisposable
                 if (IsCurrent(request, token))
                     _control.PublishFailure(key, () => IsCurrent(request, token));
             }
+            return new([$"{exception.GetType().Name}: {exception.Message}"]);
         }
     }
 

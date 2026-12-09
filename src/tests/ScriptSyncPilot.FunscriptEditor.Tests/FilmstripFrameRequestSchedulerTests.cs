@@ -290,6 +290,29 @@ public sealed class FilmstripFrameRequestSchedulerTests
         Assert.AreEqual(FilmstripFrameVisualState.Failed, states[key.TimestampMilliseconds]);
     }
 
+    [STATestMethod]
+    public void Pipeline_ReturnsFailureForPublishedFailedThumbnail()
+    {
+        var source = new FilmstripSourceIdentity("movie.mkv", 1);
+        var request = new FilmstripFrameRequest(source, 1.3, 1.3, "NoSbs", 4);
+        var process = new PipelineFakeProcess(new MemoryStream(), string.Empty);
+        using var control = new FilmstripControl();
+        using var pipeline = new FilmstripFramePipeline(control, rangeProcessFactory: _ => process);
+        var states = (Dictionary<long, FilmstripFrameVisualState>)typeof(FilmstripControl)
+            .GetField("_states", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(control)!;
+
+        var outcome = pipeline.RequestVisibleRangeAsync("movie.mkv", "ffmpeg", [request])
+            .GetAwaiter().GetResult();
+
+        Assert.IsFalse(outcome.Succeeded);
+        CollectionAssert.Contains(outcome.Failures.ToArray(), "No decoded image was returned for this request.");
+        Assert.AreEqual(
+            FilmstripFrameVisualState.Failed,
+            states[FilmstripCacheKey.Create(source, request.TimestampSeconds,
+                request.SampleIntervalSeconds, request.PresentationMode).TimestampMilliseconds]);
+    }
+
     [TestMethod]
     public void Scheduler_RespectsConcurrencyLimit()
     {

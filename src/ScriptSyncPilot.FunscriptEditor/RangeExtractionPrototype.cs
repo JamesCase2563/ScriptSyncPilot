@@ -110,10 +110,7 @@ internal static class RangeExtractionPrototype
         };
         foreach (var argument in new[]
         {
-            // Keep FFmpeg timestamps in the media's absolute time domain. The
-            // select expression and decoded PTS metadata must use the same
-            // coordinates when the visible range starts away from zero.
-            "-hide_banner", "-loglevel", "info", "-copyts", "-ss",
+            "-hide_banner", "-loglevel", "info", "-copyts", "-start_at_zero", "-ss",
             start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
             duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
             "-vf", BuildFilter(ordered, ordered[0].PresentationMode), "-frames:v", ordered.Length.ToString(CultureInfo.InvariantCulture),
@@ -211,7 +208,7 @@ internal static class RangeExtractionPrototype
         };
         foreach (var argument in new[]
         {
-            "-hide_banner", "-loglevel", "info", "-copyts", "-ss",
+            "-hide_banner", "-loglevel", "info", "-copyts", "-start_at_zero", "-ss",
             start.ToString("0.######", CultureInfo.InvariantCulture), "-t",
             duration.ToString("0.######", CultureInfo.InvariantCulture), "-i", mediaPath,
             "-vf", filter, "-frames:v", count.ToString(CultureInfo.InvariantCulture),

@@ -463,6 +463,7 @@ public sealed class MainForm : Form
 
     private void InvalidateFilmstrip(string status, bool unavailable)
     {
+        _filmstripRangeGeneration++;
         _filmstripPipeline.ResetSource();
         _filmstrip.SetUnavailable(unavailable);
         _filmstrip.ClearFrameStates();

@@ -362,6 +362,7 @@ public sealed class MainForm : Form
         if (string.Equals(_settings.FilmstripPresentationMode, mode, StringComparison.Ordinal)) return;
         _settings.FilmstripPresentationMode = mode;
         _settings.Save();
+        _filmstripRangeGeneration++;
         InvalidateFilmstrip("Thumbnails: loading", unavailable: false);
         RequestFilmstripVisibleRange();
     }

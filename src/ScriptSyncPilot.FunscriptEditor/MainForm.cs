@@ -11,6 +11,7 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// </summary>
 public sealed class MainForm : Form
 {
+    private static readonly string[] PresentationModeLabels = ["No SBS", "Left", "Right", "Top", "Bottom"];
     private enum KeypadPlaybackDirection { Forward, Backward }
     private enum KeypadSpeedMode { WholeNumber, Fractional }
 
@@ -63,6 +64,7 @@ public sealed class MainForm : Form
     private readonly Label _speedLabel = new() { AutoSize = true, Text = "Player rate: unknown", MinimumSize = new Size(140, 0), Margin = new Padding(6, 8, 3, 0) };
     private readonly Label _keypadModeLabel = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 3, 0), AccessibleName = "Keypad playback mode" };
     private readonly Label _thumbnailStatusLabel = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 8, 3, 0), AccessibleName = "Video thumbnail status" };
+    private readonly ComboBox _sbsChoiceBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 115, AccessibleName = "Video thumbnail SBS eye" };
     private readonly TrackBar _zoomSlider = new() { Minimum = 5, Maximum = 2000, TickStyle = TickStyle.None, Value = 100 };
     private readonly Button _centerPlayheadButton = new() { Text = "Center Playhead", AutoSize = true, AccessibleDescription = "Center the current playhead and resume timeline follow." };
 
@@ -127,6 +129,9 @@ public sealed class MainForm : Form
 
         _videoPathBox.Text = _settings.LastVideoPath;
         _pipeBox.Text = _settings.MpvIpcPipe;
+        _sbsChoiceBox.Items.AddRange(["No SBS", "Left", "Right", "Top", "Bottom"]);
+        _sbsChoiceBox.SelectedIndex = Array.IndexOf(PresentationModeLabels, ToPresentationLabel(_settings.FilmstripPresentationMode));
+        if (_sbsChoiceBox.SelectedIndex < 0) _sbsChoiceBox.SelectedIndex = 0;
 
         Controls.Add(_timeline);
         Controls.Add(_filmstrip);
@@ -153,6 +158,7 @@ public sealed class MainForm : Form
             RequestFilmstripVisibleRange();
         };
         _filmstrip.FrameSelected += OnFilmstripFrameSelected;
+        _sbsChoiceBox.SelectedIndexChanged += (_, _) => OnFilmstripPresentationModeChanged();
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
         _timeline.ZoomChanged += (_, _) => SyncZoomSlider();
@@ -292,14 +298,13 @@ public sealed class MainForm : Form
     {
         try
         {
-            if (_isClosing || !_settings.VideoThumbnailsEnabled || !_ffmpegAvailable
-                || string.IsNullOrWhiteSpace(_videoPathBox.Text) || !File.Exists(_videoPathBox.Text))
-                return;
+            if (!CanRequestFilmstripVisibleRange()) return;
 
             var source = new FilmstripSourceIdentity(_videoPathBox.Text, _filmstripMediaGeneration);
             var viewportSeconds = Math.Max(1, _filmstrip.Width / Math.Max(0.001, _timeline.PixelsPerSecond));
             var rangeGeneration = ++_filmstripRangeGeneration;
             var sampleIntervalSeconds = FilmstripControl.GetSampleIntervalSeconds(_timeline.PixelsPerSecond);
+            var presentationMode = ToPresentationMode(_sbsChoiceBox.SelectedItem?.ToString());
             var visibleRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
                 source,
                 _timeline.ViewStartSeconds,
@@ -307,7 +312,7 @@ public sealed class MainForm : Form
                 sampleIntervalSeconds,
                 0,
                 _timeline.DurationSeconds,
-                "NoSbs",
+                presentationMode,
                 FilmstripFrameRequestPlanner.MaximumFallbackRequests - 8);
             var prefetchRequests = FilmstripFrameRequestPlanner.PlanVisibleRange(
                 source,
@@ -316,13 +321,24 @@ public sealed class MainForm : Form
                 sampleIntervalSeconds,
                 1,
                 _timeline.DurationSeconds,
-                "NoSbs",
+                presentationMode,
                 8);
             var requests = visibleRequests.Concat(prefetchRequests).Distinct()
                 .Take(FilmstripFrameRequestPlanner.MaximumFallbackRequests)
                 .Select(request => request with { RangeGeneration = rangeGeneration }).ToArray();
 
-            await _filmstripPipeline.RequestVisibleRangeAsync(_videoPathBox.Text, _settings.FfmpegPath, requests);
+            var outcome = await _filmstripPipeline.RequestVisibleRangeAsync(
+                _videoPathBox.Text, _settings.FfmpegPath, requests);
+            if (!_isClosing && rangeGeneration == _filmstripRangeGeneration)
+            {
+                if (outcome.Succeeded)
+                    _thumbnailStatusLabel.Text = "  Thumbnails: ready";
+                else
+                {
+                    _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+                    Log($"Thumbnail extraction failed: {string.Join(" ", outcome.Failures)}");
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -330,9 +346,52 @@ public sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
         {
-            if (!_isClosing) _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+            if (!_isClosing)
+            {
+                _thumbnailStatusLabel.Text = "  Thumbnails: extraction failed";
+                Log($"Thumbnail extraction failed: {ex.Message}");
+            }
         }
     }
+
+    private void OnFilmstripPresentationModeChanged()
+    {
+        var mode = ToPresentationMode(_sbsChoiceBox.SelectedItem?.ToString());
+        if (string.Equals(_settings.FilmstripPresentationMode, mode, StringComparison.Ordinal)) return;
+        _settings.FilmstripPresentationMode = mode;
+        _settings.Save();
+        _filmstripRangeGeneration++;
+        _filmstripPipeline.ResetSource();
+        if (!CanRequestFilmstripVisibleRange()) return;
+        _filmstrip.SetUnavailable(false);
+        _thumbnailStatusLabel.Text = "  Thumbnails: loading";
+        RequestFilmstripVisibleRange();
+    }
+
+    private bool CanRequestFilmstripVisibleRange() =>
+        !_isClosing && _settings.VideoThumbnailsEnabled && _ffmpegAvailable
+        && !string.IsNullOrWhiteSpace(_videoPathBox.Text) && File.Exists(_videoPathBox.Text);
+
+    private static string NormalizePresentationMode(string? mode) => mode switch
+    {
+        "Left" or "Right" or "Top" or "Bottom" => mode,
+        _ => "NoSbs",
+    };
+
+    private static string ToPresentationMode(string? label) => label switch
+    {
+        "Left" or "Right" or "Top" or "Bottom" => label,
+        _ => "NoSbs",
+    };
+
+    private static string ToPresentationLabel(string? mode) => NormalizePresentationMode(mode) switch
+    {
+        "Left" => "Left",
+        "Right" => "Right",
+        "Top" => "Top",
+        "Bottom" => "Bottom",
+        _ => "No SBS",
+    };
 
     private Control BuildMenu()
     {
@@ -404,6 +463,7 @@ public sealed class MainForm : Form
 
     private void InvalidateFilmstrip(string status, bool unavailable)
     {
+        _filmstripRangeGeneration++;
         _filmstripPipeline.ResetSource();
         _filmstrip.SetUnavailable(unavailable);
         _filmstrip.ClearFrameStates();
@@ -542,6 +602,8 @@ public sealed class MainForm : Form
         speedControls.Controls.Add(_resetSpeedButton);
         speedControls.Controls.Add(_speedLabel);
         speedControls.Controls.Add(_keypadModeLabel);
+        speedControls.Controls.Add(new Label { Text = "  SBS:", AutoSize = true, Margin = new Padding(12, 8, 3, 0) });
+        speedControls.Controls.Add(_sbsChoiceBox);
         speedControls.Controls.Add(_thumbnailStatusLabel);
         speedControls.Controls.Add(new Label
         {

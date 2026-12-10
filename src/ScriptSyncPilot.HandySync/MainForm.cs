@@ -105,11 +105,14 @@ public sealed class MainForm : Form
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly MinimalModeStateMachine _minimalMode = new();
     private readonly HandySyncSessionState _sessionState = new();
+    private HandySyncSessionController? _sessionController;
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
 
     internal bool IsMinimalMode => _minimalMode.IsMinimal;
     internal HandySyncSessionState SessionState => _sessionState;
+    internal HandySyncSessionController SessionController =>
+        _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
 
     internal bool EnterMinimalMode()
     {
@@ -147,6 +150,15 @@ public sealed class MainForm : Form
         _reportSettingsError = reportSettingsError ?? (message => ReportSettingsErrorInline(message));
         _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
         _settingsLoadError = settingsLoadError;
+        _sessionController = new HandySyncSessionController(
+            _sessionState,
+            AttachMpvAsync,
+            () => DetachMpvAsync(),
+            async () => { await ConnectHandyAsync(); return _handy is not null; },
+            DisconnectHandyAsync,
+            SetVideoPausedAsync,
+            value => ApplyOffsetFromView(value),
+            (minimum, maximum) => ApplyStrokeRangeFromView(minimum, maximum));
         _waveform.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -241,12 +253,12 @@ public sealed class MainForm : Form
         Controls.Add(buttons);
         Controls.Add(layout);
 
-        _attachMpvButton.Click += async (_, _) => await AttachMpvAsync();
-        _detachMpvButton.Click += async (_, _) => await DetachMpvAsync();
-        _playVideoButton.Click += async (_, _) => await SetVideoPausedAsync(false);
-        _pauseVideoButton.Click += async (_, _) => await SetVideoPausedAsync(true);
-        _connectButton.Click += async (_, _) => await ConnectHandyAsync();
-        _disconnectButton.Click += async (_, _) => await DisconnectHandyAsync();
+        _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync();
+        _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync();
+        _playVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(false);
+        _pauseVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(true);
+        _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync();
+        _disconnectButton.Click += async (_, _) => await SessionController.DisconnectHandyAsync();
         _waveform.SeekRequested += OnWaveformSeekRequested;
         _offsetSlider.ValuesChanged += (_, _) =>
         {
@@ -255,7 +267,7 @@ public sealed class MainForm : Form
             UpdateOffsetLabel();
             _settings.DeviceOffsetMs = _offsetSlider.LowerValue;
             _offsetState.Text = _handy is null ? "not connected" : "pending";
-            ScheduleOffsetWrite();
+            SessionController.SetOffset(_offsetSlider.LowerValue);
         };
         _strokeSlider.ValuesChanged += (_, _) =>
         {
@@ -267,7 +279,7 @@ public sealed class MainForm : Form
             _settings.StrokeMinPercent = _strokeSlider.LowerValue;
             _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
             _strokeState.Text = _handy is null ? "not connected" : "pending";
-            ScheduleStrokeWrite();
+            SessionController.SetStrokeRange(_strokeSlider.LowerValue, _strokeSlider.UpperValue);
         };
         _syncTimer.Tick += async (_, _) => await OnSyncTickAsync();
         _devicePollTimer.Tick += async (_, _) => await PollDeviceValuesAsync();
@@ -1174,6 +1186,8 @@ public sealed class MainForm : Form
         _ = WriteOffsetAfterDebounceAsync(client, _offsetSlider.LowerValue, cancellation);
     }
 
+    private void ApplyOffsetFromView(int milliseconds) => ScheduleOffsetWrite();
+
     private async Task WriteOffsetAfterDebounceAsync(HandyApiClient client, int offset, CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;
@@ -1237,6 +1251,8 @@ public sealed class MainForm : Form
         _strokeWriteCts = cancellation;
         _ = WriteStrokeAfterDebounceAsync(client, _strokeSlider.LowerValue, _strokeSlider.UpperValue, cancellation);
     }
+
+    private void ApplyStrokeRangeFromView(int minimumPercent, int maximumPercent) => ScheduleStrokeWrite();
 
     private async Task WriteStrokeAfterDebounceAsync(HandyApiClient client, int minimum, int maximum, CancellationTokenSource cancellation)
     {

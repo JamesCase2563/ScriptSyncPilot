@@ -36,10 +36,44 @@
 - [x] Move device-polling logic and value-adoption decisions into the controller.
 - [x] Route offset, stroke, and temperature results back through `IHandyDevicePollHost`.
 - [x] Define `DevicePollSnapshot` and `IHandyDevicePollHost` for poll state, adoption, temperature, and failure callbacks.
-- [ ] Move Handy connect/disconnect implementation into the controller.
-- [ ] Move Handy script setup and upload lifecycle into the controller.
-- [ ] Preserve cancellation, stale-client rejection, and disconnect teardown behavior.
+
+### M4.3. Prepare the Handy connection boundary
+
+- [x] Define an `IHandyConnectionHost` for connection-key access, script access, settings, status, logging, and connection-control updates.
+- [ ] Define immutable connection/setup state published by the controller.
+- [x] Make MainForm implement the connection host without changing normal-mode behavior.
+- [ ] Add focused tests for connection-host callbacks and stale-client state.
+
+### M4.4. Move connection setup
+
+- [ ] Move connection-key validation and Handy client creation into the controller.
+- [ ] Move client replacement and stale-client checks into the controller.
+- [ ] Move firmware validation and capability gating into the controller.
+- [ ] Move clock-offset measurement into the controller.
+- [ ] Preserve connection cancellation and failure reporting.
+
+### M4.5. Move script setup and upload
+
+- [ ] Move script installation/version tracking into the controller.
+- [ ] Move CSV upload and HSSP setup into the controller.
+- [ ] Preserve script replacement behavior and stale-script rejection.
+- [ ] Preserve setup ordering and device-command gate ownership.
+- [ ] Add focused tests for script setup cancellation and replacement.
+
+### M4.6. Move disconnect and teardown
+
+- [ ] Move disconnect initiation and pending-request cancellation into the controller.
+- [ ] Move disconnect drain and timeout handling into the controller.
+- [ ] Move deferred teardown and client disposal into the controller.
+- [ ] Make disconnect idempotent and safe during shutdown.
+- [ ] Preserve device-stop behavior when an installed script belongs to the disconnecting client.
+- [ ] Add focused tests for normal, timed-out, canceled, and repeated disconnects.
+
+### M4.7. Complete device lifecycle cleanup
+
+- [ ] Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
 - [ ] Remove MainForm compatibility properties after device lifecycle migration.
+- [ ] Run the full HandySync test suite.
 
 ## M5. Extract the remaining mpv lifecycle
 

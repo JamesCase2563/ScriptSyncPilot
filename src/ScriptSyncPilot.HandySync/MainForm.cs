@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -221,6 +221,26 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         }
     }
     void IHandyDevicePollHost.Log(string message) => Log(message);
+
+    string IHandyConnectionHost.ConnectionKey => _connectionKeyBox.Text.Trim();
+    AppSettings IHandyConnectionHost.Settings => _settings;
+    Funscript? IHandyConnectionHost.Script => _script;
+    long IHandyConnectionHost.ScriptVersion => _scriptVersion;
+    bool IHandyConnectionHost.IsClosing => _isClosing;
+    CancellationToken IHandyConnectionHost.LifetimeCancellation => _lifetimeCts.Token;
+    HandyApiClient IHandyConnectionHost.CreateHandyClient(string connectionKey) => _createHandyClient(connectionKey);
+    void IHandyConnectionHost.SetConnectionStatus(string status) => SetStatus(status);
+    void IHandyConnectionHost.SetConnectionControls(bool canConnect, bool canDisconnect)
+    {
+        _connectButton.Enabled = canConnect && !_isClosing;
+        _disconnectButton.Enabled = canDisconnect && !_isClosing;
+    }
+    void IHandyConnectionHost.SetHandyReady(bool ready)
+    {
+        _hsspReady = ready;
+        PublishSessionState();
+    }
+    void IHandyConnectionHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
     {

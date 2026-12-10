@@ -9,6 +9,14 @@
 - [x] Existing close lifecycle, session ownership, and absence of `TopMost` handling are documented.
 - [x] Proposed minimal control set is identified: horizontal offset, vertical stroke range, and red/green Attached, Connected, and Playing indicators.
 
+### M2 implementation evidence
+
+- [x] Added `MinimalModeStateMachine` with idempotent enter, exit, and reset operations.
+- [x] MainForm enter/exit hooks snapshot and restore bounds, window state, focus intent, and prior `TopMost`.
+- [x] Closing clears minimal-mode state before shutdown.
+- [x] HandySync build passed with 0 warnings and 0 errors.
+- [ ] Add focused automated state-machine and MainForm transition tests.
+
 - [ ] View-menu command is present, labeled clearly, and has the documented shortcut.
 - [ ] Minimal mode reduces the window to the intended compact layout.
 - [ ] Minimal mode sets `TopMost` and leaving the mode restores the previous value.

@@ -12,10 +12,10 @@
 
 ### M2. Add the mode state machine
 
-- [ ] Add an explicit minimal-mode state owned by MainForm.
-- [ ] Centralize enter, exit, and toggle operations.
-- [ ] Capture/restore bounds, visibility/layout state, focus, and prior `TopMost` state.
-- [ ] Make transitions safe when repeated, closing, or disposed.
+- [x] Add an explicit minimal-mode state owned by MainForm through `MinimalModeStateMachine`.
+- [x] Centralize enter and exit operations; toggle/menu wiring remains part of M3.
+- [x] Capture/restore bounds, window state, focus intent, and prior `TopMost` state.
+- [x] Make transitions safe when repeated, closing, or disposed.
 
 ### M2.5. Extract shared session behavior before adding MinimalForm
 

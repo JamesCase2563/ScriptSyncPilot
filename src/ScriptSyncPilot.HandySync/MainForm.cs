@@ -103,8 +103,37 @@ public sealed class MainForm : Form
     private bool _isClosing;
     private bool _allowClose;
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly MinimalModeStateMachine _minimalMode = new();
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
+
+    internal bool IsMinimalMode => _minimalMode.IsMinimal;
+
+    internal bool EnterMinimalMode()
+    {
+        if (_isClosing || IsDisposed) return false;
+        if (!_minimalMode.Enter(new MinimalModeSnapshot(Bounds, WindowState, TopMost, ContainsFocus)))
+            return false;
+
+        TopMost = true;
+        return true;
+    }
+
+    internal bool ExitMinimalMode()
+    {
+        if (!_minimalMode.Exit(out var snapshot)) return false;
+        RestoreWindowSnapshot(snapshot);
+        return true;
+    }
+
+    private void RestoreWindowSnapshot(MinimalModeSnapshot snapshot)
+    {
+        TopMost = snapshot.TopMost;
+        if (snapshot.WindowState != FormWindowState.Minimized)
+            Bounds = snapshot.Bounds;
+        WindowState = snapshot.WindowState;
+        if (snapshot.HadFocus && CanFocus) Focus();
+    }
 
     internal MainForm(AppSettings settings, Func<string, HandyApiClient> createHandyClient,
         Action<AppSettings>? saveSettings = null, Action<string>? reportSettingsError = null,
@@ -246,6 +275,7 @@ public sealed class MainForm : Form
         {
             if (_allowClose) return;
             e.Cancel = true;
+            _minimalMode.Reset(out var ignoredMinimalModeSnapshot);
             if (_isClosing) return;
             _isClosing = true;
 

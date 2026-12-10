@@ -40,7 +40,7 @@
 ### M4.3. Prepare the Handy connection boundary
 
 - [x] Define an `IHandyConnectionHost` for connection-key access, script access, settings, status, logging, and connection-control updates.
-- [ ] Define immutable connection/setup state published by the controller.
+- [x] Define immutable connection/setup state published by the controller.
 - [x] Make MainForm implement the connection host without changing normal-mode behavior.
 - [ ] Add focused tests for connection-host callbacks and stale-client state.
 

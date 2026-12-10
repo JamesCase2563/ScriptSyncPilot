@@ -49,6 +49,7 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly Action<int> _setOffset;
     private readonly Action<int, int> _setStrokeRange;
     private readonly List<IHandySyncSessionView> _views = [];
+    private HandyConnectionState _connectionState = new(false, false, false, true, -1, "Idle", null);
 
     public HandySyncSessionController(
         IHandySyncSessionHost host,
@@ -75,6 +76,16 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public HandySyncSessionState State { get; }
     public IHandySyncSessionHost Host { get; }
+    public HandyConnectionState ConnectionState => _connectionState;
+    public event Action<HandyConnectionState>? ConnectionStateChanged;
+
+    public void PublishConnectionState(HandyConnectionState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state == _connectionState) return;
+        _connectionState = state;
+        ConnectionStateChanged?.Invoke(state);
+    }
 
     public void AttachView(IHandySyncSessionView view)
     {

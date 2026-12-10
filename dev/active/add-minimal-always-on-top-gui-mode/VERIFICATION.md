@@ -4,10 +4,10 @@
 
 ### M1 characterization evidence
 
-- [x] Current window is a single `MainForm`; no secondary utility window exists.
+- [x] Current window is the single HandySync `MainForm`; no secondary utility window exists.
 - [x] Current docked regions and ownership are documented in `DESIGN.md`.
 - [x] Existing close lifecycle, session ownership, and absence of `TopMost` handling are documented.
-- [x] Proposed minimal control set is identified without changing implementation.
+- [x] Proposed minimal control set is identified: horizontal offset, vertical stroke range, and red/green Attached, Connected, and Playing indicators.
 
 - [ ] View-menu command is present, labeled clearly, and has the documented shortcut.
 - [ ] Minimal mode reduces the window to the intended compact layout.
@@ -18,6 +18,9 @@
 - [ ] Repeated toggles do not duplicate controls or event handlers.
 - [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
 - [ ] Accessibility names/descriptions exist for the mode command and compact controls.
+- [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.
+- [ ] Minimal mode omits connection key, IPC pipe, funscript path, log, waveform, and normal-mode configuration controls.
+- [ ] Attached, Connected, and Playing indicators are self-drawn circles and accurately track their respective states.
 - [ ] Existing editor and solution tests remain green.
 
 ## Automated checks

@@ -4,10 +4,10 @@
 
 ### M1. Characterize the current window — complete
 
-- [x] Identified the single `MainForm` and its docked layout: MenuStrip, files bar, transport bar, zoom bar, fill timeline, bottom filmstrip, timeline footer, and bottom log.
-- [x] Identified the essential compact control set: timeline, time readout, play/pause, frame/second stepping, script-point navigation, and mode exit/toggle.
+- [x] Identified the single HandySync `MainForm` and its current layout: connection/configuration table, mpv/Handy action row, bottom waveform, and lower log.
+- [x] Identified the essential compact control set: horizontal offset slider, vertical stroke-range slider, three red/green attached/connected/playing indicators, and mode exit/toggle.
 - [x] Confirmed there is no current `TopMost` handling or separate utility window.
-- [x] Confirmed MainForm owns mpv, playback, script/history, timeline, and filmstrip lifecycle; `FormClosing` persists settings and shuts down playback.
+- [x] Confirmed HandySync MainForm owns mpv, playback, script, Handy client, slider writes, polling, and shutdown lifecycle; `FormClosing` persists settings and performs async cleanup.
 - [x] Confirmed minimal mode must preserve existing control instances and session state.
 
 ### M2. Add the mode state machine
@@ -21,7 +21,7 @@
 
 - Add the View-menu command and shortcut.
 - Reuse existing controls where practical; do not create a duplicate mpv or device session.
-- Keep transport, current position, navigation, timeline, and an obvious exit command visible.
+- Keep the horizontal offset slider, vertical stroke-range slider, three self-drawn status indicators, and an obvious exit command visible.
 - Set `TopMost` only during minimal mode and restore it afterward.
 
 ### M4. Add automated coverage

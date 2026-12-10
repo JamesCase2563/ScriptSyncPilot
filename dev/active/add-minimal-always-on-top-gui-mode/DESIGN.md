@@ -8,13 +8,24 @@ The editor is useful while another application owns most of the screen, but the 
 
 ## M1 characterization of the current window
 
-The current UI is one `MainForm`; there is no secondary utility window and no existing `TopMost` state or window-mode abstraction.
+The relevant current window is the HandySync application's single `ScriptSyncPilot.HandySync.MainForm`, not the separate Funscript Editor window. There is no secondary utility window and no existing `TopMost` state or window-mode abstraction.
 
-The constructor assembles a MenuStrip, files bar, transport bar, zoom bar, central fill-docked `TimelineControl`, bottom-docked filmstrip, bottom timeline footer, and bottom multiline log. The footer contains movement/speed readouts, the speed legend, frame-step transport buttons, and previous/selected/next script-point navigation. The transport bar contains mpv launch/attach, time, speed, keypad, thumbnail/SBS, and status controls. The files bar contains video and funscript paths plus open/save/new actions.
+The current HandySync constructor builds a top `TableLayoutPanel` with connection key, mpv IPC pipe, funscript path, horizontal offset slider, and vertical stroke-range slider. A button row below contains mpv attach/detach/play/pause, Handy connect/disconnect, speed-color preferences, and textual status. A waveform is docked at the bottom and a multiline log fills the remaining lower area.
 
-MainForm owns the mutable session state: script and undo history, video/script paths, `MpvSession`, playback transition gate, playback controls, timeline state, and filmstrip pipeline. Its existing `FormClosing` handler confirms dirty scripts, persists settings, removes the timeline message filter, and shuts down playback. Minimal mode must change only presentation/window state and preserve these objects.
+HandySync MainForm owns the mutable session state: `MpvSession`, loaded `Funscript`, Handy client, device command/session gates, slider write state, polling timers, HSSP readiness, mpv attachment/playback state, and settings. Its existing asynchronous `FormClosing` handler persists settings and performs orderly Handy/mpv shutdown. Minimal mode must change only presentation/window state and preserve these objects.
 
-The essential compact control set is the timeline, current time, play/pause, frame/second stepping, script-point navigation, and an explicit mode exit/toggle. File management, mpv configuration, detailed readouts, speed legend, log, filmstrip, and advanced preferences can remain in normal mode.
+The requested compact control set is the existing horizontal offset slider and existing vertical stroke-range slider, kept in their current directions. Beside the stroke slider and below the offset slider, reserve a compact status rectangle containing three self-drawn indicator buttons/controls:
+
+```text
+ -------------------- (offset)
+ | ● Attached
+ | ● Connected
+ | ● Playing
+ | [minimal-mode exit]
+ (stroke range)
+```
+
+The indicators are red/green circles whose labels and accessible names communicate mpv attached state, Handy connected state, and playback state. Connection key, IPC pipe, funscript path, log, waveform, file/script controls, and other normal-mode configuration do not appear in minimal mode.
 
 - Provide an explicit way to enter and leave a minimal GUI mode.
 - Keep the minimal window above other application windows while enabled.
@@ -31,7 +42,7 @@ The essential compact control set is the timeline, current time, play/pause, fra
 
 ## Proposed behavior
 
-The existing MainForm gains a `Minimal mode` command in the View menu, with a visible shortcut. When enabled, the form switches to a compact layout containing the controls needed during playback and authoring: transport/playback state, current position, script-point navigation, and the timeline/action editing surface. The full editor controls remain available after returning to normal mode.
+The HandySync MainForm gains a `Minimal mode` command, with a visible shortcut or normal-mode command to return. When enabled, the form switches to a compact layout containing only the two device sliders and the three state indicators, plus an obvious way to leave minimal mode. The full window returns after leaving minimal mode.
 
 The form sets `TopMost = true` only while minimal mode is active. Entering and leaving the mode is idempotent, preserves the current form state, and does not create or destroy `MpvSession`, script history, or device state. The mode is cleared on close and is not persisted unless implementation evidence shows that persistence is useful and safe.
 

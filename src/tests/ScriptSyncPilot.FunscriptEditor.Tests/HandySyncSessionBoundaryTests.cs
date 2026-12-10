@@ -32,6 +32,36 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.AreEqual(1, view.States.Count);
     }
 
+    [TestMethod]
+    public void ConnectionStateIgnoresStaleGeneration()
+    {
+        using var controller = CreateController();
+        var latest = new HandyConnectionState(2, false, true, true, true, 4, "Ready", null);
+        var stale = new HandyConnectionState(1, false, false, false, true, -1, "Disconnected", "late callback");
+
+        controller.PublishConnectionState(latest);
+        controller.PublishConnectionState(stale);
+
+        Assert.AreSame(latest, controller.ConnectionState);
+    }
+
+    [TestMethod]
+    public void ConnectionHostProvidesRequiredConnectionInputsAndCallbacks()
+    {
+        var host = new TestConnectionHost();
+        Assert.AreEqual("key", host.ConnectionKey);
+        Assert.AreEqual(7, host.ScriptVersion);
+        host.SetConnectionStatus("Connecting");
+        host.SetConnectionControls(false, true);
+        host.SetHandyReady(true);
+        host.Log("connected");
+
+        Assert.AreEqual("Connecting", host.Status);
+        Assert.IsTrue(host.CanDisconnect);
+        Assert.IsTrue(host.Ready);
+        Assert.AreEqual("connected", host.LastLog);
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,
@@ -59,5 +89,24 @@ public sealed class HandySyncSessionBoundaryTests
         public void SetPlaybackControls(bool attached, bool canPlay, bool canPause) { }
         public void ApplyAcceptedOffset(int milliseconds) { }
         public void ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke) { }
+    }
+
+    private sealed class TestConnectionHost : IHandyConnectionHost
+    {
+        public string ConnectionKey => "key";
+        public AppSettings Settings { get; } = new();
+        public Funscript? Script => null;
+        public long ScriptVersion => 7;
+        public bool IsClosing => false;
+        public CancellationToken LifetimeCancellation => CancellationToken.None;
+        public string Status { get; private set; } = "Idle";
+        public bool CanDisconnect { get; private set; }
+        public bool Ready { get; private set; }
+        public string? LastLog { get; private set; }
+        public HandyApiClient CreateHandyClient(string connectionKey) => throw new NotSupportedException();
+        public void SetConnectionStatus(string status) => Status = status;
+        public void SetConnectionControls(bool canConnect, bool canDisconnect) => CanDisconnect = canDisconnect;
+        public void SetHandyReady(bool ready) => Ready = ready;
+        public void Log(string message) => LastLog = message;
     }
 }

@@ -42,7 +42,7 @@
 - [x] Define an `IHandyConnectionHost` for connection-key access, script access, settings, status, logging, and connection-control updates.
 - [x] Define immutable connection/setup state published by the controller.
 - [x] Make MainForm implement the connection host without changing normal-mode behavior.
-- [ ] Add focused tests for connection-host callbacks and stale-client state.
+- [x] Add focused tests for connection-host callbacks and stale-client state.
 
 ### M4.4. Move connection setup
 

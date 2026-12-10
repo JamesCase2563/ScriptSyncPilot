@@ -19,8 +19,9 @@
 
 ### M2.5. Extract shared session behavior before adding MinimalForm
 
-- [ ] Identify MainForm methods and fields required by both forms.
-- [ ] Move shared Handy/mpv state, commands, lifecycle, and notifications into a focused session/controller component.
+- [x] Identify the shared indicator state required by both forms: mpv attached, Handy connected, and playback active.
+- [ ] Move shared Handy/mpv commands and lifecycle into a focused session/controller component.
+- [x] Add a focused `HandySyncSessionState` read-only publisher for shared view state.
 - [ ] Keep one owner for the Handy client, MpvSession, timers, device writes, and shutdown.
 - [ ] Bind MainForm to the shared component without changing existing normal-mode behavior.
 - [ ] Define MinimalForm as a view over the shared component; it must not duplicate session or background work.

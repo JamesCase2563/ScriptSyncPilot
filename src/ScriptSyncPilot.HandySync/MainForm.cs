@@ -104,10 +104,12 @@ public sealed class MainForm : Form
     private bool _allowClose;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly MinimalModeStateMachine _minimalMode = new();
+    private readonly HandySyncSessionState _sessionState = new();
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
 
     internal bool IsMinimalMode => _minimalMode.IsMinimal;
+    internal HandySyncSessionState SessionState => _sessionState;
 
     internal bool EnterMinimalMode()
     {
@@ -398,10 +400,24 @@ public sealed class MainForm : Form
         {
             BeginInvoke(() =>
             {
-                if (!_isClosing && !IsDisposed) _status.Text = text;
+                if (!_isClosing && !IsDisposed)
+                {
+                    _status.Text = text;
+                    PublishSessionState(text);
+                }
             });
         }
         catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
+    }
+
+    private void PublishSessionState(string? status = null)
+    {
+        _sessionState.Publish(new HandySyncSessionViewState(
+            _mpvAttached && _mpv is not null,
+            _handy is not null && !_handyDisconnecting,
+            _mpvAttached && _mpv is { IsPaused: false },
+            _isClosing,
+            status ?? _status.Text));
     }
 
     private void ReportSettingsErrorInline(string message)
@@ -1557,6 +1573,7 @@ public sealed class MainForm : Form
         _detachMpvButton.Enabled = !_isClosing && !_mpvDetaching && attached;
         _playVideoButton.Enabled = attached && !_videoTransportPending && session!.IsPaused;
         _pauseVideoButton.Enabled = attached && !_videoTransportPending && !session!.IsPaused;
+        PublishSessionState();
     }
 
     private async Task OnMpvPauseChangedAsync(MpvSession session, bool paused)

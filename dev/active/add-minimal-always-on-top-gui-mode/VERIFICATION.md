@@ -26,6 +26,8 @@
 - [ ] Repeated toggles do not duplicate controls or event handlers.
 - [ ] MainForm and MinimalForm share one session/controller; no duplicate mpv, Handy client, timers, or write paths exist.
 - [ ] Closing the main window closes MinimalForm and performs shared shutdown once.
+- [x] Added `HandySyncSessionState` and `HandySyncSessionViewState` for shared Attached, Connected, Playing, closing, and status notifications.
+- [ ] Move command/lifecycle ownership out of MainForm before MinimalForm is added.
 - [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
 - [ ] Accessibility names/descriptions exist for the mode command and compact controls.
 - [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.

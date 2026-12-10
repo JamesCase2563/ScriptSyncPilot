@@ -241,6 +241,15 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _hsspReady = ready;
         PublishSessionState();
     }
+    void IHandyConnectionHost.SetDeviceControlsSupported(bool supported, string stateText)
+    {
+        _deviceControlsSupported = supported;
+        if (!supported)
+        {
+            _offsetState.Text = stateText;
+            _strokeState.Text = stateText;
+        }
+    }
     void IHandyConnectionHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
@@ -786,7 +795,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             if (!isConnected)
                 throw new HandyApiException("Device reports not connected. Check the connection key.");
             Log("Handy device connected.");
-            await CheckDeviceFirmwareAsync(client);
+            await SessionController.ValidateFirmwareAndGateAsync(this, client);
             if (!_deviceControlsSupported)
             {
                 var firmwareState = _offsetState.Text;

@@ -20,5 +20,6 @@ internal interface IHandyConnectionHost
     void SetConnectionStatus(string status);
     void SetConnectionControls(bool canConnect, bool canDisconnect);
     void SetHandyReady(bool ready);
+    void SetDeviceControlsSupported(bool supported, string stateText);
     void Log(string message);
 }

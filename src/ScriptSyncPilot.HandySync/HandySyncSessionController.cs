@@ -101,6 +101,42 @@ internal sealed class HandySyncSessionController : IDisposable
         return true;
     }
 
+    public async Task<bool> ValidateFirmwareAndGateAsync(IHandyConnectionHost host, HandyApiClient client)
+    {
+        await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
+        try
+        {
+            if (!IsCurrentHandyClient(client)) return false;
+            var info = await client.GetInfoAsync(LifetimeCts.Token);
+            var state = GetFirmwareGateState(info.FirmwareVersion, info.FirmwareStatus);
+            var supported = state == FirmwareGateState.Supported;
+            var stateText = state switch
+            {
+                FirmwareGateState.UnsupportedVersion => "unsupported firmware",
+                FirmwareGateState.UpdateRequired => "firmware update required",
+                FirmwareGateState.Unknown => "firmware unknown",
+                _ => "applied",
+            };
+            host.SetDeviceControlsSupported(supported, stateText);
+            host.Log(supported
+                ? $"Device firmware supported: {info.FirmwareVersion ?? "not reported"}, status {info.FirmwareStatus}."
+                : $"Device controls unavailable: firmware {info.FirmwareVersion ?? "not reported"}, status {info.FirmwareStatus} ({stateText}).");
+            DeviceControlsSupported = supported;
+            return supported;
+        }
+        finally { DeviceCommandGate.Release(); }
+    }
+
+    private enum FirmwareGateState { Unknown, UnsupportedVersion, UpdateRequired, Supported }
+
+    private static FirmwareGateState GetFirmwareGateState(string? versionText, int? status)
+    {
+        if (string.IsNullOrWhiteSpace(versionText) || !Version.TryParse(versionText, out var version))
+            return FirmwareGateState.Unknown;
+        if (version.Major < 4) return FirmwareGateState.UnsupportedVersion;
+        return status == 2 ? FirmwareGateState.UpdateRequired : FirmwareGateState.Supported;
+    }
+
     public void PublishConnectionState(HandyConnectionState state)
     {
         ArgumentNullException.ThrowIfNull(state);

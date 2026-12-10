@@ -79,6 +79,28 @@ internal sealed class HandySyncSessionController : IDisposable
     public HandyConnectionState ConnectionState => _connectionState;
     public event Action<HandyConnectionState>? ConnectionStateChanged;
 
+    public bool TryCreateHandyClient(IHandyConnectionHost host, out HandyApiClient? client)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        client = null;
+        if (HandyDisconnecting || host.IsClosing) return false;
+        if (string.IsNullOrWhiteSpace(host.ConnectionKey))
+        {
+            host.Log("Cannot connect to Handy: enter a connection key first.");
+            host.SetConnectionStatus("Connection key required");
+            return false;
+        }
+        if (host.Script is null)
+        {
+            host.Log("Cannot connect to Handy: load a funscript first.");
+            host.SetConnectionStatus("Funscript required");
+            return false;
+        }
+
+        client = host.CreateHandyClient(host.ConnectionKey);
+        return true;
+    }
+
     public void PublishConnectionState(HandyConnectionState state)
     {
         ArgumentNullException.ThrowIfNull(state);

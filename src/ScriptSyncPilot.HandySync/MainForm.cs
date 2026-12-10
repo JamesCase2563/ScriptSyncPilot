@@ -746,25 +746,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private async Task ConnectHandyAsync()
     {
         if (_handyDisconnecting) return;
-        if (string.IsNullOrWhiteSpace(_connectionKeyBox.Text))
-        {
-            Log("Cannot connect to Handy: enter a connection key first.");
-            SetStatus("Connection key required");
-            return;
-        }
-        if (_script is null)
-        {
-            Log("Cannot connect to Handy: load a funscript first.");
-            SetStatus("Funscript required");
-            return;
-        }
 
         _connectButton.Enabled = false;
         HandyApiClient? connectingClient = null;
         try
         {
             SetStatus("Connecting to Handy…");
-            var client = _createHandyClient(_connectionKeyBox.Text.Trim());
+            if (!SessionController.TryCreateHandyClient(this, out var client) || client is null)
+                return;
             connectingClient = client;
             _deviceControlsSupported = false;
             _hasDeviceSlider = false;

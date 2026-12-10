@@ -46,7 +46,7 @@
 
 ### M4.4. Move connection setup
 
-- [ ] Move connection-key validation and Handy client creation into the controller.
+- [x] Move connection-key/script validation and Handy client creation into the controller.
 - [ ] Move client replacement and stale-client checks into the controller.
 - [ ] Move firmware validation and capability gating into the controller.
 - [ ] Move clock-offset measurement into the controller.

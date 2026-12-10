@@ -56,7 +56,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private readonly TimeSpan _disconnectDrainTimeout;
     private readonly string? _settingsLoadError;
 
-    private HandyApiClient? _handy { get => SessionController.Handy; set => SessionController.Handy = value; }
+    private HandyApiClient? _handy { get => SessionController.Handy; set => SessionController.ReplaceHandyClient(value); }
     private MpvSession? _mpv { get => SessionController.Mpv; set => SessionController.Mpv = value; }
     private System.Windows.Forms.Timer _syncTimer => SessionController.SyncTimer;
     private System.Windows.Forms.Timer _devicePollTimer => SessionController.DevicePollTimer;
@@ -101,6 +101,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private string? _disconnectCompletionStatus;
     private bool _isClosing { get => SessionController.IsClosing; set => SessionController.IsClosing = value; }
     private bool _handyDisconnecting { get => SessionController.HandyDisconnecting; set => SessionController.HandyDisconnecting = value; }
+    private bool IsCurrentHandyClient(HandyApiClient? client) => SessionController.IsCurrentHandyClient(client);
     private bool _allowClose { get => SessionController.AllowClose; set => SessionController.AllowClose = value; }
     private CancellationTokenSource _lifetimeCts => SessionController.LifetimeCts;
     private readonly MinimalModeStateMachine _minimalMode = new();
@@ -617,7 +618,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         try
         {
             await EnsureCurrentScriptInstalledAsync(client, _lifetimeCts.Token);
-            if (!ReferenceEquals(_handy, client) || _script is null) return;
+            if (!IsCurrentHandyClient(client) || _script is null) return;
 
             _hsspReady = true;
             if (_mpv is { IsPaused: false } session) await OnMpvPauseChangedAsync(session, false);

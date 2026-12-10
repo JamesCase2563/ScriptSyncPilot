@@ -130,10 +130,21 @@ internal sealed class HandySyncSessionController : IDisposable
         foreach (var view in _views.ToArray()) view.OnSessionStateChanged(state);
     }
     public HandyApiClient? Handy { get; set; }
+    public long HandyGeneration { get; private set; }
     public MpvSession? Mpv { get; set; }
     public bool IsClosing { get; set; }
     public bool AllowClose { get; set; }
     public bool HandyDisconnecting { get; set; }
+
+    public void ReplaceHandyClient(HandyApiClient? client)
+    {
+        if (ReferenceEquals(Handy, client)) return;
+        Handy = client;
+        HandyGeneration++;
+    }
+
+    public bool IsCurrentHandyClient(HandyApiClient? client) =>
+        client is not null && ReferenceEquals(Handy, client) && !HandyDisconnecting && !IsClosing;
 
     public Task AttachMpvAsync() => _attachMpv();
     public Task DetachMpvAsync() => _detachMpv();

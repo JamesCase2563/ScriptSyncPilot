@@ -50,7 +50,7 @@
 - [x] Move client replacement and stale-client identity/generation checks into the controller.
 - [x] Move firmware validation and capability gating into the controller.
 - [x] Move clock-offset measurement into the controller.
-- [ ] Preserve connection cancellation and failure reporting.
+- [x] Preserve connection cancellation and failure reporting.
 
 ### M4.5. Move script setup and upload
 

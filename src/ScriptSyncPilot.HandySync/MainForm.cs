@@ -250,6 +250,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _strokeState.Text = stateText;
         }
     }
+    void IHandyConnectionHost.ReportConnectionFailure(string status) => SetStatus(status);
     void IHandyConnectionHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
@@ -842,10 +843,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {
             if (_handyDisconnecting || connectingClient is not null && !ReferenceEquals(_handy, connectingClient)) return;
-            Log($"Handy error: {ex.Message}");
-            var connectFailureStatus = ex is HandyApiTimeoutException && ex.Message.StartsWith("info:", StringComparison.Ordinal)
-                ? "Firmware unverified; Handy disconnected"
-                : "Handy error; see log";
+            var connectFailureStatus = SessionController.ReportConnectionFailure(this, ex);
             _disconnectCompletionStatus = connectFailureStatus;
             await DisconnectHandyAsync();
             SetStatus(connectFailureStatus);

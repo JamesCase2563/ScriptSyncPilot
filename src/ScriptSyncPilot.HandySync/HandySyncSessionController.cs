@@ -140,6 +140,21 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { DeviceCommandGate.Release(); }
     }
 
+    public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(exception);
+        if (exception is OperationCanceledException && LifetimeCts.IsCancellationRequested)
+            return "Connection canceled";
+
+        var status = exception is HandyApiTimeoutException && exception.Message.StartsWith("info:", StringComparison.Ordinal)
+            ? "Firmware unverified; Handy disconnected"
+            : "Handy error; see log";
+        host.Log($"Handy error: {exception.Message}");
+        host.ReportConnectionFailure(status);
+        return status;
+    }
+
     private enum FirmwareGateState { Unknown, UnsupportedVersion, UpdateRequired, Supported }
 
     private static FirmwareGateState GetFirmwareGateState(string? versionText, int? status)

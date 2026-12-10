@@ -107,6 +107,8 @@ public sealed class HandySyncSessionBoundaryTests
         public void SetConnectionStatus(string status) => Status = status;
         public void SetConnectionControls(bool canConnect, bool canDisconnect) => CanDisconnect = canDisconnect;
         public void SetHandyReady(bool ready) => Ready = ready;
+        public void SetDeviceControlsSupported(bool supported, string stateText) { }
+        public void ReportConnectionFailure(string status) => Status = status;
         public void Log(string message) => LastLog = message;
     }
 }

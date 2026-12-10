@@ -44,6 +44,12 @@ The indicators are self-drawn red/green circles with state-dependent text beside
 
 The HandySync MainForm gains a `Minimal mode` command, with a visible shortcut or normal-mode command to return. When enabled, the form switches to a compact layout containing only the two device sliders and the three state indicators, plus an obvious way to leave minimal mode. The full window returns after leaving minimal mode.
 
+## Form and shared-logic architecture
+
+`MinimalForm` should be a second view, not a second owner of HandySync behavior. Any state or functionality required by both forms must be extracted from `MainForm` into a shared session/controller component (or similarly focused services), including slider value updates, mpv attach/playback state, Handy connection state, and the state notifications used by the indicators. The shared component owns the existing client/session/timer lifecycles and exposes commands plus read-only state/events to both views.
+
+`MainForm` and `MinimalForm` each own only their controls, layout, and view-specific event wiring. Neither form may create a second `MpvSession`, Handy client, polling loop, or competing write path. Closing either view must be coordinated by the application owner so closing the main window also closes the minimal view and shuts down the shared session exactly once.
+
 The form sets `TopMost = true` only while minimal mode is active. Entering and leaving the mode is idempotent, preserves the current form state, and does not create or destroy `MpvSession`, script history, or device state. The mode is cleared on close and is not persisted unless implementation evidence shows that persistence is useful and safe.
 
 ## State and lifecycle

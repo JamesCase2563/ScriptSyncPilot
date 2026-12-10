@@ -16,6 +16,8 @@
 - [ ] Play/pause, seek/navigation, timeline editing, and required status controls remain usable.
 - [ ] Script contents, dirty state, undo/redo history, video path, mpv session, and device connection survive mode transitions.
 - [ ] Repeated toggles do not duplicate controls or event handlers.
+- [ ] MainForm and MinimalForm share one session/controller; no duplicate mpv, Handy client, timers, or write paths exist.
+- [ ] Closing the main window closes MinimalForm and performs shared shutdown once.
 - [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
 - [ ] Accessibility names/descriptions exist for the mode command and compact controls.
 - [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.

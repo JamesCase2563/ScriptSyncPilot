@@ -37,6 +37,7 @@
 - [ ] Verify device lifecycle extraction independently from mpv lifecycle extraction.
 - [x] M2.5.3.b progress: device-write/polling state and cancellation resources now belong to the controller; HandySync build passes.
 - [x] Offset and stroke writes now debounce and execute through controller-owned scheduling; build and focused boundary tests pass.
+- [x] Device polling orchestration, busy-state protection, and command-gate ownership now run through the controller; HandySync build passes.
 - [ ] Verify mpv lifecycle extraction independently from shutdown/teardown extraction.
 - [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
 - [ ] Accessibility names/descriptions exist for the mode command and compact controls.

@@ -1369,16 +1369,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         }
     }
 
-    private async Task PollDeviceValuesAsync()
+    private Task PollDeviceValuesAsync() => SessionController.PollDeviceValuesAsync(PollDeviceValuesCoreAsync);
+
+    private async Task PollDeviceValuesCoreAsync()
     {
         var client = _handy;
-        if (_devicePollBusy || client is null || !_deviceControlsSupported || !IsCurrentPollClient(client)) return;
-        _devicePollBusy = true;
-        if (!await _deviceCommandGate.WaitAsync(0))
-        {
-            _devicePollBusy = false;
-            return;
-        }
+        if (client is null || !IsCurrentPollClient(client)) return;
 
         var offsetVersion = _offsetEditVersion;
         var strokeVersion = _strokeEditVersion;
@@ -1497,11 +1493,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
                 if (endpoint == "slider/stroke" && !_strokeWriteFailed) _strokeState.Text = "device values unknown";
             }
         }
-        finally
-        {
-            ReleaseDeviceCommandGate(client);
-            _devicePollBusy = false;
-        }
+        finally { }
     }
 
     private bool IsCurrentPollClient(HandyApiClient client) =>

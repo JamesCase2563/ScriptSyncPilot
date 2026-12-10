@@ -168,6 +168,26 @@ internal sealed class HandySyncSessionController : IDisposable
         _ = WriteStrokeAfterDebounceAsync(client, minimum, maximum, cancellation);
     }
 
+    public async Task PollDeviceValuesAsync(Func<Task> poll)
+    {
+        ArgumentNullException.ThrowIfNull(poll);
+        if (DevicePollBusy || Handy is null || !DeviceControlsSupported || HandyDisconnecting || IsClosing)
+            return;
+        DevicePollBusy = true;
+        if (!await DeviceCommandGate.WaitAsync(0))
+        {
+            DevicePollBusy = false;
+            return;
+        }
+
+        try { await poll(); }
+        finally
+        {
+            DeviceCommandGate.Release();
+            DevicePollBusy = false;
+        }
+    }
+
     private async Task WriteStrokeAfterDebounceAsync(HandyApiClient client, int minimum, int maximum, CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;

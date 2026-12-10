@@ -21,7 +21,7 @@
 
 - Add the View-menu command and shortcut.
 - Reuse existing controls where practical; do not create a duplicate mpv or device session.
-- Keep the horizontal offset slider, vertical stroke-range slider, three self-drawn status indicators, and an obvious exit command visible.
+- Keep the horizontal offset slider, vertical stroke-range slider, three self-drawn status indicators, and an obvious exit command visible; omit slider value labels.
 - Set `TopMost` only during minimal mode and restore it afterward.
 
 ### M4. Add automated coverage
@@ -30,6 +30,8 @@
 - Test that entering minimal mode sets `TopMost` and leaving restores the prior value.
 - Test that script history, timeline state, playback session references, and device state are preserved.
 - Test repeated enter/exit and close during/after minimal mode.
+- Test indicator text transitions: `Attached`/`Detached`, `Connected`/`Disconnected`, and `Playing`/`Paused`.
+- Test that no numeric offset or stroke-range value labels appear in minimal mode.
 - Test menu/shortcut routing and accessible labels for the mode and exit affordance.
 
 ### M5. Manual verification

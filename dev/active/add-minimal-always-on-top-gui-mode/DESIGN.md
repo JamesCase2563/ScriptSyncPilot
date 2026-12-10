@@ -25,7 +25,7 @@ The requested compact control set is the existing horizontal offset slider and e
  (stroke range)
 ```
 
-The indicators are red/green circles whose labels and accessible names communicate mpv attached state, Handy connected state, and playback state. Connection key, IPC pipe, funscript path, log, waveform, file/script controls, and other normal-mode configuration do not appear in minimal mode.
+The indicators are self-drawn red/green circles with state-dependent text beside each circle: `Attached`/`Detached`, `Connected`/`Disconnected`, and `Playing`/`Paused`. Their accessible names communicate the same states. Slider values are not displayed in minimal mode. Connection key, IPC pipe, funscript path, log, waveform, file/script controls, and other normal-mode configuration do not appear in minimal mode.
 
 - Provide an explicit way to enter and leave a minimal GUI mode.
 - Keep the minimal window above other application windows while enabled.

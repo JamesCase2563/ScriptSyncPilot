@@ -21,6 +21,8 @@
 - [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.
 - [ ] Minimal mode omits connection key, IPC pipe, funscript path, log, waveform, and normal-mode configuration controls.
 - [ ] Attached, Connected, and Playing indicators are self-drawn circles and accurately track their respective states.
+- [ ] Indicator text uses `Attached`/`Detached`, `Connected`/`Disconnected`, and `Playing`/`Paused`.
+- [ ] No numeric offset or stroke-range value labels are displayed.
 - [ ] Existing editor and solution tests remain green.
 
 ## Automated checks

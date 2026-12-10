@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -48,8 +48,6 @@ public sealed class MainForm : Form
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
     private readonly Label _status = new() { Text = "Idle", AutoSize = true };
     private readonly ScriptWaveformControl _waveform = new() { Dock = DockStyle.Bottom, Height = 90 };
-    private readonly System.Windows.Forms.Timer _syncTimer = new() { Interval = 3000 };
-    private readonly System.Windows.Forms.Timer _devicePollTimer = new() { Interval = 5000 };
 
     private readonly AppSettings _settings;
     private readonly Func<string, HandyApiClient> _createHandyClient;
@@ -58,51 +56,53 @@ public sealed class MainForm : Form
     private readonly TimeSpan _disconnectDrainTimeout;
     private readonly string? _settingsLoadError;
 
-    private HandyApiClient? _handy;
-    private readonly SemaphoreSlim _deviceCommandGate = new(1, 1);
-    private readonly SemaphoreSlim _sessionTransitionGate = new(1, 1);
+    private HandyApiClient? _handy { get => SessionController.Handy; set => SessionController.Handy = value; }
+    private MpvSession? _mpv { get => SessionController.Mpv; set => SessionController.Mpv = value; }
+    private System.Windows.Forms.Timer _syncTimer => SessionController.SyncTimer;
+    private System.Windows.Forms.Timer _devicePollTimer => SessionController.DevicePollTimer;
+    private SemaphoreSlim _deviceCommandGate => SessionController.DeviceCommandGate;
+    private SemaphoreSlim _sessionTransitionGate => SessionController.SessionTransitionGate;
     private HandyApiClient? _installedScriptClient;
     private long _scriptVersion;
     private long _installedScriptVersion = -1;
-    private MpvSession? _mpv;
     private Funscript? _script;
-    private CancellationTokenSource? _offsetWriteCts;
-    private CancellationTokenSource? _strokeWriteCts;
-    private bool _deviceControlsSupported;
-    private bool _hasDeviceSlider = true;
-    private bool _devicePollBusy;
-    private int _devicePollTick;
-    private int _offsetEditVersion;
-    private int _strokeEditVersion;
-    private int _offsetInitialReadEditVersion;
-    private int _strokeInitialReadEditVersion;
-    private bool _offsetInitialReadFailed;
-    private bool _strokeInitialReadFailed;
-    private bool _offsetWriteFailed;
-    private bool _strokeWriteFailed;
-    private readonly Dictionary<string, int> _pollFailureCounts = new();
-    private bool _offsetWriteInFlight;
-    private bool _strokeWriteInFlight;
-    private int? _lastDeviceOffset;
-    private HandyApiClient.SliderStroke? _lastDeviceStroke;
-    private double? _strokeMinAbsolute;
-    private double? _strokeMaxAbsolute;
-    private double? _temperatureHighTrigger;
-    private double? _temperatureHysteresis;
-    private DeviceTemperatureBand _temperatureBand = DeviceTemperatureBand.Normal;
-    private long _clockOffsetMs;
+    private CancellationTokenSource? _offsetWriteCts { get => SessionController.OffsetWriteCts; set => SessionController.OffsetWriteCts = value; }
+    private CancellationTokenSource? _strokeWriteCts { get => SessionController.StrokeWriteCts; set => SessionController.StrokeWriteCts = value; }
+    private bool _deviceControlsSupported { get => SessionController.DeviceControlsSupported; set => SessionController.DeviceControlsSupported = value; }
+    private bool _hasDeviceSlider { get => SessionController.HasDeviceSlider; set => SessionController.HasDeviceSlider = value; }
+    private bool _devicePollBusy { get => SessionController.DevicePollBusy; set => SessionController.DevicePollBusy = value; }
+    private int _devicePollTick { get => SessionController.DevicePollTick; set => SessionController.DevicePollTick = value; }
+    private int _offsetEditVersion { get => SessionController.OffsetEditVersion; set => SessionController.OffsetEditVersion = value; }
+    private int _strokeEditVersion { get => SessionController.StrokeEditVersion; set => SessionController.StrokeEditVersion = value; }
+    private int _offsetInitialReadEditVersion { get => SessionController.OffsetInitialReadEditVersion; set => SessionController.OffsetInitialReadEditVersion = value; }
+    private int _strokeInitialReadEditVersion { get => SessionController.StrokeInitialReadEditVersion; set => SessionController.StrokeInitialReadEditVersion = value; }
+    private bool _offsetInitialReadFailed { get => SessionController.OffsetInitialReadFailed; set => SessionController.OffsetInitialReadFailed = value; }
+    private bool _strokeInitialReadFailed { get => SessionController.StrokeInitialReadFailed; set => SessionController.StrokeInitialReadFailed = value; }
+    private bool _offsetWriteFailed { get => SessionController.OffsetWriteFailed; set => SessionController.OffsetWriteFailed = value; }
+    private bool _strokeWriteFailed { get => SessionController.StrokeWriteFailed; set => SessionController.StrokeWriteFailed = value; }
+    private Dictionary<string, int> _pollFailureCounts => SessionController.PollFailureCounts;
+    private bool _offsetWriteInFlight { get => SessionController.OffsetWriteInFlight; set => SessionController.OffsetWriteInFlight = value; }
+    private bool _strokeWriteInFlight { get => SessionController.StrokeWriteInFlight; set => SessionController.StrokeWriteInFlight = value; }
+    private int? _lastDeviceOffset { get => SessionController.LastDeviceOffset; set => SessionController.LastDeviceOffset = value; }
+    private HandyApiClient.SliderStroke? _lastDeviceStroke { get => SessionController.LastDeviceStroke; set => SessionController.LastDeviceStroke = value; }
+    private double? _strokeMinAbsolute { get => SessionController.StrokeMinAbsolute; set => SessionController.StrokeMinAbsolute = value; }
+    private double? _strokeMaxAbsolute { get => SessionController.StrokeMaxAbsolute; set => SessionController.StrokeMaxAbsolute = value; }
+    private double? _temperatureHighTrigger { get => SessionController.TemperatureHighTrigger; set => SessionController.TemperatureHighTrigger = value; }
+    private double? _temperatureHysteresis { get => SessionController.TemperatureHysteresis; set => SessionController.TemperatureHysteresis = value; }
+    private DeviceTemperatureBand _temperatureBand { get => SessionController.TemperatureBand; set => SessionController.TemperatureBand = value; }
+    private long _clockOffsetMs { get => SessionController.ClockOffsetMs; set => SessionController.ClockOffsetMs = value; }
     private bool _hsspReady;
     private bool _mpvAttached;
     private bool _videoTransportPending;
     private string? _mpvTransportFailureStatus;
     private bool _mpvAttachInProgress;
     private bool _mpvDetaching;
-    private bool _handyDisconnecting;
     private Task? _handyDisconnectTask;
     private string? _disconnectCompletionStatus;
-    private bool _isClosing;
-    private bool _allowClose;
-    private readonly CancellationTokenSource _lifetimeCts = new();
+    private bool _isClosing { get => SessionController.IsClosing; set => SessionController.IsClosing = value; }
+    private bool _handyDisconnecting { get => SessionController.HandyDisconnecting; set => SessionController.HandyDisconnecting = value; }
+    private bool _allowClose { get => SessionController.AllowClose; set => SessionController.AllowClose = value; }
+    private CancellationTokenSource _lifetimeCts => SessionController.LifetimeCts;
     private readonly MinimalModeStateMachine _minimalMode = new();
     private readonly HandySyncSessionState _sessionState = new();
     private HandySyncSessionController? _sessionController;
@@ -113,6 +113,56 @@ public sealed class MainForm : Form
     internal HandySyncSessionState SessionState => _sessionState;
     internal HandySyncSessionController SessionController =>
         _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
+
+    AppSettings IHandySyncSessionHost.Settings => _settings;
+    Funscript? IHandySyncSessionHost.Script => _script;
+    bool IHandySyncSessionHost.IsClosing => _isClosing;
+    CancellationToken IHandySyncSessionHost.LifetimeCancellation => _lifetimeCts.Token;
+    void IHandySyncSessionHost.Post(Action callback)
+    {
+        if (_isClosing || IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(callback); }
+        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
+    }
+    void IHandySyncSessionHost.SetStatus(string text) => SetStatus(text);
+    void IHandySyncSessionHost.Log(string message) => Log(message);
+    void IHandySyncSessionHost.SetOffsetState(string text) => _offsetState.Text = text;
+    void IHandySyncSessionHost.SetStrokeState(string text) => _strokeState.Text = text;
+    void IHandySyncSessionHost.SetPlaybackControls(bool attached, bool canPlay, bool canPause)
+    {
+        _attachMpvButton.Enabled = !_isClosing && !attached && _mpv is null;
+        _detachMpvButton.Enabled = !_isClosing && attached;
+        _playVideoButton.Enabled = canPlay;
+        _pauseVideoButton.Enabled = canPause;
+    }
+    void IHandySyncSessionHost.ApplyAcceptedOffset(int milliseconds)
+    {
+        _offsetSlider.SetValues(milliseconds, 0);
+        _settings.DeviceOffsetMs = milliseconds;
+        UpdateOffsetLabel();
+    }
+    void IHandySyncSessionHost.ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke)
+    {
+        _strokeSlider.SetValues(DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max));
+        _settings.StrokeMinPercent = _strokeSlider.LowerValue;
+        _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
+        UpdateStrokeLabel();
+    }
+
+    void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed) _status.Text = state.Status;
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
+    }
+
+    void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
 
     internal bool EnterMinimalMode()
     {
@@ -151,6 +201,7 @@ public sealed class MainForm : Form
         _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
         _settingsLoadError = settingsLoadError;
         _sessionController = new HandySyncSessionController(
+            this,
             _sessionState,
             AttachMpvAsync,
             () => DetachMpvAsync(),
@@ -159,6 +210,7 @@ public sealed class MainForm : Form
             SetVideoPausedAsync,
             value => ApplyOffsetFromView(value),
             (minimum, maximum) => ApplyStrokeRangeFromView(minimum, maximum));
+        _sessionController.AttachView(this);
         _waveform.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -342,6 +394,7 @@ public sealed class MainForm : Form
                 Close();
             }
         };
+        FormClosed += (_, _) => _sessionController.Dispose();
     }
 
     private async Task DetachMpvForShutdownAsync()
@@ -1186,7 +1239,7 @@ public sealed class MainForm : Form
         _ = WriteOffsetAfterDebounceAsync(client, _offsetSlider.LowerValue, cancellation);
     }
 
-    private void ApplyOffsetFromView(int milliseconds) => ScheduleOffsetWrite();
+    private void ApplyOffsetFromView(int milliseconds) => SessionController.ScheduleOffsetWrite(milliseconds);
 
     private async Task WriteOffsetAfterDebounceAsync(HandyApiClient client, int offset, CancellationTokenSource cancellation)
     {
@@ -1252,7 +1305,7 @@ public sealed class MainForm : Form
         _ = WriteStrokeAfterDebounceAsync(client, _strokeSlider.LowerValue, _strokeSlider.UpperValue, cancellation);
     }
 
-    private void ApplyStrokeRangeFromView(int minimumPercent, int maximumPercent) => ScheduleStrokeWrite();
+    private void ApplyStrokeRangeFromView(int minimumPercent, int maximumPercent) => SessionController.ScheduleStrokeWrite(minimumPercent, maximumPercent);
 
     private async Task WriteStrokeAfterDebounceAsync(HandyApiClient client, int minimum, int maximum, CancellationTokenSource cancellation)
     {

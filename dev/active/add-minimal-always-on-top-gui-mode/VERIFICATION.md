@@ -29,7 +29,15 @@
 - [x] Added `HandySyncSessionState` and `HandySyncSessionViewState` for shared Attached, Connected, Playing, closing, and status notifications.
 - [x] Added `HandySyncSessionController` as the shared command boundary for attach/detach, connect/disconnect, and play/pause.
 - [x] Expanded the controller boundary to include offset and stroke-range changes for additional future views.
+- [x] Moved mpv/Handy references, timers, cancellation, command gates, and final disposal ownership into `HandySyncSessionController`.
 - [ ] Move the underlying async lifecycle ownership out of MainForm before MinimalForm is added.
+- [x] Establish `IHandySyncSessionHost` and `IHandySyncSessionView` contracts before moving lifecycle implementations.
+- [x] Added both contracts and made MainForm implement them.
+- [x] Focused boundary tests passed: 2/2.
+- [ ] Verify device lifecycle extraction independently from mpv lifecycle extraction.
+- [x] M2.5.3.b progress: device-write/polling state and cancellation resources now belong to the controller; HandySync build passes.
+- [x] Offset and stroke writes now debounce and execute through controller-owned scheduling; build and focused boundary tests pass.
+- [ ] Verify mpv lifecycle extraction independently from shutdown/teardown extraction.
 - [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
 - [ ] Accessibility names/descriptions exist for the mode command and compact controls.
 - [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.

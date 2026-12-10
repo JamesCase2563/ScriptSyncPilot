@@ -1,62 +1,82 @@
-# Issue 64: Minimal always-on-top GUI mode plan
+# Issue 64: Minimal always-on-top GUI mode
 
-## Milestones
+## M1. Characterize the existing window
 
-### M1. Characterize the current window — complete
+- [x] Identify the HandySync `MainForm` layout and current controls.
+- [x] Identify the controls required in minimal mode: horizontal Offset and vertical Stroke Range.
+- [x] Identify the minimal status indicators: Attached/Detached, Connected/Disconnected, and Playing/Paused.
+- [x] Confirm that connection key, IPC pipe, funscript path, log, and waveform are excluded from minimal mode.
+- [x] Confirm that MainForm currently owns mpv, Handy, timers, device writes, polling, and shutdown.
 
-- [x] Identified the single HandySync `MainForm` and its current layout: connection/configuration table, mpv/Handy action row, bottom waveform, and lower log.
-- [x] Identified the essential compact control set: horizontal offset slider, vertical stroke-range slider, three red/green attached/connected/playing indicators, and mode exit/toggle.
-- [x] Confirmed there is no current `TopMost` handling or separate utility window.
-- [x] Confirmed HandySync MainForm owns mpv, playback, script, Handy client, slider writes, polling, and shutdown lifecycle; `FormClosing` persists settings and performs async cleanup.
-- [x] Confirmed minimal mode must preserve existing control instances and session state.
+## M2. Add the minimal-mode state machine
 
-### M2. Add the mode state machine
+- [x] Add an idempotent minimal-mode state machine.
+- [x] Capture and restore window bounds.
+- [x] Capture and restore window state.
+- [x] Capture and restore prior `TopMost` state.
+- [x] Capture focus intent and restore focus when leaving minimal mode.
+- [x] Make enter, exit, and reset safe during close and disposal.
+- [ ] Add the user-facing command and shortcut to enter/exit minimal mode.
 
-- [x] Add an explicit minimal-mode state owned by MainForm through `MinimalModeStateMachine`.
-- [x] Centralize enter and exit operations; toggle/menu wiring remains part of M3.
-- [x] Capture/restore bounds, window state, focus intent, and prior `TopMost` state.
-- [x] Make transitions safe when repeated, closing, or disposed.
+## M3. Establish the shared session boundary
 
-### M2.5. Extract shared session behavior before adding MinimalForm
+- [x] Add `HandySyncSessionState` with immutable view-state snapshots.
+- [x] Add `IHandySyncSessionHost` for UI dispatch, settings/script access, status, logging, and control updates.
+- [x] Add `IHandySyncSessionView` for state and log notifications.
+- [x] Make MainForm implement the host and view contracts.
+- [x] Add controller view attach/detach and state publication.
+- [x] Add the shared command boundary for mpv, Handy, offset, and stroke actions.
+- [x] Move session resources into `HandySyncSessionController`: mpv, Handy client, timers, cancellation, gates, and disposal.
+- [x] Move offset/stroke write debouncing and API execution into the controller.
+- [x] Add focused state/view boundary tests.
 
-- [x] Identify the shared indicator state required by both forms: mpv attached, Handy connected, and playback active.
-- [x] Add a focused `HandySyncSessionController` command boundary for attach/detach, connect/disconnect, play/pause, offset, and stroke-range changes.
-- [ ] Move the underlying Handy/mpv async lifecycle implementations out of MainForm into the controller.
-- [x] Add a focused `HandySyncSessionState` read-only publisher for shared view state.
-- [ ] Keep one owner for the Handy client, MpvSession, timers, device writes, and shutdown.
-- [ ] Bind MainForm to the shared component without changing existing normal-mode behavior.
-- [ ] Define MinimalForm as a view over the shared component; it must not duplicate session or background work.
+## M4. Extract the remaining device lifecycle
 
-### M3. Build the compact layout
+- [ ] Move device polling into the controller.
+- [ ] Move polled-value adoption and device capability handling into the controller.
+- [ ] Move Handy connect/disconnect implementation into the controller.
+- [ ] Move Handy script setup and upload lifecycle into the controller.
+- [ ] Preserve cancellation, stale-client rejection, and disconnect teardown behavior.
+- [ ] Remove MainForm compatibility properties after device lifecycle migration.
 
-- [ ] Add a separate `MinimalForm` owned by the application/main window.
-- [ ] Add the View-menu command and shortcut to open/close `MinimalForm`.
-- [ ] Reuse shared controls/state behavior where practical; do not create a duplicate mpv or device session.
-- [ ] Keep the horizontal offset slider, vertical stroke-range slider, three self-drawn status indicators, and an obvious exit command visible; omit slider value labels.
-- [ ] Set `TopMost` only during minimal mode and restore it afterward.
+## M5. Extract the remaining mpv lifecycle
 
-### M4. Add automated coverage
+- [ ] Define the final controller host callbacks for playback UI updates.
+- [ ] Move mpv attach/detach implementation into the controller.
+- [ ] Move play/pause and transport commands into the controller.
+- [ ] Move seek, synchronization, and playback-state publication into the controller.
+- [ ] Preserve stale-session rejection and transition ordering.
+- [ ] Remove MainForm mpv lifecycle compatibility properties.
 
-- [ ] Test toggle idempotence and restoration of normal mode.
-- [ ] Test that entering minimal mode sets `TopMost` and leaving restores the prior value.
-- [ ] Test that script history, timeline state, playback session references, and device state are preserved.
-- [ ] Test repeated enter/exit and close during/after minimal mode.
-- [ ] Test indicator text transitions: `Attached`/`Detached`, `Connected`/`Disconnected`, and `Playing`/`Paused`.
-- [ ] Test that no numeric offset or stroke-range value labels appear in minimal mode.
-- [ ] Test menu/shortcut routing and accessible labels for the mode and exit affordance.
+## M6. Complete shared shutdown ownership
 
-### M5. Manual verification
+- [ ] Move shutdown and teardown sequencing fully into the controller.
+- [ ] Make shutdown idempotent when either form closes.
+- [ ] Ensure timers, clients, gates, and cancellation sources are released exactly once.
+- [ ] Run the full HandySync test suite after lifecycle extraction.
 
-- [ ] Run the editor with a video and script loaded, enter minimal mode, and verify the compact window stays above mpv and other windows.
-- [ ] Exercise play/pause, seeking, script-point navigation, timeline editing, and device controls where visible.
-- [ ] Toggle repeatedly, resize/move the window, minimize/restore it, and close the editor.
-- [ ] Confirm normal mode restores the prior layout and window behavior.
+## M7. Build MinimalForm
 
-## Acceptance criteria
+- [ ] Add a separate `MinimalForm` owned by the main application window.
+- [ ] Keep MainForm and MinimalForm as views; neither owns session lifecycle.
+- [ ] Show the horizontal Offset slider without a numeric value label.
+- [ ] Show the vertical Stroke Range slider without a numeric value label.
+- [ ] Keep the sliders in their existing directions.
+- [ ] Add self-drawn red/green status circles.
+- [ ] Display `Attached`/`Detached` beside the first indicator.
+- [ ] Display `Connected`/`Disconnected` beside the second indicator.
+- [ ] Display `Playing`/`Paused` beside the third indicator.
+- [ ] Add an obvious way to leave minimal mode.
+- [ ] Set `TopMost` only for MinimalForm while minimal mode is active.
+- [ ] Keep MinimalForm synchronized with shared session state.
 
-- [ ] Minimal mode is discoverable from the View menu and has a documented shortcut.
-- [ ] The compact window remains above other windows while active.
-- [ ] The essential controls remain functional.
-- [ ] Entering/leaving does not reset media, script, undo history, mpv, or device state.
-- [ ] Repeated toggles do not duplicate controls, handlers, sessions, or background work.
-- [ ] Automated tests and the relevant solution build pass.
+## M8. Integrate and verify
+
+- [ ] Open and close MinimalForm without duplicating sessions, timers, or handlers.
+- [ ] Verify offset and stroke changes work from MinimalForm.
+- [ ] Verify Attached/Connected/Playing indicators update accurately.
+- [ ] Verify play/pause and connection actions remain functional.
+- [ ] Verify MainForm and MinimalForm preserve the same session and device state.
+- [ ] Verify closing either form performs coordinated shutdown exactly once.
+- [ ] Add automated tests for mode transitions, shared commands, state publication, and shutdown.
+- [ ] Run the complete solution build and test suite.

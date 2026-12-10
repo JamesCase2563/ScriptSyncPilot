@@ -50,6 +50,8 @@ The HandySync MainForm gains a `Minimal mode` command, with a visible shortcut o
 
 `MainForm` and `MinimalForm` each own only their controls, layout, and view-specific event wiring. Neither form may create a second `MpvSession`, Handy client, polling loop, or competing write path. Closing either view must be coordinated by the application owner so closing the main window also closes the minimal view and shuts down the shared session exactly once.
 
+The extraction is deliberately phased. First establish an `IHandySyncSessionHost` boundary for UI dispatch, settings, script access, status/log reporting, and control updates. Then move device lifecycle and script setup, followed by mpv lifecycle and synchronization, and finally shutdown/teardown. Each phase must preserve cancellation, stale-session rejection, and normal-mode behavior before the next phase begins.
+
 The form sets `TopMost = true` only while minimal mode is active. Entering and leaving the mode is idempotent, preserves the current form state, and does not create or destroy `MpvSession`, script history, or device state. The mode is cleared on close and is not persisted unless implementation evidence shows that persistence is useful and safe.
 
 ## State and lifecycle

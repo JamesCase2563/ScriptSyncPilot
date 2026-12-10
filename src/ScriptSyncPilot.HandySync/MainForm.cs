@@ -824,17 +824,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             Log("Device set to HSSP mode.");
 
             SetStatus("Measuring clock offset…");
-            await _deviceCommandGate.WaitAsync(_lifetimeCts.Token);
-            try
-            {
-                if (!ReferenceEquals(_handy, client)) return;
-                _clockOffsetMs = await client.EstimateClockOffsetMsAsync(samples: 15, _lifetimeCts.Token);
-            }
-            finally
-            {
-                ReleaseDeviceCommandGate(client);
-            }
-            Log($"Estimated client-server clock offset: {_clockOffsetMs} ms.");
+            if (!await SessionController.EstimateClockOffsetAsync(this, client)) return;
 
             await ReadAndAdoptDeviceControlsAsync(client);
             if (!ReferenceEquals(_handy, client) || _isClosing) return;

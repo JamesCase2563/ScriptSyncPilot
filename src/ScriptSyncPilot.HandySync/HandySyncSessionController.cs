@@ -127,6 +127,19 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { DeviceCommandGate.Release(); }
     }
 
+    public async Task<bool> EstimateClockOffsetAsync(IHandyConnectionHost host, HandyApiClient client)
+    {
+        await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
+        try
+        {
+            if (!IsCurrentHandyClient(client)) return false;
+            ClockOffsetMs = await client.EstimateClockOffsetMsAsync(samples: 15, LifetimeCts.Token);
+            host.Log($"Estimated client-server clock offset: {ClockOffsetMs} ms.");
+            return true;
+        }
+        finally { DeviceCommandGate.Release(); }
+    }
+
     private enum FirmwareGateState { Unknown, UnsupportedVersion, UpdateRequired, Supported }
 
     private static FirmwareGateState GetFirmwareGateState(string? versionText, int? status)

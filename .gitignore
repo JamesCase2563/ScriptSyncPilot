@@ -42,3 +42,4 @@ node_modules/
 ScriptSyncPilot.code-workspace
 .vscode/settings.json
 /src/tests/ScriptSyncPilot.FunscriptEditor.Tests/TestResults
+*.bak

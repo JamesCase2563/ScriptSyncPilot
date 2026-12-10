@@ -2,6 +2,13 @@
 
 ## Verification checklist
 
+### M1 characterization evidence
+
+- [x] Current window is a single `MainForm`; no secondary utility window exists.
+- [x] Current docked regions and ownership are documented in `DESIGN.md`.
+- [x] Existing close lifecycle, session ownership, and absence of `TopMost` handling are documented.
+- [x] Proposed minimal control set is identified without changing implementation.
+
 - [ ] View-menu command is present, labeled clearly, and has the documented shortcut.
 - [ ] Minimal mode reduces the window to the intended compact layout.
 - [ ] Minimal mode sets `TopMost` and leaving the mode restores the previous value.

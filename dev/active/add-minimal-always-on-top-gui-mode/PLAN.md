@@ -2,11 +2,13 @@
 
 ## Milestones
 
-### M1. Characterize the current window
+### M1. Characterize the current window — complete
 
-- Identify the MainForm layout containers, transport controls, timeline, status readouts, menu construction, and close/dispose paths.
-- Record the controls that must remain available in minimal mode.
-- Confirm current `TopMost`, bounds, focus, and playback/session lifecycle behavior.
+- [x] Identified the single `MainForm` and its docked layout: MenuStrip, files bar, transport bar, zoom bar, fill timeline, bottom filmstrip, timeline footer, and bottom log.
+- [x] Identified the essential compact control set: timeline, time readout, play/pause, frame/second stepping, script-point navigation, and mode exit/toggle.
+- [x] Confirmed there is no current `TopMost` handling or separate utility window.
+- [x] Confirmed MainForm owns mpv, playback, script/history, timeline, and filmstrip lifecycle; `FormClosing` persists settings and shuts down playback.
+- [x] Confirmed minimal mode must preserve existing control instances and session state.
 
 ### M2. Add the mode state machine
 

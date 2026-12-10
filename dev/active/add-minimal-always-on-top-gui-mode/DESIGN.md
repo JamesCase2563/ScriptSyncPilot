@@ -6,6 +6,16 @@ The editor is useful while another application owns most of the screen, but the 
 
 ## Goals
 
+## M1 characterization of the current window
+
+The current UI is one `MainForm`; there is no secondary utility window and no existing `TopMost` state or window-mode abstraction.
+
+The constructor assembles a MenuStrip, files bar, transport bar, zoom bar, central fill-docked `TimelineControl`, bottom-docked filmstrip, bottom timeline footer, and bottom multiline log. The footer contains movement/speed readouts, the speed legend, frame-step transport buttons, and previous/selected/next script-point navigation. The transport bar contains mpv launch/attach, time, speed, keypad, thumbnail/SBS, and status controls. The files bar contains video and funscript paths plus open/save/new actions.
+
+MainForm owns the mutable session state: script and undo history, video/script paths, `MpvSession`, playback transition gate, playback controls, timeline state, and filmstrip pipeline. Its existing `FormClosing` handler confirms dirty scripts, persists settings, removes the timeline message filter, and shuts down playback. Minimal mode must change only presentation/window state and preserve these objects.
+
+The essential compact control set is the timeline, current time, play/pause, frame/second stepping, script-point navigation, and an explicit mode exit/toggle. File management, mpv configuration, detailed readouts, speed legend, log, filmstrip, and advanced preferences can remain in normal mode.
+
 - Provide an explicit way to enter and leave a minimal GUI mode.
 - Keep the minimal window above other application windows while enabled.
 - Preserve the existing playback/session, timeline, script, and HandySync state.

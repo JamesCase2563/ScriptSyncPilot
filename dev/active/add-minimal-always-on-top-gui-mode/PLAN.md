@@ -33,8 +33,9 @@
 ## M4. Extract the remaining device lifecycle
 
 - [x] Move device-poll scheduling, busy-state protection, and command-gate ownership into the controller.
-- [ ] Move device-polling logic and value adoption into the controller.
-- [ ] Move polled-value adoption and device capability handling into the controller.
+- [x] Move device-polling logic and value-adoption decisions into the controller.
+- [x] Route offset, stroke, and temperature results back through `IHandyDevicePollHost`.
+- [x] Define `DevicePollSnapshot` and `IHandyDevicePollHost` for poll state, adoption, temperature, and failure callbacks.
 - [ ] Move Handy connect/disconnect implementation into the controller.
 - [ ] Move Handy script setup and upload lifecycle into the controller.
 - [ ] Preserve cancellation, stale-client rejection, and disconnect teardown behavior.

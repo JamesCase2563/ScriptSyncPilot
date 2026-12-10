@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -163,6 +163,64 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
+
+    DevicePollSnapshot IHandyDevicePollHost.CapturePollSnapshot() => new(
+        _offsetEditVersion,
+        _strokeEditVersion,
+        _offsetSlider.IsBeingAdjusted,
+        _strokeSlider.IsBeingAdjusted,
+        _hasDeviceSlider,
+        _offsetWriteCts is not null,
+        _strokeWriteCts is not null,
+        _offsetWriteFailed,
+        _strokeWriteFailed,
+        _lastDeviceOffset,
+        _lastDeviceStroke);
+
+    void IHandyDevicePollHost.AdoptOffset(int value, bool changedExternally)
+    {
+        _offsetSlider.SetValues(value, 0);
+        UpdateOffsetLabel();
+        _settings.DeviceOffsetMs = value;
+        _offsetState.Text = changedExternally ? "changed by another app" : "applied";
+        _offsetInitialReadFailed = false;
+    }
+
+    void IHandyDevicePollHost.AdoptStroke(HandyApiClient.SliderStroke value, bool changedExternally)
+    {
+        _strokeSlider.SetValues(DeviceControlLogic.FromRelativeStroke(value.Min), DeviceControlLogic.FromRelativeStroke(value.Max));
+        _settings.StrokeMinPercent = _strokeSlider.LowerValue;
+        _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
+        _strokeState.Text = changedExternally ? "changed by another app" : "applied";
+        _strokeInitialReadFailed = false;
+        _strokeMinAbsolute = value.MinAbsolute;
+        _strokeMaxAbsolute = value.MaxAbsolute;
+        UpdateStrokeLabel();
+    }
+
+    void IHandyDevicePollHost.MarkOffsetApplied() => _offsetState.Text = "applied";
+    void IHandyDevicePollHost.MarkStrokeApplied() => _strokeState.Text = "applied";
+    void IHandyDevicePollHost.MarkOffsetUnknown() => _offsetState.Text = "device values unknown";
+    void IHandyDevicePollHost.MarkStrokeUnknown() => _strokeState.Text = "device values unknown";
+
+    void IHandyDevicePollHost.UpdateTemperature(DeviceTemperatureBand band, double? temperature)
+    {
+        _temperatureBand = band;
+        _temperatureValue.Text = temperature is double value
+            ? $"Motor {value:F1} °C"
+            : "Motor -- °C (unavailable)";
+    }
+
+    void IHandyDevicePollHost.ReportPollFailure(string endpoint, Exception error, int failureCount)
+    {
+        if (failureCount == 1) Log($"Device value polling failed: {endpoint}: {error.Message}");
+        if (failureCount >= 3)
+        {
+            if (endpoint == "hstp/offset" && !_offsetWriteFailed) _offsetState.Text = "device values unknown";
+            if (endpoint == "slider/stroke" && !_strokeWriteFailed) _strokeState.Text = "device values unknown";
+        }
+    }
+    void IHandyDevicePollHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
     {
@@ -1369,159 +1427,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         }
     }
 
-    private Task PollDeviceValuesAsync() => SessionController.PollDeviceValuesAsync(PollDeviceValuesCoreAsync);
-
-    private async Task PollDeviceValuesCoreAsync()
-    {
-        var client = _handy;
-        if (client is null || !IsCurrentPollClient(client)) return;
-
-        var offsetVersion = _offsetEditVersion;
-        var strokeVersion = _strokeEditVersion;
-        var endpoint = "hstp/offset";
-        try
-        {
-            var offset = await client.GetOffsetAsync(_lifetimeCts.Token);
-            if (!IsCurrentPollClient(client)) return;
-            _pollFailureCounts.Remove(endpoint);
-            var mayApplyOffset = DeviceControlLogic.ShouldApplyPolledValue(
-                offsetVersion, _offsetEditVersion, _offsetWriteCts is not null || _offsetWriteFailed,
-                _offsetWriteInFlight, _offsetSlider.IsBeingAdjusted);
-            var canAdoptOffset = mayApplyOffset
-                                 && (!_offsetInitialReadFailed || offsetVersion == _offsetInitialReadEditVersion);
-            if (_lastDeviceOffset is int previousOffset && previousOffset != offset && canAdoptOffset)
-            {
-                _offsetSlider.SetValues(offset, 0);
-                UpdateOffsetLabel();
-                _settings.DeviceOffsetMs = offset;
-                _offsetState.Text = "changed by another app";
-                Log($"Device offset changed externally: {previousOffset} -> {offset} ms.");
-            }
-            else if (_lastDeviceOffset is null && canAdoptOffset)
-            {
-                _offsetSlider.SetValues(offset, 0);
-                UpdateOffsetLabel();
-                _settings.DeviceOffsetMs = offset;
-                _offsetState.Text = "applied";
-                _offsetInitialReadFailed = false;
-            }
-            else if (_lastDeviceOffset == offset && mayApplyOffset && !_offsetWriteFailed
-                     && _offsetState.Text == "device values unknown")
-            {
-                _offsetState.Text = "applied";
-            }
-            if (canAdoptOffset) _lastDeviceOffset = offset;
-
-            if (_hasDeviceSlider)
-            {
-                if (!IsCurrentPollClient(client)) return;
-                endpoint = "slider/stroke";
-                var stroke = await client.GetStrokeAsync(_lifetimeCts.Token);
-                if (!IsCurrentPollClient(client)) return;
-                _pollFailureCounts.Remove(endpoint);
-                var mayApplyStroke = DeviceControlLogic.ShouldApplyPolledValue(
-                    strokeVersion, _strokeEditVersion, _strokeWriteCts is not null || _strokeWriteFailed,
-                    _strokeWriteInFlight, _strokeSlider.IsBeingAdjusted);
-                var canAdoptStroke = mayApplyStroke
-                                     && (!_strokeInitialReadFailed || strokeVersion == _strokeInitialReadEditVersion);
-                if (_lastDeviceStroke is { } previousStroke
-                    && (previousStroke.Min != stroke.Min || previousStroke.Max != stroke.Max) && canAdoptStroke)
-                {
-                    _strokeSlider.SetValues(
-                        DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max));
-                    _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-                    _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
-                    _strokeState.Text = "changed by another app";
-                    Log($"Device stroke changed externally: {previousStroke.Min:P0}-{previousStroke.Max:P0} -> {stroke.Min:P0}-{stroke.Max:P0}.");
-                }
-                else if (_lastDeviceStroke is null && canAdoptStroke)
-                {
-                    _strokeSlider.SetValues(
-                        DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max));
-                    _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-                    _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
-                    _strokeState.Text = "applied";
-                    _strokeInitialReadFailed = false;
-                }
-                else if (_lastDeviceStroke is { } knownStroke
-                         && knownStroke.Min == stroke.Min && knownStroke.Max == stroke.Max
-                         && mayApplyStroke && !_strokeWriteFailed && _strokeState.Text == "device values unknown")
-                {
-                    _strokeState.Text = "applied";
-                }
-                if (canAdoptStroke)
-                {
-                    _lastDeviceStroke = stroke;
-                    _strokeMinAbsolute = stroke.MinAbsolute;
-                    _strokeMaxAbsolute = stroke.MaxAbsolute;
-                    UpdateStrokeLabel();
-                }
-            }
-
-            _devicePollTick++;
-            if (_hasDeviceSlider && _devicePollTick % 3 == 0)
-            {
-                if (!IsCurrentPollClient(client)) return;
-                endpoint = "slider/state";
-                await UpdateTemperatureAsync(client);
-                if (!IsCurrentPollClient(client)) return;
-                _pollFailureCounts.Remove(endpoint);
-            }
-        }
-        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or ObjectDisposedException or OperationCanceledException)
-        {
-            if (!IsCurrentPollClient(client)) return;
-            var failureCount = _pollFailureCounts.GetValueOrDefault(endpoint) + 1;
-            _pollFailureCounts[endpoint] = failureCount;
-            if (failureCount == 1)
-            {
-                Log($"Device value polling failed: {endpoint}: {ex.Message}");
-            }
-            if (endpoint == "slider/state")
-            {
-                _temperatureValue.Text = "Motor -- °C (unavailable)";
-                _temperatureValue.ForeColor = SystemColors.ControlText;
-                _temperatureValue.BackColor = SystemColors.Control;
-                _temperatureBand = DeviceTemperatureBand.Normal;
-            }
-            if (failureCount >= 3)
-            {
-                if (endpoint == "hstp/offset" && !_offsetWriteFailed) _offsetState.Text = "device values unknown";
-                if (endpoint == "slider/stroke" && !_strokeWriteFailed) _strokeState.Text = "device values unknown";
-            }
-        }
-        finally { }
-    }
-
-    private bool IsCurrentPollClient(HandyApiClient client) =>
-        ReferenceEquals(_handy, client) && !_handyDisconnecting && !_isClosing && !_lifetimeCts.IsCancellationRequested;
-
-    private async Task UpdateTemperatureAsync(HandyApiClient client)
-    {
-        if (!IsCurrentPollClient(client)) return;
-        var state = await client.GetSliderStateAsync(_lifetimeCts.Token);
-        if (!IsCurrentPollClient(client)) return;
-        var temperature = state.MotorTemperature;
-        var trigger = _temperatureHighTrigger ?? 75;
-        var hysteresis = _temperatureHysteresis ?? 10;
-        var previousBand = _temperatureBand;
-        _temperatureBand = DeviceControlLogic.GetTemperatureBand(previousBand, temperature, trigger, hysteresis);
-
-        _temperatureValue.Text = _temperatureBand switch
-        {
-            DeviceTemperatureBand.Hot => $"Motor {temperature:F1} °C (High)",
-            DeviceTemperatureBand.Warm => $"Motor {temperature:F1} °C (Warm)",
-            _ => $"Motor {temperature:F1} °C"
-        };
-        _temperatureValue.ForeColor = _temperatureBand == DeviceTemperatureBand.Warm ? Color.DarkGoldenrod : SystemColors.ControlText;
-        _temperatureValue.BackColor = _temperatureBand == DeviceTemperatureBand.Hot ? Color.MistyRose : SystemColors.Control;
-        if (previousBand != _temperatureBand)
-            Log($"Motor temperature state: {previousBand} -> {_temperatureBand} ({temperature:F1} °C, trigger {trigger:F1} °C).");
-        await Task.CompletedTask;
-    }
+    private Task PollDeviceValuesAsync() => SessionController.PollDeviceValuesAsync(this);
 
     private double _lastKnownPos;
     private readonly Stopwatch _sincePosUpdate = Stopwatch.StartNew();

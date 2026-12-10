@@ -188,6 +188,103 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
+    public async Task PollDeviceValuesAsync(IHandyDevicePollHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (DevicePollBusy || Handy is null || !DeviceControlsSupported || HandyDisconnecting || IsClosing) return;
+        DevicePollBusy = true;
+        if (!await DeviceCommandGate.WaitAsync(0)) { DevicePollBusy = false; return; }
+
+        var client = Handy;
+        var snapshot = host.CapturePollSnapshot();
+        var offsetVersion = snapshot.OffsetEditVersion;
+        var strokeVersion = snapshot.StrokeEditVersion;
+        var endpoint = "hstp/offset";
+        try
+        {
+            var offset = await client.GetOffsetAsync(LifetimeCts.Token);
+            if (!IsCurrentPollClient(client)) return;
+            PollFailureCounts.Remove(endpoint);
+            var mayApplyOffset = DeviceControlLogic.ShouldApplyPolledValue(
+                offsetVersion, host.CapturePollSnapshot().OffsetEditVersion,
+                OffsetWriteCts is not null || OffsetWriteFailed, OffsetWriteInFlight,
+                host.CapturePollSnapshot().OffsetBeingAdjusted);
+            var current = host.CapturePollSnapshot();
+            var canAdoptOffset = mayApplyOffset
+                && (!OffsetInitialReadFailed || offsetVersion == snapshot.OffsetEditVersion);
+            if (canAdoptOffset)
+            {
+                var changed = current.LastDeviceOffset is int previous && previous != offset;
+                host.AdoptOffset(offset, changed);
+                LastDeviceOffset = offset;
+            }
+            else if (current.LastDeviceOffset == offset && mayApplyOffset && !OffsetWriteFailed)
+            {
+                host.MarkOffsetApplied();
+            }
+
+            if (HasDeviceSlider && IsCurrentPollClient(client))
+            {
+                endpoint = "slider/stroke";
+                var stroke = await client.GetStrokeAsync(LifetimeCts.Token);
+                if (!IsCurrentPollClient(client)) return;
+                PollFailureCounts.Remove(endpoint);
+                current = host.CapturePollSnapshot();
+                var mayApplyStroke = DeviceControlLogic.ShouldApplyPolledValue(
+                    strokeVersion, current.StrokeEditVersion,
+                    StrokeWriteCts is not null || StrokeWriteFailed, StrokeWriteInFlight,
+                    current.StrokeBeingAdjusted);
+                var canAdoptStroke = mayApplyStroke
+                    && (!StrokeInitialReadFailed || strokeVersion == snapshot.StrokeEditVersion);
+                if (canAdoptStroke)
+                {
+                    var changed = current.LastDeviceStroke is { } previous
+                        && (previous.Min != stroke.Min || previous.Max != stroke.Max);
+                    host.AdoptStroke(stroke, changed);
+                    LastDeviceStroke = stroke;
+                    StrokeMinAbsolute = stroke.MinAbsolute;
+                    StrokeMaxAbsolute = stroke.MaxAbsolute;
+                }
+                else if (current.LastDeviceStroke is { } known
+                         && known.Min == stroke.Min && known.Max == stroke.Max
+                         && mayApplyStroke && !StrokeWriteFailed)
+                {
+                    host.MarkStrokeApplied();
+                }
+            }
+
+            DevicePollTick++;
+            if (HasDeviceSlider && DevicePollTick % 3 == 0 && IsCurrentPollClient(client))
+            {
+                endpoint = "slider/state";
+                var state = await client.GetSliderStateAsync(LifetimeCts.Token);
+                if (!IsCurrentPollClient(client)) return;
+                PollFailureCounts.Remove(endpoint);
+                var temperature = state.MotorTemperature;
+                var band = DeviceControlLogic.GetTemperatureBand(
+                    TemperatureBand, temperature, TemperatureHighTrigger ?? 75, TemperatureHysteresis ?? 10);
+                TemperatureBand = band;
+                host.UpdateTemperature(band, temperature);
+            }
+        }
+        catch (OperationCanceledException) when (LifetimeCts.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (!IsCurrentPollClient(client)) return;
+            var failureCount = PollFailureCounts.GetValueOrDefault(endpoint) + 1;
+            PollFailureCounts[endpoint] = failureCount;
+            host.ReportPollFailure(endpoint, ex, failureCount);
+        }
+        finally
+        {
+            DeviceCommandGate.Release();
+            DevicePollBusy = false;
+        }
+    }
+
+    private bool IsCurrentPollClient(HandyApiClient client) =>
+        ReferenceEquals(Handy, client) && !HandyDisconnecting && !IsClosing && !LifetimeCts.IsCancellationRequested;
+
     private async Task WriteStrokeAfterDebounceAsync(HandyApiClient client, int minimum, int maximum, CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;

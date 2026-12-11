@@ -67,7 +67,7 @@
 - [x] Move disconnect drain and timeout handling into the controller.
 - [x] Move deferred teardown and client disposal into the controller.
 - [x] Make disconnect idempotent and safe during shutdown.
-- [ ] Preserve device-stop behavior when an installed script belongs to the disconnecting client.
+- [x] Preserve device-stop behavior when an installed script belongs to the disconnecting client.
 - [ ] Add focused tests for normal, timed-out, canceled, and repeated disconnects.
 
 ### M4.7. Complete device lifecycle cleanup

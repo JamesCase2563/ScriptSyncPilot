@@ -97,6 +97,20 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsFalse(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, CancellationToken.None));
     }
 
+    [TestMethod]
+    public void DisconnectStopsDeviceOnlyForTheClientWithInstalledScript()
+    {
+        var installed = new HandyApiClient("installed");
+        var replacement = new HandyApiClient("replacement");
+
+        Assert.IsTrue(HandySyncSessionController.ShouldStopDeviceOnDisconnect(installed, installed));
+        Assert.IsFalse(HandySyncSessionController.ShouldStopDeviceOnDisconnect(installed, replacement));
+        Assert.IsFalse(HandySyncSessionController.ShouldStopDeviceOnDisconnect(installed, null));
+
+        installed.Dispose();
+        replacement.Dispose();
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,

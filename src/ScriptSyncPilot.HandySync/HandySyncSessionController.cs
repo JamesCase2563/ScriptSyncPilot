@@ -272,13 +272,16 @@ internal sealed class HandySyncSessionController : IDisposable
         StrokeWriteCts = null;
 
         var client = Handy;
-        var shouldStopDevice = client is not null && ReferenceEquals(InstalledScriptClient, client);
+        var shouldStopDevice = ShouldStopDeviceOnDisconnect(InstalledScriptClient, client);
         ReplaceHandyClient(null);
         InstalledScriptClient = null;
         InstalledScriptVersion = -1;
         client?.CancelPendingRequests();
         return new(client, shouldStopDevice);
     }
+
+    public static bool ShouldStopDeviceOnDisconnect(HandyApiClient? installedClient, HandyApiClient? disconnectingClient) =>
+        disconnectingClient is not null && ReferenceEquals(installedClient, disconnectingClient);
 
     public async Task<DisconnectDrainResult> DrainDisconnectAsync(TimeSpan timeout)
     {

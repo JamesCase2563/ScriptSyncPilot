@@ -62,6 +62,7 @@
 
 ### M4.6. Move disconnect and teardown
 
+- [x] Define `IHandyDisconnectHost` for disconnecting, completed, pending, and failure UI updates.
 - [ ] Move disconnect initiation and pending-request cancellation into the controller.
 - [ ] Move disconnect drain and timeout handling into the controller.
 - [ ] Move deferred teardown and client disposal into the controller.

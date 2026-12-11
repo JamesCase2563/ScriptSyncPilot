@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -252,6 +252,16 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
     void IHandyConnectionHost.ReportConnectionFailure(string status) => SetStatus(status);
     void IHandyConnectionHost.Log(string message) => Log(message);
+
+    void IHandyDisconnectHost.SetDisconnectingState()
+    {
+        _handyDisconnecting = true;
+        _connectButton.Enabled = false;
+        _disconnectButton.Enabled = false;
+    }
+    void IHandyDisconnectHost.SetDisconnectCompletedState(string status) => CompleteDisconnectUiState(teardownPending: false);
+    void IHandyDisconnectHost.SetDisconnectPendingState() => CompleteDisconnectUiState(teardownPending: true);
+    void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
 
     internal bool EnterMinimalMode()
     {

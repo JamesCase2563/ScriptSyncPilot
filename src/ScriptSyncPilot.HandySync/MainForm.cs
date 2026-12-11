@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost, IHandyPlaybackHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -262,6 +262,20 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyDisconnectHost.SetDisconnectCompletedState(string status) => CompleteDisconnectUiState(teardownPending: false);
     void IHandyDisconnectHost.SetDisconnectPendingState() => CompleteDisconnectUiState(teardownPending: true);
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
+
+    void IHandyPlaybackHost.SetPlaybackAttached(bool attached) => _mpvAttached = attached;
+    void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause)
+    {
+        _attachMpvButton.Enabled = canAttach && !_isClosing;
+        _detachMpvButton.Enabled = canDetach && !_isClosing;
+        _playVideoButton.Enabled = canPlay;
+        _pauseVideoButton.Enabled = canPause;
+    }
+    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => _waveform.SetPlayhead(seconds);
+    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => _waveform.SetMediaDuration(seconds);
+    void IHandyPlaybackHost.SetPlaybackSpeed(double? speed) => SetStatus(speed is double value ? $"Playing ({value:0.##}x)" : "Player rate unknown");
+    void IHandyPlaybackHost.SetPlaybackFailure(string status) => SetStatus(status);
+    void IHandyPlaybackHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
     {

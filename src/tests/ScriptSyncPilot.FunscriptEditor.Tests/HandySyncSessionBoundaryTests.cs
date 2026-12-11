@@ -116,7 +116,7 @@ public sealed class HandySyncSessionBoundaryTests
     {
         using var controller = CreateController();
         var client = new HandyApiClient("normal");
-        controller.Handy = client;
+        controller.ReplaceHandyClient(client);
 
         var preparation = controller.BeginDisconnect();
 
@@ -142,7 +142,7 @@ public sealed class HandySyncSessionBoundaryTests
     public void CanceledShutdownStillClearsCurrentClient()
     {
         using var controller = CreateController();
-        controller.Handy = new HandyApiClient("canceled");
+        controller.ReplaceHandyClient(new HandyApiClient("canceled"));
         controller.IsClosing = true;
         controller.LifetimeCts.Cancel();
 
@@ -156,7 +156,7 @@ public sealed class HandySyncSessionBoundaryTests
     public void RepeatedDisconnectPreparationIsIdempotent()
     {
         using var controller = CreateController();
-        controller.Handy = new HandyApiClient("repeated");
+        controller.ReplaceHandyClient(new HandyApiClient("repeated"));
 
         var first = controller.BeginDisconnect();
         var second = controller.BeginDisconnect();
@@ -172,7 +172,7 @@ public sealed class HandySyncSessionBoundaryTests
         using var controller = CreateController();
         var original = new HandyApiClient("original");
         var replacement = new HandyApiClient("replacement");
-        controller.Handy = original;
+        controller.ReplaceHandyClient(original);
 
         Assert.IsTrue(controller.IsCurrentHandyClient(original));
         controller.ReplaceHandyClient(replacement);
@@ -197,6 +197,43 @@ public sealed class HandySyncSessionBoundaryTests
     }
 
     [TestMethod]
+    public async Task LateFirmwareReadCannotEnableControlsForReplacementClient()
+    {
+        using var controller = CreateController();
+        using var transport = new DelayedFirmwareHandler();
+        using var original = new HandyApiClient("old", transport, new Uri("https://example.test/api/"));
+        var host = new TestConnectionHost();
+        controller.ReplaceHandyClient(original);
+
+        var validation = controller.ValidateFirmwareAndGateAsync(host, original);
+        await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        controller.ReplaceHandyClient(new HandyApiClient("replacement"));
+        transport.Complete.TrySetResult();
+
+        Assert.IsFalse(await validation.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.IsFalse(controller.DeviceControlsSupported);
+        Assert.IsNull(host.LastLog);
+        Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
+    }
+
+    private sealed class DelayedFirmwareHandler : System.Net.Http.HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Complete.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent("""{"result":{"fw_version":"4.3.0","fw_status":0}}""")
+            };
+        }
+    }
+
+    [TestMethod]
     public void PlaybackContextRejectsStaleSessionAndClient()
     {
         using var controller = CreateController();
@@ -206,7 +243,7 @@ public sealed class HandySyncSessionBoundaryTests
         using var currentClient = new HandyApiClient("current");
         using var staleClient = new HandyApiClient("stale");
         controller.Mpv = currentSession;
-        controller.Handy = currentClient;
+        controller.ReplaceHandyClient(currentClient);
 
         Assert.IsTrue(controller.IsCurrentPlaybackContext(currentSession, currentClient, host));
         Assert.IsFalse(controller.IsCurrentPlaybackContext(staleSession, currentClient, host));
@@ -219,7 +256,7 @@ public sealed class HandySyncSessionBoundaryTests
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,
         () => Task.FromResult(false), () => Task.CompletedTask,
-        _ => Task.CompletedTask, _ => { }, (_, _) => { });
+        _ => Task.CompletedTask);
 
     private sealed class TestView : IHandySyncSessionView
     {

@@ -15,16 +15,16 @@ public sealed class DeviceSliderControlTests
     [TestMethod]
     public void FirmwareGateRequiresVersionFourAndNotUpdateRequired()
     {
-        Assert.IsTrue(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0+dcee7e58", 0));
-        Assert.IsTrue(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0", 1));
-        Assert.IsTrue(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("5.0.0", 0));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("3.9.0", 0));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0", 2));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0", 3));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0", -1));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("unknown", 0));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported(null, 0));
-        Assert.IsFalse(ScriptSyncPilot.HandySync.MainForm.IsDeviceControlsFirmwareSupported("4.3.0", null));
+        Assert.IsTrue(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0+dcee7e58", 0));
+        Assert.IsTrue(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0", 1));
+        Assert.IsTrue(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("5.0.0", 0));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("3.9.0", 0));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0", 2));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0", 3));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0", -1));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("unknown", 0));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported(null, 0));
+        Assert.IsFalse(ScriptSyncPilot.HandySync.HandySyncSessionController.IsDeviceControlsFirmwareSupported("4.3.0", null));
     }
 
     [TestMethod]
@@ -265,15 +265,15 @@ public sealed class DeviceSliderControlTests
         using var form = new ScriptSyncPilot.HandySync.MainForm();
         using var handler = new StrokeWriteHandler();
         using var client = new HandyApiClient("test-key", handler, new Uri("https://example.test/api/"));
-        SetPrivateField(form, "_handy", client);
-        SetPrivateField(form, "_deviceControlsSupported", true);
-        SetPrivateField(form, "_hasDeviceSlider", true);
+        form.SessionController.ReplaceHandyClient(client);
+        form.SessionController.DeviceControlsSupported = true;
+        form.SessionController.HasDeviceSlider = true;
         var slider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
 
         slider.SetValues(10, 90);
-        InvokePrivate(form, "ScheduleStrokeWrite");
+        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
         slider.SetValues(25, 75);
-        InvokePrivate(form, "ScheduleStrokeWrite");
+        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
 
         var wait = Stopwatch.StartNew();
         while (handler.WriteCount == 0 && wait.Elapsed < TimeSpan.FromSeconds(3))
@@ -291,16 +291,16 @@ public sealed class DeviceSliderControlTests
         using var form = new ScriptSyncPilot.HandySync.MainForm();
         using var handler = new ConnectReadHandler();
         using var client = new HandyApiClient("test-key", handler, new Uri("https://example.test/api/"));
-        SetPrivateField(form, "_handy", client);
-        SetPrivateField(form, "_deviceControlsSupported", true);
-        SetPrivateField(form, "_hasDeviceSlider", true);
+        form.SessionController.ReplaceHandyClient(client);
+        form.SessionController.DeviceControlsSupported = true;
+        form.SessionController.HasDeviceSlider = true;
         var settings = (AppSettings)GetPrivateField(form, "_settings")!;
         settings.DeviceOffsetMs = -500;
         settings.StrokeMinPercent = 0;
         settings.StrokeMaxPercent = 100;
 
-        InvokePrivateTask(form, "ReadAndAdoptDeviceControlsAsync", client).GetAwaiter().GetResult();
-        ((System.Windows.Forms.Timer)GetPrivateField(form, "_devicePollTimer")!).Stop();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.DevicePollTimer.Stop();
 
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
@@ -319,15 +319,15 @@ public sealed class DeviceSliderControlTests
         using var form = new ScriptSyncPilot.HandySync.MainForm();
         using var handler = new DelayedConnectReadHandler();
         using var client = new HandyApiClient("test-key", handler, new Uri("https://example.test/api/"));
-        SetPrivateField(form, "_handy", client);
-        SetPrivateField(form, "_deviceControlsSupported", true);
-        SetPrivateField(form, "_hasDeviceSlider", true);
+        form.SessionController.ReplaceHandyClient(client);
+        form.SessionController.DeviceControlsSupported = true;
+        form.SessionController.HasDeviceSlider = true;
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
         offsetSlider.Enabled = false;
         strokeSlider.Enabled = false;
 
-        var adoption = InvokePrivateTask(form, "ReadAndAdoptDeviceControlsAsync", client);
+        var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client);
         var wait = Stopwatch.StartNew();
         while (!handler.OffsetReadStarted.Task.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(3))
         {
@@ -353,7 +353,7 @@ public sealed class DeviceSliderControlTests
         Assert.AreEqual(80, strokeSlider.UpperValue);
         Assert.IsTrue(offsetSlider.Enabled);
         Assert.IsTrue(strokeSlider.Enabled);
-        ((System.Windows.Forms.Timer)GetPrivateField(form, "_devicePollTimer")!).Stop();
+        form.SessionController.DevicePollTimer.Stop();
     }
 
     [TestMethod]
@@ -387,19 +387,6 @@ public sealed class DeviceSliderControlTests
         if (field is not null) return field.GetValue(target);
         return target.GetType().GetProperty(name, PrivateInstance)?.GetValue(target);
     }
-
-    private static void SetPrivateField(object target, string name, object? value)
-    {
-        var field = target.GetType().GetField(name, PrivateInstance);
-        if (field is not null) { field.SetValue(target, value); return; }
-        target.GetType().GetProperty(name, PrivateInstance)?.SetValue(target, value);
-    }
-
-    private static void InvokePrivate(object target, string name) =>
-        target.GetType().GetMethod(name, PrivateInstance)!.Invoke(target, null);
-
-    private static Task InvokePrivateTask(object target, string name, params object[] arguments) =>
-        (Task)target.GetType().GetMethod(name, PrivateInstance)!.Invoke(target, arguments)!;
 
     private sealed class ConnectReadHandler : HttpMessageHandler
     {

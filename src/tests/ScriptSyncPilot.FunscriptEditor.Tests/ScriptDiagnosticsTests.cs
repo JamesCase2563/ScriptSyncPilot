@@ -45,14 +45,13 @@ public sealed class ScriptDiagnosticsTests
             using var client = new HandyApiClient(Secret, handler, new Uri("https://example.test/api/"));
             using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(), _ => client);
             _ = form.Handle;
-            SetField(form, "_handy", client);
+            form.SessionController.ReplaceHandyClient(client);
 
-            var check = (Task)form.GetType().GetMethod("CheckDeviceFirmwareAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [client])!;
+            var check = form.SessionController.ValidateFirmwareAndGateAsync(form, client);
             Complete(check);
 
             Assert.AreEqual(1, requestCount, "Hardware logging should reuse the firmware info request.");
-            Assert.AreEqual(controlsSupported, GetField<bool>(form, "_deviceControlsSupported"));
+            Assert.AreEqual(controlsSupported, form.SessionController.DeviceControlsSupported);
             var visible = GetField<TextBox>(form, "_log").Text;
             var persistent = File.ReadAllText(logPath);
             foreach (var log in new[] { visible, persistent })
@@ -71,7 +70,7 @@ public sealed class ScriptDiagnosticsTests
                     Assert.IsFalse(log.Contains("Device hardware:", StringComparison.Ordinal));
                 }
             }
-            SetField(form, "_handy", null);
+            form.SessionController.ReplaceHandyClient(null);
         }
         finally
         {
@@ -99,10 +98,9 @@ public sealed class ScriptDiagnosticsTests
         using var client = new HandyApiClient(Secret, handler, new Uri("https://example.test/api/"));
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(), _ => client);
         _ = form.Handle;
-        SetField(form, "_handy", client);
+        form.SessionController.ReplaceHandyClient(client);
 
-        var check = (Task)form.GetType().GetMethod("CheckDeviceFirmwareAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [client])!;
+        var check = form.SessionController.ValidateFirmwareAndGateAsync(form, client);
         Complete(check);
 
         var log = GetField<TextBox>(form, "_log").Text;
@@ -112,7 +110,7 @@ public sealed class ScriptDiagnosticsTests
         Assert.IsFalse(log.Contains("\r\nforged log entry", StringComparison.Ordinal));
         Assert.IsFalse(log.Contains(new string('F', 81), StringComparison.Ordinal));
         AssertSafe(log);
-        SetField(form, "_handy", null);
+        form.SessionController.ReplaceHandyClient(null);
     }
 
     [DataTestMethod]
@@ -242,14 +240,14 @@ public sealed class ScriptDiagnosticsTests
             using var client = new HandyApiClient(Secret, device, hostingHandler: hosting);
             using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(), _ => client);
             _ = form.Handle;
-            SetField(form, "_handy", client);
+            form.SessionController.ReplaceHandyClient(client);
             var script = new Funscript();
             SetField(form, "_script", script);
-            InvokeInstall(form, client);
-            Assert.IsTrue(ReferenceEquals(client, GetField<object>(form, "_installedScriptClient")));
+            Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(form, client));
+            Assert.IsTrue(ReferenceEquals(client, form.SessionController.InstalledScriptClient));
 
             SetField(form, "_script", new Funscript());
-            SetField(form, "_scriptVersion", 1L);
+            form.SessionController.ScriptVersion = 1L;
             replacing = true;
             var replacement = (Task)form.GetType().GetMethod("ReSetupScriptAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null)!;
@@ -265,7 +263,7 @@ public sealed class ScriptDiagnosticsTests
                 StringAssert.Contains(visible, "Could not push new script to device:");
                 StringAssert.Contains(persistent, "Could not push new script to device:");
             }
-            SetField(form, "_handy", null);
+            form.SessionController.ReplaceHandyClient(null);
         }
         finally
         {
@@ -274,13 +272,6 @@ public sealed class ScriptDiagnosticsTests
             var directory = Path.GetDirectoryName(logPath)!;
             if (Directory.Exists(directory)) Directory.Delete(directory);
         }
-    }
-
-    private static void InvokeInstall(object form, HandyApiClient client)
-    {
-        var task = (Task)form.GetType().GetMethod("EnsureCurrentScriptInstalledAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [client, CancellationToken.None])!;
-        Complete(task);
     }
 
     private static void Complete(Task task)

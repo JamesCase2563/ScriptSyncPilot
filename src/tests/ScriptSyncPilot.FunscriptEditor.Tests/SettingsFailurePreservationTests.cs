@@ -173,9 +173,9 @@ public sealed class SettingsFailurePreservationTests
         _ = form.Handle;
         showError = message =>
         {
-            Assert.IsFalse(GetField<bool>(form, "_isClosing"),
+            Assert.IsFalse(form.SessionController.IsClosing,
                 "Closing must be cancelled before the error dialog can pump messages.");
-            Assert.IsFalse(GetField<CancellationTokenSource>(form, "_lifetimeCts").IsCancellationRequested);
+            Assert.IsFalse(form.SessionController.LifetimeCts.IsCancellationRequested);
             errors.Add(message);
             Application.DoEvents();
         };
@@ -190,8 +190,8 @@ public sealed class SettingsFailurePreservationTests
             Assert.IsFalse(form.IsDisposed);
             Assert.AreEqual(attempt, saves);
             Assert.AreEqual(attempt, errors.Count);
-            Assert.IsFalse(GetField<bool>(form, "_isClosing"));
-            Assert.IsFalse(GetField<CancellationTokenSource>(form, "_lifetimeCts").IsCancellationRequested);
+            Assert.IsFalse(form.SessionController.IsClosing);
+            Assert.IsFalse(form.SessionController.LifetimeCts.IsCancellationRequested);
         }
     }
 

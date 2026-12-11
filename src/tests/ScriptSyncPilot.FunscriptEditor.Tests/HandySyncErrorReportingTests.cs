@@ -47,7 +47,7 @@ public sealed class HandySyncErrorReportingTests
 
         Assert.AreEqual("Handy error; see log", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text, "Handy error: connected failed: 503.");
-        Assert.IsNull(GetField<object?>(form, "_handy"));
+        Assert.IsNull(form.SessionController.Handy);
     }
 
     [STATestMethod]

@@ -72,7 +72,7 @@ public sealed class PlaybackSpeedCommandTests
         originalHttp.Dispose();
         SetPrivateField(client, "_http", http);
         SetPrivateField(form, "_mpv", session);
-        SetPrivateField(form, "_handy", client);
+        form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         ((DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!).SetValues(350, 0);
         _ = form.Handle;
@@ -125,11 +125,11 @@ public sealed class PlaybackSpeedCommandTests
         ((HttpClient)GetPrivateField(client, "_http")!).Dispose();
         SetPrivateField(client, "_http", http);
         SetPrivateField(form, "_mpv", session);
-        SetPrivateField(form, "_handy", client);
+        form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         Observe(session, "pause", "false");
         Observe(session, "speed", "1");
-        var gate = (SemaphoreSlim)GetPrivateField(form, "_deviceCommandGate")!;
+        var gate = form.SessionController.DeviceCommandGate;
         gate.Wait();
         var seek = InvokeHandyTask(form, "OnMpvPositionChangedAsync", session, 100.0);
         Assert.IsFalse(seek.IsCompleted);

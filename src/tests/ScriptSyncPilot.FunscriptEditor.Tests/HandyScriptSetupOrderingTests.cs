@@ -71,8 +71,8 @@ public sealed class HandyScriptSetupOrderingTests
             Assert.AreEqual(2, uploads.Count);
             Assert.AreNotEqual(uploads.ElementAt(0), uploads.ElementAt(1), "The selected scripts must have distinct CSV payloads.");
             CollectionAssert.AreEqual(new[] { "https://example.test/script-2.csv" }, setups.ToArray());
-            Assert.AreEqual(2L, GetField<long>(form, "_installedScriptVersion"));
-            Assert.AreSame(client, GetField<object>(form, "_installedScriptClient"));
+            Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
+            Assert.AreSame(client, form.SessionController.InstalledScriptClient);
             Assert.IsTrue(GetField<bool>(form, "_hsspReady"));
             CollectionAssert.AreEqual(new[] { "stop", "upload", "stop", "upload", "setup:https://example.test/script-2.csv" }, trace.ToArray());
         }
@@ -142,8 +142,8 @@ public sealed class HandyScriptSetupOrderingTests
             CollectionAssert.AreEqual(
                 new[] { "https://example.test/script-1.csv", "https://example.test/script-2.csv" },
                 setups.ToArray());
-            Assert.AreEqual(2L, GetField<long>(form, "_installedScriptVersion"));
-            Assert.AreSame(client, GetField<object>(form, "_installedScriptClient"));
+            Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
+            Assert.AreSame(client, form.SessionController.InstalledScriptClient);
             Assert.IsTrue(GetField<bool>(form, "_hsspReady"));
             CollectionAssert.AreEqual(new[]
             {
@@ -162,12 +162,12 @@ public sealed class HandyScriptSetupOrderingTests
     {
         var form = new HandyForm(new AppSettings(), _ => client, _ => { }, _ => { });
         _ = form.Handle;
-        SetField(form, "_handy", client);
-        SetField(form, "_installedScriptClient", client);
-        SetField(form, "_installedScriptVersion", 0L);
+        form.SessionController.ReplaceHandyClient(client);
+        form.SessionController.InstalledScriptClient = client;
+        form.SessionController.InstalledScriptVersion = 0L;
         SetField(form, "_hsspReady", false);
         Invoke(form, "LoadScript", firstScriptPath);
-        Assert.AreEqual(1L, GetField<long>(form, "_scriptVersion"));
+        Assert.AreEqual(1L, form.SessionController.ScriptVersion);
         SetField(form, "_hsspReady", true);
         return form;
     }

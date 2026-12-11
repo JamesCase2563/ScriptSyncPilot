@@ -1,20 +1,11 @@
 namespace ScriptSyncPilot.HandySync;
 
-internal sealed record DevicePollSnapshot(
-    int OffsetEditVersion,
-    int StrokeEditVersion,
-    bool OffsetBeingAdjusted,
-    bool StrokeBeingAdjusted,
-    bool HasDeviceSlider,
-    bool OffsetWritePending,
-    bool StrokeWritePending,
-    bool OffsetWriteFailed,
-    bool StrokeWriteFailed,
-    int? LastDeviceOffset,
-    HandyApiClient.SliderStroke? LastDeviceStroke);
+internal readonly record struct DevicePollSnapshot(bool OffsetBeingAdjusted, bool StrokeBeingAdjusted);
 
 internal interface IHandyDevicePollHost
 {
+    void EnableDeviceControls(bool hasSlider);
+    void ShowSliderSettings(HandyApiClient.SliderSettings? settings);
     DevicePollSnapshot CapturePollSnapshot();
     void AdoptOffset(int value, bool changedExternally);
     void AdoptStroke(HandyApiClient.SliderStroke value, bool changedExternally);

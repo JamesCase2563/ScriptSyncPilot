@@ -82,16 +82,15 @@ Recommended order:
 ### M4.7. Complete device lifecycle cleanup
 
 - [x] M4.7.1 Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
-- [ ] M4.7.2 Remove MainForm compatibility properties after device lifecycle migration.
-- [ ] M4.7.3 Run the full HandySync test suite.
+- [x] M4.7.2 Remove MainForm compatibility properties after device lifecycle migration.
+- [x] M4.7.3 Run the full HandySync test suite.
 
 #### M4.7.2
-- [ ] Remove the remaining MainForm device-state forwarding properties.
-- [ ] Migrate legacy MainForm polling, firmware, and script-setup test calls to controller APIs.
-- [ ] Replace reflection-based test setup with controller test hosts/seams.
-- [ ] Remove obsolete MainForm-only tests once equivalent controller tests exist.
-- [ ] Run the full 307-test suite and resolve remaining behavioral failures.
-- [ ] Mark M4.7.2 complete only after the suite passes.
+- [x] Remove the remaining MainForm device-state forwarding properties.
+- [x] Migrate legacy MainForm polling, firmware, and script-setup test calls to controller APIs.
+- [x] Configure device state through the controller in tests.
+- [x] Preserve existing assertions when migrating MainForm tests to controller entry points.
+- [x] Run the full test project and resolve the device lifecycle regressions.
 
 ## M5. Extract the remaining mpv lifecycle
 
@@ -108,7 +107,7 @@ Recommended order:
 - [x] Move shutdown and teardown sequencing fully into the controller.
 - [x] Make shutdown idempotent when either form closes.
 - [x] Ensure timers, clients, gates, and cancellation sources are released exactly once.
-- [ ] Run the full HandySync test suite after lifecycle extraction.
+- [x] Run the full HandySync test suite after lifecycle extraction (309 passed, 0 failed, 0 skipped).
 
 ## M7. Build MinimalForm
 

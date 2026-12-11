@@ -68,12 +68,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private bool _allowClose { get => SessionController.AllowClose; set => SessionController.AllowClose = value; }
     private CancellationTokenSource _lifetimeCts => SessionController.LifetimeCts;
     private readonly MinimalModeStateMachine _minimalMode = new();
+    private MinimalForm? _minimalForm;
     private readonly HandySyncSessionState _sessionState = new();
     private HandySyncSessionController? _sessionController;
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
 
     internal bool IsMinimalMode => _minimalMode.IsMinimal;
+    internal MinimalForm? MinimalView => _minimalForm;
     internal HandySyncSessionState SessionState => _sessionState;
     internal HandySyncSessionController SessionController =>
         _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
@@ -104,6 +106,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _offsetSlider.SetValues(milliseconds, 0);
         _settings.DeviceOffsetMs = milliseconds;
         UpdateOffsetLabel();
+        PublishSessionState();
     }
     void IHandySyncSessionHost.ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke)
     {
@@ -111,6 +114,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _settings.StrokeMinPercent = _strokeSlider.LowerValue;
         _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
         UpdateStrokeLabel();
+        PublishSessionState();
     }
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
@@ -127,11 +131,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
+    bool IHandySyncSessionView.IsAdjustingOffset => _offsetSlider.IsBeingAdjusted;
+    bool IHandySyncSessionView.IsAdjustingStroke => _strokeSlider.IsBeingAdjusted;
 
     void IHandyDevicePollHost.EnableDeviceControls(bool hasSlider)
     {
         _offsetSlider.Enabled = true;
         _strokeSlider.Enabled = hasSlider;
+        PublishSessionState();
     }
 
     void IHandyDevicePollHost.ShowSliderSettings(HandyApiClient.SliderSettings? settings) =>
@@ -148,6 +155,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         UpdateOffsetLabel();
         _settings.DeviceOffsetMs = value;
         _offsetState.Text = changedExternally ? "changed by another app" : "applied";
+        PublishSessionState();
     }
 
     void IHandyDevicePollHost.AdoptStroke(HandyApiClient.SliderStroke value, bool changedExternally)
@@ -157,6 +165,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
         _strokeState.Text = changedExternally ? "changed by another app" : "applied";
         UpdateStrokeLabel();
+        PublishSessionState();
     }
 
     void IHandyDevicePollHost.MarkOffsetApplied() => _offsetState.Text = "applied";
@@ -194,6 +203,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     {
         _connectButton.Enabled = canConnect && !_isClosing;
         _disconnectButton.Enabled = canDisconnect && !_isClosing;
+        PublishSessionState();
     }
     void IHandyConnectionHost.SetHandyReady(bool ready)
     {
@@ -209,6 +219,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _offsetState.Text = stateText;
             _strokeState.Text = stateText;
         }
+        PublishSessionState();
     }
     void IHandyConnectionHost.ReportConnectionFailure(string status) => SetStatus(status);
     void IHandyConnectionHost.Log(string message) => Log(message);
@@ -218,12 +229,17 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _hsspReady = false;
         _connectButton.Enabled = false;
         _disconnectButton.Enabled = false;
+        PublishSessionState();
     }
     void IHandyDisconnectHost.SetDisconnectCompletedState(string status) => CompleteDisconnectUiState(teardownPending: false);
     void IHandyDisconnectHost.SetDisconnectPendingState() => CompleteDisconnectUiState(teardownPending: true);
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
     bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
-    void IHandyShutdownHost.SetShutdownStartedState() => _isClosing = true;
+    void IHandyShutdownHost.SetShutdownStartedState()
+    {
+        _isClosing = true;
+        PublishSessionState();
+    }
     void IHandyShutdownHost.SetShutdownPendingState() => Log("Shutdown is waiting for in-flight session work to finish.");
     void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
     void IHandyShutdownHost.SetShutdownCompletedState() { }
@@ -232,18 +248,25 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
     bool IHandyPlaybackHost.HasScript => _script is not null;
     bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
-    void IHandyPlaybackHost.SetMpvAttachInProgress(bool inProgress) => _mpvAttachInProgress = inProgress;
+    void IHandyPlaybackHost.SetMpvAttachInProgress(bool inProgress) => UpdateView(() => _mpvAttachInProgress = inProgress);
     void IHandyPlaybackHost.SetMpvSessionAttached(bool attached, bool paused)
     {
-        _mpvAttached = attached;
-        SetStatus(paused ? "Video attached (paused)" : _hsspReady ? "Playing" : "Video playing (Handy not ready)");
+        UpdateView(() =>
+        {
+            _mpvAttached = attached;
+            SetStatus(paused ? "Video attached (paused)" : _hsspReady ? "Playing" : "Video playing (Handy not ready)");
+        });
     }
-    void IHandyPlaybackHost.SetMpvSessionDisconnected() => _mpvAttached = false;
-    void IHandyPlaybackHost.SetMpvDetaching(bool detaching) => _mpvDetaching = detaching;
+    void IHandyPlaybackHost.SetMpvSessionDisconnected()
+    {
+        _mpvAttached = false;
+        UpdateView(() => PublishSessionState());
+    }
+    void IHandyPlaybackHost.SetMpvDetaching(bool detaching) => UpdateView(() => _mpvDetaching = detaching);
     bool IHandyPlaybackHost.PlaybackReady => _hsspReady;
     void IHandyPlaybackHost.SetPlaybackReady(bool ready) => _hsspReady = ready;
-    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => _waveform.SetPlayhead(seconds);
-    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => _waveform.SetMediaDuration(seconds);
+    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdateView(() => _waveform.SetPlayhead(seconds));
+    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdateView(() => _waveform.SetMediaDuration(seconds));
     void IHandyPlaybackHost.SetPlaybackSpeed(double? speed) => SetStatus(speed is double value ? $"Playing ({value:0.##}x)" : "Player rate unknown");
     void IHandyPlaybackHost.SetPlaybackFailure(string status) => SetStatus(status);
     long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
@@ -264,20 +287,39 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             SessionController.ReleaseDeviceCommandGate(client);
         }
     }
-    Task IHandyPlaybackHost.OnMpvPauseChangedAsync(MpvSession session, bool paused) => OnMpvPauseChangedAsync(session, paused);
-    void IHandyPlaybackHost.OnMpvPositionChanged(MpvSession session, double seconds) => _ = OnMpvPositionChangedAsync(session, seconds);
+    Task IHandyPlaybackHost.OnMpvPauseChangedAsync(MpvSession session, bool paused) => SessionController.HandleMpvPauseChangedAsync(this, session, paused);
+    void IHandyPlaybackHost.OnMpvPositionChanged(MpvSession session, double seconds) => _ = SessionController.HandleMpvPositionChangedAsync(this, session, seconds);
     void IHandyPlaybackHost.OnMpvDurationChanged(MpvSession session, double seconds) => OnMpvDurationChanged(session, seconds);
-    void IHandyPlaybackHost.OnMpvSpeedChanged(MpvSession session) => OnMpvSpeedChanged(session);
-    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => OnMpvDisconnected(session);
-    Task IHandyPlaybackHost.DetachMpvAsync() => DetachMpvAsync();
+    void IHandyPlaybackHost.OnMpvSpeedChanged(MpvSession session) => _ = SessionController.HandleMpvSpeedChangedAsync(this, session);
+    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => UpdateView(() =>
+    {
+        if (ReferenceEquals(SessionController.Mpv, session)) _ = SessionController.DetachMpvAsync();
+    });
+    Task IHandyPlaybackHost.DetachMpvAsync() => SessionController.DetachMpvAsync();
     void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause)
     {
-        _attachMpvButton.Enabled = canAttach && !_isClosing;
-        _detachMpvButton.Enabled = canDetach && !_isClosing;
-        _playVideoButton.Enabled = canPlay;
-        _pauseVideoButton.Enabled = canPause;
+        UpdateView(() =>
+        {
+            _attachMpvButton.Enabled = canAttach && !_isClosing;
+            _detachMpvButton.Enabled = canDetach && !_isClosing;
+            _playVideoButton.Enabled = canPlay;
+            _pauseVideoButton.Enabled = canPause;
+            PublishSessionState();
+        });
     }
     void IHandyPlaybackHost.Log(string message) => Log(message);
+
+    private void UpdateView(Action update)
+    {
+        if (IsDisposed || Disposing) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => UpdateView(update)); }
+            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
+            return;
+        }
+        update();
+    }
 
     internal bool EnterMinimalMode()
     {
@@ -285,13 +327,26 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (!_minimalMode.Enter(new MinimalModeSnapshot(Bounds, WindowState, TopMost, ContainsFocus)))
             return false;
 
-        TopMost = true;
+        _minimalForm ??= new MinimalForm(this, SessionController);
+        _minimalForm.StartPosition = FormStartPosition.Manual;
+        var area = Screen.FromControl(this).WorkingArea;
+        _minimalForm.Location = new Point(
+            Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - _minimalForm.Width)),
+            Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - _minimalForm.Height)));
+        PublishSessionState();
+        Hide();
+        _minimalForm.TopMost = true;
+        _minimalForm.Show(this);
+        _minimalForm.Activate();
         return true;
     }
 
     internal bool ExitMinimalMode()
     {
         if (!_minimalMode.Exit(out var snapshot)) return false;
+        _minimalForm?.Hide();
+        if (_minimalForm is not null) _minimalForm.TopMost = false;
+        Show();
         RestoreWindowSnapshot(snapshot);
         return true;
     }
@@ -303,6 +358,17 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             Bounds = snapshot.Bounds;
         WindowState = snapshot.WindowState;
         if (snapshot.HadFocus && CanFocus) Focus();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _minimalForm?.Dispose();
+            _sessionController?.DetachView(this);
+            _sessionController?.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     internal MainForm(AppSettings settings, Func<string, HandyApiClient> createHandyClient,
@@ -418,6 +484,17 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         Controls.Add(_waveform);
         Controls.Add(buttons);
         Controls.Add(layout);
+        var viewMenu = new ToolStripMenuItem("View");
+        var minimalCommand = new ToolStripMenuItem("Minimal always-on-top mode")
+        {
+            ShortcutKeys = Keys.Control | Keys.Shift | Keys.M
+        };
+        minimalCommand.Click += (_, _) => EnterMinimalMode();
+        viewMenu.DropDownItems.Add(minimalCommand);
+        var menu = new MenuStrip();
+        menu.Items.Add(viewMenu);
+        MainMenuStrip = menu;
+        Controls.Add(menu);
 
         _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync((IHandyPlaybackHost)this);
         _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);
@@ -448,7 +525,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         {
             if (_allowClose) return;
             e.Cancel = true;
-            _minimalMode.Reset(out var ignoredMinimalModeSnapshot);
             if (_isClosing) return;
             _isClosing = true;
 
@@ -471,6 +547,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
                 catch (SettingsException ex)
                 {
                     _isClosing = false;
+                    PublishSessionState();
                     _reportSettingsError($"Settings not saved: {ex.Message}");
                     return;
                 }
@@ -497,7 +574,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
                 Close();
             }
         };
-        FormClosed += (_, _) => _sessionController.Dispose();
+        FormClosed += (_, _) =>
+        {
+            _minimalMode.Reset(out _);
+            _sessionController.Dispose();
+        };
+        PublishSessionState();
     }
 
     private void Log(string message)
@@ -562,10 +644,20 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     {
         _sessionState.Publish(new HandySyncSessionViewState(
             _mpvAttached && SessionController.Mpv is not null,
-            SessionController.Handy is not null && !SessionController.HandyDisconnecting,
+            SessionController.Handy is not null && _disconnectButton.Enabled && !SessionController.HandyDisconnecting,
             _mpvAttached && SessionController.Mpv is { IsPaused: false },
             _isClosing,
-            status ?? _status.Text));
+            status ?? _status.Text)
+        {
+            OffsetMilliseconds = _offsetSlider.LowerValue,
+            StrokeMinimumPercent = _strokeSlider.LowerValue,
+            StrokeMaximumPercent = _strokeSlider.UpperValue,
+            CanEditOffset = _offsetSlider.Enabled && !_isClosing && !SessionController.HandyDisconnecting,
+            CanEditStroke = _strokeSlider.Enabled && !_isClosing && !SessionController.HandyDisconnecting,
+            CanToggleAttachment = (_attachMpvButton.Enabled || _detachMpvButton.Enabled) && !_isClosing,
+            CanToggleConnection = (_connectButton.Enabled || _disconnectButton.Enabled) && !_isClosing,
+            CanTogglePlayback = (_playVideoButton.Enabled || _pauseVideoButton.Enabled) && !_isClosing
+        });
     }
 
     private void ReportSettingsErrorInline(string message)

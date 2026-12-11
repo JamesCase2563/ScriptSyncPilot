@@ -102,18 +102,18 @@
 
 ## M7. Build MinimalForm
 
-- [ ] Add a separate `MinimalForm` owned by the main application window.
-- [ ] Keep MainForm and MinimalForm as views; neither owns session lifecycle.
-- [ ] Show the horizontal Offset slider without a numeric value label.
-- [ ] Show the vertical Stroke Range slider without a numeric value label.
-- [ ] Keep the sliders in their existing directions.
-- [ ] Add self-drawn red/green status circles.
-- [ ] Display `Attached`/`Detached` beside the first indicator.
-- [ ] Display `Connected`/`Disconnected` beside the second indicator.
-- [ ] Display `Playing`/`Paused` beside the third indicator.
-- [ ] Add an obvious way to leave minimal mode.
-- [ ] Set `TopMost` only for MinimalForm while minimal mode is active.
-- [ ] Keep MinimalForm synchronized with shared session state.
+- [x] Add a separate `MinimalForm` owned by the main application window.
+- [x] Keep MainForm and MinimalForm as views of the same session; route compact commands through the shared controller and application shutdown through the existing host.
+- [x] Show the horizontal Offset slider without a numeric value label.
+- [x] Show the vertical Stroke Range slider without a numeric value label.
+- [x] Keep the sliders in their existing directions.
+- [x] Add self-drawn red/green status circles.
+- [x] Display `Attached`/`Detached` beside the first indicator.
+- [x] Display `Connected`/`Disconnected` beside the second indicator.
+- [x] Display `Playing`/`Paused` beside the third indicator.
+- [x] Add an obvious way to leave minimal mode.
+- [x] Set `TopMost` only for MinimalForm while minimal mode is active.
+- [x] Keep MinimalForm synchronized with shared session state, including slider values and command availability.
 
 ## M8. Integrate and verify
 

@@ -296,8 +296,10 @@ public sealed class HandyApiTimeoutTests
             handler.Release.TrySetResult();
             Assert.IsTrue(drain.Wait(TimeSpan.FromSeconds(2)), "Late transport cleanup must not require the disposed UI context.");
         }
-        Assert.IsTrue(SpinWait.SpinUntil(() => gate.CurrentCount == 1 && handler.Disposed.Task.IsCompleted,
-            TimeSpan.FromSeconds(2)));
+        Assert.IsTrue(form.SessionController.DisposalCompleted.Wait(TimeSpan.FromSeconds(2)),
+            "Controller disposal must drain the command gate without requiring the disposed UI.");
+        Assert.IsTrue(handler.Disposed.Task.IsCompleted);
+        Assert.ThrowsException<ObjectDisposedException>(() => gate.Wait(0));
     }
 
     [STATestMethod]

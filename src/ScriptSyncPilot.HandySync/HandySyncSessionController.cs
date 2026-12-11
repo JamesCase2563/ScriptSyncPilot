@@ -85,13 +85,16 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly object _shutdownGate = new();
     private Task<HandySyncShutdownResult>? _shutdownTask;
     private int _disposed;
+    internal Task DisposalCompleted { get; private set; } = Task.CompletedTask;
 
     public void AttachPlaybackHost(IHandyPlaybackHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
         if (ReferenceEquals(_playbackHost, host)) return;
+        var firstHost = _playbackHost is null;
         _playbackHost = host;
-        SyncTimer.Tick += async (_, _) => await SynchronizePlaybackAsync(host);
+        if (firstHost)
+            SyncTimer.Tick += async (_, _) => await SynchronizePlaybackAsync(_playbackHost);
     }
 
     public bool TryCreateHandyClient(IHandyConnectionHost host, out HandyApiClient? client)
@@ -533,7 +536,7 @@ internal sealed class HandySyncSessionController : IDisposable
     public async Task AttachMpvAsync(IHandyPlaybackHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (Mpv is not null || _mpvAttachInProgress) return;
+        if (IsClosing || Mpv is not null || _mpvAttachInProgress || _mpvDetaching) return;
         if (!host.HasScript)
         {
             host.Log("Cannot attach to mpv: load a funscript first.");
@@ -545,12 +548,15 @@ internal sealed class HandySyncSessionController : IDisposable
         _mpvAttachInProgress = true;
         host.SetMpvAttachInProgress(true);
         host.SetPlaybackControls(false, false, false, false);
+        var attachFailed = false;
         await SessionTransitionGate.WaitAsync();
         try
         {
             host.SetPlaybackFailure("Attaching to mpv video…");
             var session = new MpvSession();
             Mpv = session;
+            _lastKnownPosition = session.PositionSeconds;
+            _sincePositionUpdate.Restart();
             session.PauseChanged += paused => _ = HandleMpvPauseChangedAsync(host, session, paused);
             session.PositionChanged += seconds => _ = HandleMpvPositionChangedAsync(host, session, seconds);
             session.DurationChanged += seconds => { if (ReferenceEquals(Mpv, session)) host.OnMpvDurationChanged(session, seconds); };
@@ -563,14 +569,16 @@ internal sealed class HandySyncSessionController : IDisposable
             SyncTimer.Start();
             host.SetPlaybackControls(false, true, session.IsPaused, !session.IsPaused);
             if (host.PlaybackReady && !session.IsPaused)
-                await host.OnMpvPauseChangedAsync(session, false);
+                await HandleMpvPauseChangedAsync(host, session, false);
         }
         catch (Exception ex) when (ex is IOException or TaskCanceledException or ArgumentException)
         {
             if (IsClosing || host.IsPlaybackClosing) return;
             host.Log("Could not attach to mpv; check that it is running and the configured IPC pipe is available.");
-            await DetachMpvAsync(host, stopDevice: false);
-            host.SetPlaybackFailure("mpv attach failed; see log");
+            attachFailed = true;
+            Mpv?.Dispose();
+            Mpv = null;
+            host.SetMpvSessionDisconnected();
         }
         finally
         {
@@ -579,9 +587,10 @@ internal sealed class HandySyncSessionController : IDisposable
             host.SetMpvAttachInProgress(false);
             host.SetPlaybackControls(Mpv is null, Mpv is not null, Mpv?.IsPaused == true, Mpv is not null && Mpv.IsPaused == false);
         }
+        if (attachFailed) host.SetPlaybackFailure("mpv attach failed; see log");
     }
 
-    public Task AttachMpvAsync() => _attachMpv();
+    public Task AttachMpvAsync() => _playbackHost is { } host ? AttachMpvAsync(host) : _attachMpv();
     public async Task HandleMpvPositionChangedAsync(IHandyPlaybackHost host, MpvSession session, double position)
     {
         if (!ReferenceEquals(Mpv, session)) return;
@@ -601,7 +610,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 if (!IsCurrentPlaybackContext(session, client, host)) return;
                 await client.HsspPlayAsync(host.DeviceTimeMs(position), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
-            finally { DeviceCommandGate.Release(); }
+            finally { ReleaseDeviceCommandGate(client); }
             if (IsCurrentPlaybackContext(session, client, host)) host.Log($"Seek detected, resynced at {position:F1}s.");
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
@@ -625,7 +634,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 if (!IsCurrentPlaybackContext(session, client, host)) return;
                 await client.HsspSyncTimeAsync(host.DeviceTimeMs(session.PositionSeconds), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
-            finally { DeviceCommandGate.Release(); }
+            finally { ReleaseDeviceCommandGate(client); }
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         { ReportPlaybackFailure(host, session, client, "Synchronization failed", ex, generation); }
@@ -646,7 +655,7 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         ArgumentNullException.ThrowIfNull(host);
         var session = Mpv;
-        if (session is null || !ReferenceEquals(session, Mpv) || session.IsPaused == paused || _videoTransportPending) return;
+        if (IsClosing || _mpvAttachInProgress || _mpvDetaching || session is null || session.IsPaused == paused || _videoTransportPending) return;
         _videoTransportPending = true;
         host.SetPlaybackControls(false, true, false, false);
         try
@@ -660,6 +669,7 @@ internal sealed class HandySyncSessionController : IDisposable
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
         {
+            if (IsClosing || !ReferenceEquals(Mpv, session)) return;
             var action = paused ? "pause" : "play";
             host.Log($"Could not {action} mpv video; the player may have disconnected.");
             _playbackFailureStatus = $"mpv {action} failed; player state may be unknown";
@@ -673,11 +683,10 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
-    private async Task HandleMpvPauseChangedAsync(IHandyPlaybackHost host, MpvSession session, bool paused)
+    internal async Task HandleMpvPauseChangedAsync(IHandyPlaybackHost host, MpvSession session, bool paused)
     {
-        if (!ReferenceEquals(Mpv, session)) return;
-        _videoTransportPending = false;
-        host.SetPlaybackControls(false, true, session.IsPaused, !session.IsPaused);
+        if (IsClosing || !ReferenceEquals(Mpv, session)) return;
+        host.SetPlaybackControls(false, true, !_videoTransportPending && session.IsPaused, !_videoTransportPending && !session.IsPaused);
         var client = Handy;
         if (!host.PlaybackReady || client is null)
         {
@@ -713,7 +722,7 @@ internal sealed class HandySyncSessionController : IDisposable
                     host.SetPlaybackFailure("Playing");
                 }
             }
-            finally { DeviceCommandGate.Release(); }
+            finally { ReleaseDeviceCommandGate(client); }
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {
@@ -732,7 +741,7 @@ internal sealed class HandySyncSessionController : IDisposable
     public async Task DetachMpvAsync(IHandyPlaybackHost host, bool stopDevice = true)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (_mpvDetaching) return;
+        if (IsClosing || _mpvDetaching) return;
         Interlocked.Increment(ref _playbackTransitionGeneration);
         _mpvDetaching = true;
         host.SetMpvDetaching(true);
@@ -765,7 +774,8 @@ internal sealed class HandySyncSessionController : IDisposable
             if (!IsClosing && !host.IsPlaybackClosing)
             {
                 SetPlaybackReady(host, stopDevice && client is not null && ReferenceEquals(Handy, client));
-                host.SetPlaybackFailure(host.ConsumePlaybackFailureStatus() ?? (host.PlaybackReady ? "Handy ready" : "Idle"));
+                host.SetPlaybackFailure(_playbackFailureStatus ?? host.ConsumePlaybackFailureStatus() ?? (host.PlaybackReady ? "Handy ready" : "Idle"));
+                _playbackFailureStatus = null;
             }
         }
         finally
@@ -777,7 +787,7 @@ internal sealed class HandySyncSessionController : IDisposable
     }
 
     private static void SetPlaybackReady(IHandyPlaybackHost host, bool ready) => host.SetPlaybackReady(ready);
-    public Task DetachMpvAsync() => _detachMpv();
+    public Task DetachMpvAsync() => _playbackHost is { } host ? DetachMpvAsync(host) : _detachMpv();
 
     public Task<HandySyncShutdownResult> ShutdownAsync(
         IHandyShutdownHost shutdownHost,
@@ -856,11 +866,13 @@ internal sealed class HandySyncSessionController : IDisposable
     }
     public Task<bool> ConnectHandyAsync() => _connectHandy();
     public Task DisconnectHandyAsync() => _disconnectHandy();
-    public Task SetVideoPausedAsync(bool paused) => _setVideoPaused(paused);
+    public Task SetVideoPausedAsync(bool paused) =>
+        _playbackHost is { } host ? SetVideoPausedAsync(host, paused) : _setVideoPaused(paused);
     public void SetOffset(int milliseconds)
     {
         OffsetEditVersion++;
         OffsetWriteFailed = false;
+        Host.ApplyAcceptedOffset(milliseconds);
         ScheduleOffsetWrite(milliseconds);
     }
     public void SetStrokeRange(int minimumPercent, int maximumPercent)
@@ -869,6 +881,11 @@ internal sealed class HandySyncSessionController : IDisposable
         StrokeWriteFailed = false;
         StrokeMinAbsolute = null;
         StrokeMaxAbsolute = null;
+        Host.ApplyAcceptedStrokeRange(new HandyApiClient.SliderStroke
+        {
+            Min = DeviceControlLogic.ToRelativeStroke(minimumPercent),
+            Max = DeviceControlLogic.ToRelativeStroke(maximumPercent)
+        });
         ScheduleStrokeWrite(minimumPercent, maximumPercent);
     }
 
@@ -952,7 +969,7 @@ internal sealed class HandySyncSessionController : IDisposable
             var mayApplyOffset = DeviceControlLogic.ShouldApplyPolledValue(
                 offsetVersion, OffsetEditVersion,
                 OffsetWriteCts is not null || OffsetWriteFailed, OffsetWriteInFlight,
-                host.CapturePollSnapshot().OffsetBeingAdjusted);
+                host.CapturePollSnapshot().OffsetBeingAdjusted || _views.Any(view => view.IsAdjustingOffset));
             var canAdoptOffset = mayApplyOffset
                 && (!OffsetInitialReadFailed || offsetVersion == OffsetInitialReadEditVersion);
             if (canAdoptOffset && LastDeviceOffset != offset)
@@ -978,7 +995,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 var mayApplyStroke = DeviceControlLogic.ShouldApplyPolledValue(
                     strokeVersion, StrokeEditVersion,
                     StrokeWriteCts is not null || StrokeWriteFailed, StrokeWriteInFlight,
-                    adjusting.StrokeBeingAdjusted);
+                    adjusting.StrokeBeingAdjusted || _views.Any(view => view.IsAdjustingStroke));
                 var canAdoptStroke = mayApplyStroke
                     && (!StrokeInitialReadFailed || strokeVersion == StrokeInitialReadEditVersion);
                 if (canAdoptStroke)
@@ -1235,7 +1252,7 @@ internal sealed class HandySyncSessionController : IDisposable
         LifetimeCts.Cancel();
         // Deferred disconnect and detach can outlive the window. Their finally
         // blocks must be able to release their permits before disposal.
-        _ = DisposeAfterOperationsAsync();
+        DisposalCompleted = DisposeAfterOperationsAsync();
     }
 
     private async Task DisposeAfterOperationsAsync()

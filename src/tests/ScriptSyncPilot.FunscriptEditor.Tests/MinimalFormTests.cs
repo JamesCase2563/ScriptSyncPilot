@@ -1,0 +1,217 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Forms;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ScriptSyncPilot.HandySync;
+using HandyForm = ScriptSyncPilot.HandySync.MainForm;
+
+namespace ScriptSyncPilot.FunscriptEditor.Tests;
+
+[TestClass]
+public sealed class MinimalFormTests
+{
+    [STATestMethod]
+    public void RepeatedModeSwitchesReuseViewAndPreserveNormalWindow()
+    {
+        using var main = CreateMain();
+        main.Show();
+        var originalBounds = main.Bounds;
+        var controller = main.SessionController;
+        for (var iteration = 0; iteration < 3; iteration++)
+        {
+            Assert.IsTrue(main.EnterMinimalMode());
+            Assert.IsFalse(main.EnterMinimalMode());
+            var minimal = main.MinimalView!;
+            Assert.AreSame(main, minimal.Owner);
+            Assert.IsTrue(minimal.TopMost);
+            Assert.IsFalse(main.TopMost);
+            Assert.IsFalse(main.Visible);
+            Assert.IsTrue(minimal.Visible);
+            Assert.IsTrue(main.ExitMinimalMode());
+            Assert.IsFalse(main.ExitMinimalMode());
+            Assert.IsTrue(main.Visible);
+            Assert.IsFalse(minimal.Visible);
+            Assert.IsFalse(minimal.TopMost);
+            Assert.AreEqual(originalBounds, main.Bounds);
+            Assert.AreSame(controller, main.SessionController);
+            Assert.AreSame(minimal, main.MinimalView);
+        }
+    }
+
+    [STATestMethod]
+    public void CompactSlidersShareValuesWithMainViewAndKeepTheirOrientation()
+    {
+        using var main = CreateMain();
+        main.Show();
+        var controller = main.SessionController;
+        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        controller.SetOffset(140);
+        controller.SetStrokeRange(20, 80);
+        main.EnterMinimalMode();
+        var sliders = Descendants(main.MinimalView!).OfType<DeviceSliderControl>().ToArray();
+        var offset = sliders.Single(slider => !slider.IsRange);
+        var stroke = sliders.Single(slider => slider.IsRange);
+        Assert.AreEqual(Orientation.Horizontal, offset.Orientation);
+        Assert.AreEqual(Orientation.Vertical, stroke.Orientation);
+        Assert.AreEqual(140, offset.LowerValue);
+        Assert.AreEqual(20, stroke.LowerValue);
+        Assert.AreEqual(80, stroke.UpperValue);
+
+        typeof(DeviceSliderControl).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(offset, [new KeyEventArgs(Keys.Right)]);
+        Assert.AreEqual(150, controller.State.Current.OffsetMilliseconds);
+        var normalOffset = Descendants(main).OfType<DeviceSliderControl>().Single(slider => !slider.IsRange);
+        Assert.AreEqual(150, normalOffset.LowerValue);
+        Assert.AreEqual(2, controller.OffsetEditVersion);
+
+        controller.SetStrokeRange(35, 65);
+        Assert.AreEqual(35, stroke.LowerValue);
+        Assert.AreEqual(65, stroke.UpperValue);
+        ((IHandyDevicePollHost)main).AdoptOffset(90, true);
+        Assert.AreEqual(90, offset.LowerValue);
+    }
+
+    [STATestMethod]
+    public void IndicatorsTrackPublishedStatesAndCompactViewContainsOnlyEssentialControls()
+    {
+        using var main = CreateMain();
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        var controls = Descendants(minimal).ToArray();
+        Assert.AreEqual(2, controls.OfType<DeviceSliderControl>().Count());
+        Assert.IsFalse(controls.Any(control => control is TextBox or Label or ScriptWaveformControl));
+        main.SessionController.State.Publish(new HandySyncSessionViewState(true, true, true, false, "Playing")
+        {
+            CanTogglePlayback = true, CanToggleAttachment = true, CanToggleConnection = true
+        });
+        var indicators = controls.OfType<StateCircleButton>().ToArray();
+        CollectionAssert.AreEquivalent(new[] { "Attached", "Connected", "Playing" }, indicators.Select(button => button.Text).ToArray());
+        Assert.IsTrue(indicators.All(button => button.AccessibleName == button.Text && button.Enabled));
+
+        main.SessionController.State.Publish(new HandySyncSessionViewState(false, false, false, false, "Idle"));
+        CollectionAssert.AreEquivalent(new[] { "Detached", "Disconnected", "Paused" }, indicators.Select(button => button.Text).ToArray());
+        Assert.IsTrue(indicators.All(button => !button.Enabled));
+        controls.OfType<Button>().Single(button => button.Text == "Full view").PerformClick();
+        Assert.IsFalse(main.IsMinimalMode);
+        Assert.IsTrue(main.Visible);
+    }
+
+    [STATestMethod]
+    public void ClosingMinimalViewUsesSharedShutdownAndSavesOnce()
+    {
+        var saves = 0;
+        using var main = CreateMain(() => saves++);
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        minimal.Close();
+        PumpUntil(() => main.IsDisposed);
+        Assert.AreEqual(1, saves);
+        Assert.IsTrue(minimal.IsDisposed);
+    }
+
+    [STATestMethod]
+    public void FailedSettingsSaveKeepsMinimalModeUsableForRetry()
+    {
+        var attempts = 0;
+        using var main = CreateMain(() =>
+        {
+            if (++attempts == 1) throw new SettingsException("test save failure");
+        });
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        minimal.Close();
+        Assert.IsFalse(main.IsDisposed);
+        Assert.IsTrue(main.IsMinimalMode);
+        Assert.IsTrue(minimal.Visible);
+        Assert.IsFalse(main.SessionController.IsClosing);
+        minimal.Close();
+        PumpUntil(() => main.IsDisposed);
+        Assert.AreEqual(2, attempts);
+    }
+
+    [STATestMethod]
+    public void CompactPlaybackActionsUseOneSharedMpvSession()
+    {
+        var pipeName = "ssp-minimal-" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var observations = 0;
+        var player = Task.Run(async () =>
+        {
+            await server.WaitForConnectionAsync(stop.Token);
+            using var reader = new StreamReader(server, Encoding.UTF8, leaveOpen: true);
+            using var writer = new StreamWriter(server, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            try
+            {
+                while (await reader.ReadLineAsync(stop.Token) is { } line)
+                {
+                    using var message = JsonDocument.Parse(line);
+                    var command = message.RootElement.GetProperty("command");
+                    if (command[0].GetString() == "observe_property") Interlocked.Increment(ref observations);
+                    if (command[0].GetString() == "set_property" && command[1].GetString() == "pause")
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+                        {
+                            @event = "property-change", name = "pause", data = command[2].GetBoolean()
+                        }));
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (IOException) { }
+        });
+        using var main = new HandyForm(new AppSettings { MpvIpcPipe = pipeName },
+            _ => throw new InvalidOperationException("Unexpected Handy connection"), _ => { }, _ => { });
+        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(main, new ScriptSyncPilot.Common.Funscript());
+        main.Show();
+        main.EnterMinimalMode();
+        var buttons = Descendants(main.MinimalView!).OfType<StateCircleButton>().ToArray();
+        buttons.Single(button => button.Text == "Detached").PerformClick();
+        PumpUntil(() => main.SessionController.State.Current.IsAttached && buttons.Single(button => button.Text == "Paused").Enabled);
+        var session = main.SessionController.Mpv;
+        buttons.Single(button => button.Text == "Paused").PerformClick();
+        PumpUntil(() => main.SessionController.State.Current.IsPlaying && buttons.Single(button => button.Text == "Playing").Enabled);
+        buttons.Single(button => button.Text == "Playing").PerformClick();
+        PumpUntil(() => !main.SessionController.State.Current.IsPlaying && buttons.Single(button => button.Text == "Paused").Enabled);
+        main.ExitMinimalMode();
+        main.EnterMinimalMode();
+        Assert.AreSame(session, main.SessionController.Mpv);
+        Assert.AreEqual(6, Volatile.Read(ref observations));
+        buttons.Single(button => button.Text == "Attached").PerformClick();
+        PumpUntil(() => main.SessionController.Mpv is null);
+        stop.Cancel();
+        PumpUntil(() => player.IsCompleted);
+        player.GetAwaiter().GetResult();
+    }
+
+    private static HandyForm CreateMain(Action? save = null) =>
+        new(new AppSettings(), _ => throw new InvalidOperationException("Unexpected device connection"),
+            _ => save?.Invoke(), _ => { });
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(3))
+        {
+            Application.DoEvents();
+            Thread.Sleep(1);
+        }
+        Assert.IsTrue(condition());
+    }
+}

@@ -42,7 +42,9 @@ The indicators are self-drawn red/green circles with state-dependent text beside
 
 ## Proposed behavior
 
-The HandySync MainForm gains a `Minimal mode` command, with a visible shortcut or normal-mode command to return. When enabled, the form switches to a compact layout containing only the two device sliders and the three state indicators, plus an obvious way to leave minimal mode. The full window returns after leaving minimal mode.
+HandySync MainForm provides View → Minimal always-on-top mode, with Ctrl+Shift+M as its shortcut. Entering the mode hides MainForm and shows its owned MinimalForm. The compact view contains the horizontal Offset slider, vertical Stroke Range slider, three status/action buttons, and a Full view button. Full view, Escape, or Ctrl+Shift+M restores MainForm.
+
+The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
 ## Form and shared-logic architecture
 
@@ -52,7 +54,7 @@ The HandySync MainForm gains a `Minimal mode` command, with a visible shortcut o
 
 The extraction is deliberately phased. First establish an `IHandySyncSessionHost` boundary for UI dispatch, settings, script access, status/log reporting, and control updates. Then move device lifecycle and script setup, followed by mpv lifecycle and synchronization, and finally shutdown/teardown. Each phase must preserve cancellation, stale-session rejection, and normal-mode behavior before the next phase begins.
 
-The form sets `TopMost = true` only while minimal mode is active. Entering and leaving the mode is idempotent, preserves the current form state, and does not create or destroy `MpvSession`, script history, or device state. The mode is cleared on close and is not persisted unless implementation evidence shows that persistence is useful and safe.
+MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains its captured window state. Entering and leaving the mode reuses the same compact view and shared session. Closing either window uses the application shutdown path, including settings-save retry. The mode is cleared on close and is not persisted.
 
 ## State and lifecycle
 
@@ -72,7 +74,7 @@ The form sets `TopMost = true` only while minimal mode is active. Entering and l
 
 ## Alternatives considered
 
-- A separate topmost utility window: rejected for the first implementation because it duplicates state and risks divergence from the editor session.
+- A separate owned topmost view is the selected design. Both forms share the controller and its published state.
 - Always-on-top as a global preference: rejected because it changes window behavior unexpectedly for normal editing.
 - OS-level pinning only: insufficient because it does not reduce the editor footprint.
 

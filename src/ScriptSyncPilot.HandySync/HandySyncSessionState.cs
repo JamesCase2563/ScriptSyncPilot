@@ -5,7 +5,17 @@ internal sealed record HandySyncSessionViewState(
     bool IsConnected,
     bool IsPlaying,
     bool IsClosing,
-    string Status);
+    string Status)
+{
+    public int OffsetMilliseconds { get; init; }
+    public int StrokeMinimumPercent { get; init; }
+    public int StrokeMaximumPercent { get; init; } = 100;
+    public bool CanEditOffset { get; init; }
+    public bool CanEditStroke { get; init; }
+    public bool CanToggleAttachment { get; init; }
+    public bool CanToggleConnection { get; init; }
+    public bool CanTogglePlayback { get; init; }
+}
 
 /// <summary>Read-only state contract shared by the normal and minimal forms.</summary>
 internal sealed class HandySyncSessionState

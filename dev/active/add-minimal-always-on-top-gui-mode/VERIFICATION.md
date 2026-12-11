@@ -64,6 +64,15 @@ Record the date, environment, exact command, and pass/fail count here. Do not cl
 
 ## Manual test matrix
 
+### M7 automated verification
+
+- Added six STA integration tests in `MinimalFormTests` covering repeated mode transitions, view reuse, window restoration, slider sharing and orientation, status labels and action availability, compact close, and settings-save retry.
+- Exercised compact attach/play/pause/detach against a simulated mpv named pipe, including preservation of the same session across mode transitions.
+- Updated the disposal regression to await controller resource disposal after the UI closes and late device transport drains.
+- Full test project passed with 315 tests, zero failures, and zero skipped tests using `dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal`.
+- Solution build passed with zero warnings and zero errors using `dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal`.
+- These checks ran on Windows on 2026-12-11. Manual checks with a physical Handy, actual mpv playback, other applications, and multiple display scale factors remain for M8.
+
 | Scenario | Expected result | Result |
 |---|---|---|
 | Enter minimal mode with video loaded | Compact window appears and stays above mpv/other windows | Pending |

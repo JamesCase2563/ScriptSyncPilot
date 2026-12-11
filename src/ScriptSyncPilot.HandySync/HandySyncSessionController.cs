@@ -54,6 +54,8 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly Action<int> _setOffset;
     private readonly Action<int, int> _setStrokeRange;
     private readonly List<IHandySyncSessionView> _views = [];
+    private readonly HashSet<HandyApiClient> _teardownClients = [];
+    private readonly object _teardownGate = new();
     private HandyConnectionState _connectionState = new(0, false, false, false, true, -1, "Idle", null);
 
     public HandySyncSessionController(
@@ -305,6 +307,15 @@ internal sealed class HandySyncSessionController : IDisposable
             DeviceCommandGate.Release();
             host.SetDisconnectCompletedState("Disconnected");
             return true;
+        }
+
+        lock (_teardownGate)
+        {
+            if (!_teardownClients.Add(client))
+            {
+                DeviceCommandGate.Release();
+                return true;
+            }
         }
 
         if (shouldStopDevice)

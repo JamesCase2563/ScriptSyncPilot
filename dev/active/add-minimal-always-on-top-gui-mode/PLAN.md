@@ -66,7 +66,7 @@
 - [x] Move disconnect initiation and pending-request cancellation into the controller.
 - [x] Move disconnect drain and timeout handling into the controller.
 - [x] Move deferred teardown and client disposal into the controller.
-- [ ] Make disconnect idempotent and safe during shutdown.
+- [x] Make disconnect idempotent and safe during shutdown.
 - [ ] Preserve device-stop behavior when an installed script belongs to the disconnecting client.
 - [ ] Add focused tests for normal, timed-out, canceled, and repeated disconnects.
 

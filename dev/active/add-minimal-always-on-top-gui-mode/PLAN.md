@@ -82,8 +82,9 @@ Recommended order:
 
 1. M5 — Extract mpv lifecycle.
 2. M6 — Complete controller-owned shutdown and teardown.
-3. M5.6 — Remove the remaining MainForm mpv lifecycle compatibility properties after M6.
-4. M4.7.2 — Remove remaining device-lifecycle compatibility properties.
+3. M4.7.2 — Remove remaining device-lifecycle compatibility properties.
+4. M5.6 — Remove the remaining MainForm mpv lifecycle compatibility properties.
+5. M6.5 — Run the full HandySync test suite after lifecycle extraction.
 5. M7 — Build MinimalForm.
 6. M8 — Integrate and verify.
 

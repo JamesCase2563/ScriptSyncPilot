@@ -31,7 +31,7 @@ public sealed class PlaybackSpeedCommandTests
         Assert.IsFalse(play.Enabled);
         Assert.IsFalse(pause.Enabled);
 
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         SetPrivateField(form, "_mpvAttached", true);
         typeof(HandyForm).GetMethod("UpdateVideoTransportButtons", PrivateInstance)!
             .Invoke(form, [session]);
@@ -71,7 +71,7 @@ public sealed class PlaybackSpeedCommandTests
         var originalHttp = (HttpClient)GetPrivateField(client, "_http")!;
         originalHttp.Dispose();
         SetPrivateField(client, "_http", http);
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         ((DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!).SetValues(350, 0);
@@ -124,7 +124,7 @@ public sealed class PlaybackSpeedCommandTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid/") };
         ((HttpClient)GetPrivateField(client, "_http")!).Dispose();
         SetPrivateField(client, "_http", http);
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         Observe(session, "pause", "false");

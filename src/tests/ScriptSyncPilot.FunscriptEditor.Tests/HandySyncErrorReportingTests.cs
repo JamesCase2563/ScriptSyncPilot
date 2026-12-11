@@ -89,7 +89,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual("mpv attach failed; see log", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text,
             "Could not attach to mpv; check that it is running and the configured IPC pipe is available.");
-        Assert.IsNull(GetField<object?>(form, "_mpv"));
+        Assert.IsNull(form.SessionController.Mpv);
     }
 
     [STATestMethod]
@@ -112,7 +112,7 @@ public sealed class HandySyncErrorReportingTests
         SetField(session, "_pipe", pipe);
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         _ = form.Handle;
         if (server is not null) server.Dispose();
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
@@ -150,7 +150,7 @@ public sealed class HandySyncErrorReportingTests
         typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, !paused);
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         SetField(form, "_mpvAttached", true);
         _ = form.Handle;
         if (server is not null) server.Dispose();
@@ -200,7 +200,7 @@ public sealed class HandySyncErrorReportingTests
         connection.GetAwaiter().GetResult();
         Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
 
-        var transitionGate = GetField<SemaphoreSlim>(form, "_sessionTransitionGate");
+        var transitionGate = form.SessionController.SessionTransitionGate;
         Assert.IsTrue(transitionGate.Wait(TimeSpan.FromSeconds(1)));
         try
         {
@@ -214,7 +214,7 @@ public sealed class HandySyncErrorReportingTests
         commandDrain.GetAwaiter().GetResult();
 
         var detachWait = System.Diagnostics.Stopwatch.StartNew();
-        while ((GetField<object?>(form, "_mpv") is not null || GetField<bool>(form, "_mpvDetaching"))
+        while ((form.SessionController.Mpv is not null || GetField<bool>(form, "_mpvDetaching"))
                && detachWait.Elapsed < TimeSpan.FromSeconds(5))
         {
             Application.DoEvents();
@@ -222,7 +222,7 @@ public sealed class HandySyncErrorReportingTests
         }
         Application.DoEvents();
 
-        Assert.IsNull(GetField<object?>(form, "_mpv"), "The Disconnected callback must complete automatic detach.");
+        Assert.IsNull(form.SessionController.Mpv, "The Disconnected callback must complete automatic detach.");
         Assert.IsFalse(GetField<bool>(form, "_mpvDetaching"));
         Assert.AreEqual("mpv play failed; player state may be unknown", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text,

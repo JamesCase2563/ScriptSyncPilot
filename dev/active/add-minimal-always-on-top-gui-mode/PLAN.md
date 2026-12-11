@@ -99,7 +99,7 @@ Recommended order:
 - [x] Move play/pause and transport commands into the controller.
 - [x] Move seek, synchronization, and playback-state publication into the controller.
 - [x] Preserve stale-session rejection and transition ordering.
-- [ ] Remove MainForm mpv lifecycle compatibility properties.
+- [x] Remove MainForm mpv lifecycle compatibility properties.
 
 ## M6. Complete shared shutdown ownership
 

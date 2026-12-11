@@ -113,7 +113,7 @@ public sealed class MpvSessionReplacementTests
         using var staleSession = new MpvSession();
         using var currentSession = new MpvSession();
         _ = form.Handle;
-        SetField(form, "_mpv", staleSession);
+        form.SessionController.Mpv = staleSession;
         SetField(form, "_mpvAttached", true);
 
         var waveform = GetField<ScriptWaveformControl>(form, "_waveform");
@@ -124,10 +124,10 @@ public sealed class MpvSessionReplacementTests
         Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
         Invoke(form, "OnMpvSpeedChanged", staleSession);
         Invoke(form, "OnMpvDisconnected", staleSession);
-        SetField(form, "_mpv", currentSession);
+        form.SessionController.Mpv = currentSession;
         PumpUiQueue();
 
-        Assert.AreSame(currentSession, GetField(form, "_mpv"));
+        Assert.AreSame(currentSession, form.SessionController.Mpv);
         Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
         Assert.AreEqual(0d, GetField<double>(waveform, "_playheadSeconds"));
         Assert.AreEqual(0d, GetField<double>(waveform, "_mediaDurationSeconds"));

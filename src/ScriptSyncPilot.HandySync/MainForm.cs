@@ -56,9 +56,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private readonly TimeSpan _disconnectDrainTimeout;
     private readonly string? _settingsLoadError;
 
-    private MpvSession? _mpv { get => SessionController.Mpv; set => SessionController.Mpv = value; }
-    private System.Windows.Forms.Timer _syncTimer => SessionController.SyncTimer;
-    private SemaphoreSlim _sessionTransitionGate => SessionController.SessionTransitionGate;
     private Funscript? _script;
     private bool _hsspReady;
     private bool _mpvAttached;
@@ -97,7 +94,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandySyncSessionHost.SetStrokeState(string text) => _strokeState.Text = text;
     void IHandySyncSessionHost.SetPlaybackControls(bool attached, bool canPlay, bool canPause)
     {
-        _attachMpvButton.Enabled = !_isClosing && !attached && _mpv is null;
+        _attachMpvButton.Enabled = !_isClosing && !attached && SessionController.Mpv is null;
         _detachMpvButton.Enabled = !_isClosing && attached;
         _playVideoButton.Enabled = canPlay;
         _pauseVideoButton.Enabled = canPause;
@@ -503,26 +500,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         FormClosed += (_, _) => _sessionController.Dispose();
     }
 
-    private async Task DetachMpvForShutdownAsync()
-    {
-        var gateAcquired = false;
-        try
-        {
-            gateAcquired = await _sessionTransitionGate.WaitAsync(ShutdownSessionTransitionTimeout);
-            if (!gateAcquired)
-            {
-                Log("mpv transition did not finish before the shutdown deadline; continuing Handy cleanup.");
-                return;
-            }
-
-            await DetachMpvCoreAsync(stopDevice: false);
-        }
-        finally
-        {
-            if (gateAcquired) _sessionTransitionGate.Release();
-        }
-    }
-
     private void Log(string message)
     {
         AppLog.Write(message);
@@ -584,9 +561,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private void PublishSessionState(string? status = null)
     {
         _sessionState.Publish(new HandySyncSessionViewState(
-            _mpvAttached && _mpv is not null,
+            _mpvAttached && SessionController.Mpv is not null,
             SessionController.Handy is not null && !SessionController.HandyDisconnecting,
-            _mpvAttached && _mpv is { IsPaused: false },
+            _mpvAttached && SessionController.Mpv is { IsPaused: false },
             _isClosing,
             status ?? _status.Text));
     }
@@ -602,12 +579,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     // A transition that outlived the shutdown deadline must release mpv without touching the closed form.
     private void ReleaseMpvAfterShutdown()
     {
-        _syncTimer.Stop();
+        SessionController.SyncTimer.Stop();
         _hsspReady = false;
         _mpvAttached = false;
         _videoTransportPending = false;
-        var session = _mpv;
-        _mpv = null;
+        var session = SessionController.Mpv;
+        SessionController.Mpv = null;
         session?.Dispose();
     }
 
@@ -648,7 +625,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             if (!SessionController.IsCurrentHandyClient(client) || _script is null) return;
 
             _hsspReady = true;
-            if (_mpv is { IsPaused: false } session) await OnMpvPauseChangedAsync(session, false);
+            if (SessionController.Mpv is { IsPaused: false } session) await OnMpvPauseChangedAsync(session, false);
         }
         catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {
@@ -667,7 +644,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     /// <summary>Attaches to mpv and follows its playhead. Does not require a Handy.</summary>
     private async Task AttachMpvAsync()
     {
-        if (_mpv is not null || _mpvAttachInProgress) return;
+        if (SessionController.Mpv is not null || _mpvAttachInProgress) return;
         if (_script is null)
         {
             Log("Cannot attach to mpv: load a funscript first.");
@@ -677,14 +654,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _mpvAttachInProgress = true;
         _mpvTransportFailureStatus = null;
         UpdateVideoTransportButtons(null);
-        await _sessionTransitionGate.WaitAsync();
+        await SessionController.SessionTransitionGate.WaitAsync();
         try
         {
             SetStatus("Attaching to mpv video…");
             var session = new MpvSession();
             _lastKnownPos = session.PositionSeconds;
             _sincePosUpdate.Restart();
-            _mpv = session;
+            SessionController.Mpv = session;
             session.PauseChanged += paused => _ = OnMpvPauseChangedAsync(session, paused);
             session.PositionChanged += pos => _ = OnMpvPositionChangedAsync(session, pos);
             session.DurationChanged += seconds => OnMpvDurationChanged(session, seconds);
@@ -695,7 +672,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             Log("Attached to mpv IPC pipe.");
 
             _mpvAttached = true;
-            _syncTimer.Start();
+            SessionController.SyncTimer.Start();
             UpdateVideoTransportButtons(session);
             SetStatus(session.IsPaused ? "Video attached (paused)" : _hsspReady ? "Playing" : "Video playing (Handy not ready)");
 
@@ -712,9 +689,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         finally
         {
             if (ShutdownStarted) ReleaseMpvAfterShutdown();
-            _sessionTransitionGate.Release();
+            SessionController.SessionTransitionGate.Release();
             _mpvAttachInProgress = false;
-            UpdateVideoTransportButtons(_mpv);
+            UpdateVideoTransportButtons(SessionController.Mpv);
         }
     }
 
@@ -743,9 +720,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
             _hsspReady = true;
             _disconnectButton.Enabled = true;
-            SetStatus(_mpv is null ? "Handy ready" : "Playing");
+            SetStatus(SessionController.Mpv is null ? "Handy ready" : "Playing");
 
-            if (_mpv is { IsPaused: false } session)
+            if (SessionController.Mpv is { IsPaused: false } session)
                 await OnMpvPauseChangedAsync(session, false);
         }
         catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
@@ -801,15 +778,15 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         }
         var completionStatus = _disconnectCompletionStatus;
         _disconnectCompletionStatus = null;
-        SetStatus(completionStatus ?? (_mpv is null ? "Idle" : "Playing (no Handy)"));
+        SetStatus(completionStatus ?? (SessionController.Mpv is null ? "Idle" : "Playing (no Handy)"));
     }
 
     private void OnMpvDurationChanged(MpvSession session, double seconds)
     {
-        if (!ReferenceEquals(_mpv, session) || IsDisposed || !IsHandleCreated) return;
+        if (!ReferenceEquals(SessionController.Mpv, session) || IsDisposed || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, session)) return;
+            if (!ReferenceEquals(SessionController.Mpv, session)) return;
             _waveform.SetMediaDuration(seconds);
         });
     }
@@ -821,7 +798,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         {
             BeginInvoke(() =>
             {
-                if (ReferenceEquals(_mpv, disconnectedSession)) _ = DetachMpvAsync();
+                if (ReferenceEquals(SessionController.Mpv, disconnectedSession)) _ = DetachMpvAsync();
             });
         }
         catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
@@ -829,7 +806,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private void OnWaveformSeekRequested(double seconds)
     {
-        if (_mpv is null) return;
+        if (SessionController.Mpv is null) return;
         _ = SeekMpvAsync(seconds);
     }
 
@@ -837,7 +814,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     {
         try
         {
-            await _mpv!.SeekAsync(seconds, _lifetimeCts.Token);
+            await SessionController.Mpv!.SeekAsync(seconds, _lifetimeCts.Token);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
         {
@@ -861,12 +838,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private async Task OnMpvPositionChangedAsync(MpvSession session, double pos)
     {
-        if (!ReferenceEquals(_mpv, session)) return;
+        if (!ReferenceEquals(SessionController.Mpv, session)) return;
 
         if (!IsDisposed && IsHandleCreated)
             BeginInvoke(() =>
             {
-                if (ReferenceEquals(_mpv, session)) _waveform.SetPlayhead(pos);
+                if (ReferenceEquals(SessionController.Mpv, session)) _waveform.SetPlayhead(pos);
             });
 
         var expected = _lastKnownPos + (session.IsPaused ? 0 : _sincePosUpdate.Elapsed.TotalSeconds * (session.Speed ?? 1.0));
@@ -877,7 +854,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         var client = SessionController.Handy;
         if (!_hsspReady || client is null || session.Speed != 1.0) return;
 
-        if (isSeek && _mpv is { IsPaused: false })
+        if (isSeek && SessionController.Mpv is { IsPaused: false })
         {
             var commandGeneration = Interlocked.Increment(ref _playbackCommandGeneration);
             try
@@ -911,7 +888,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         {
             BeginInvoke(async () =>
             {
-                if (_isClosing || !ReferenceEquals(_mpv, session)) return;
+                if (_isClosing || !ReferenceEquals(SessionController.Mpv, session)) return;
                 await OnMpvPauseChangedAsync(session, session.IsPaused);
             });
         }
@@ -922,7 +899,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private async Task SetVideoPausedAsync(bool paused)
     {
-        var session = _mpv;
+        var session = SessionController.Mpv;
         if (!_mpvAttached || session is null || session.IsPaused == paused || _videoTransportPending) return;
 
         _videoTransportPending = true;
@@ -931,10 +908,10 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         {
             await session.SetPauseAsync(paused, _lifetimeCts.Token);
             var wait = Stopwatch.StartNew();
-            while (ReferenceEquals(_mpv, session) && session.IsPaused != paused && wait.Elapsed < TimeSpan.FromSeconds(2))
+            while (ReferenceEquals(SessionController.Mpv, session) && session.IsPaused != paused && wait.Elapsed < TimeSpan.FromSeconds(2))
                 await Task.Delay(25, _lifetimeCts.Token);
 
-            if (ReferenceEquals(_mpv, session) && session.IsPaused != paused)
+            if (ReferenceEquals(SessionController.Mpv, session) && session.IsPaused != paused)
                 Log($"mpv did not confirm video {(paused ? "pause" : "play")}.");
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
@@ -961,8 +938,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             return;
         }
 
-        var attached = _mpvAttached && session is not null && ReferenceEquals(_mpv, session);
-        _attachMpvButton.Enabled = !_isClosing && !_mpvAttachInProgress && !attached && _mpv is null;
+        var attached = _mpvAttached && session is not null && ReferenceEquals(SessionController.Mpv, session);
+        _attachMpvButton.Enabled = !_isClosing && !_mpvAttachInProgress && !attached && SessionController.Mpv is null;
         _detachMpvButton.Enabled = !_isClosing && !_mpvDetaching && attached;
         _playVideoButton.Enabled = attached && !_videoTransportPending && session!.IsPaused;
         _pauseVideoButton.Enabled = attached && !_videoTransportPending && !session!.IsPaused;
@@ -971,7 +948,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private async Task OnMpvPauseChangedAsync(MpvSession session, bool paused)
     {
-        if (!ReferenceEquals(_mpv, session)) return;
+        if (!ReferenceEquals(SessionController.Mpv, session)) return;
         _videoTransportPending = false;
         UpdateVideoTransportButtons(session);
         var client = SessionController.Handy;
@@ -1025,7 +1002,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     private bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client) =>
-        ReferenceEquals(_mpv, session) && _hsspReady && ReferenceEquals(SessionController.Handy, client);
+        ReferenceEquals(SessionController.Mpv, session) && _hsspReady && ReferenceEquals(SessionController.Handy, client);
 
     // Late failures from a replaced mpv session or Handy client must not alter or report on the current target.
     private bool HandlePlaybackCommandFailure(MpvSession session, HandyApiClient client, string prefix, Exception ex)
@@ -1033,7 +1010,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private bool HandlePlaybackCommandFailure(MpvSession session, HandyApiClient client, string prefix, Exception ex, long commandGeneration)
     {
-        if (!ReferenceEquals(_mpv, session) || !ReferenceEquals(SessionController.Handy, client)
+        if (!ReferenceEquals(SessionController.Mpv, session) || !ReferenceEquals(SessionController.Handy, client)
             || commandGeneration != Volatile.Read(ref _playbackCommandGeneration)) return false;
         if (ex is HandyApiRequestCanceledException { IsLifecycleCancellation: true }
             || (_lifetimeCts.IsCancellationRequested && ex is OperationCanceledException and not HandyApiTimeoutException))
@@ -1041,7 +1018,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
         Log($"{prefix}: {ex.Message}");
         _hsspReady = false;
-        _syncTimer.Stop();
+        SessionController.SyncTimer.Stop();
         if (IsRequestTimeout(ex))
         {
             SetStatus("Handy request timed out; device state is unknown");
@@ -1060,7 +1037,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private async Task OnSyncTickAsync()
     {
         var client = SessionController.Handy;
-        var session = _mpv;
+        var session = SessionController.Mpv;
         if (!_hsspReady || client is null || session is not { IsPaused: false, Speed: 1.0 }) return;
         var commandGeneration = Interlocked.Increment(ref _playbackCommandGeneration);
         try
@@ -1088,8 +1065,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     {
         if (_mpvDetaching) return;
         _mpvDetaching = true;
-        UpdateVideoTransportButtons(_mpv);
-        await _sessionTransitionGate.WaitAsync();
+        UpdateVideoTransportButtons(SessionController.Mpv);
+        await SessionController.SessionTransitionGate.WaitAsync();
         try
         {
             if (ShutdownStarted) ReleaseMpvAfterShutdown();
@@ -1097,21 +1074,21 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         }
         finally
         {
-            _sessionTransitionGate.Release();
+            SessionController.SessionTransitionGate.Release();
             _mpvDetaching = false;
-            UpdateVideoTransportButtons(_mpv);
+            UpdateVideoTransportButtons(SessionController.Mpv);
         }
     }
 
     private async Task DetachMpvCoreAsync(bool stopDevice = true)
     {
-        _syncTimer.Stop();
+        SessionController.SyncTimer.Stop();
         var client = SessionController.Handy;
         _hsspReady = false;
         _mpvAttached = false;
         _videoTransportPending = false;
-        _mpv?.Dispose();
-        _mpv = null;
+        SessionController.Mpv?.Dispose();
+        SessionController.Mpv = null;
         UpdateVideoTransportButtons(null);
         _waveform.SetMediaDuration(0);
 

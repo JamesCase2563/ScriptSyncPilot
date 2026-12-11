@@ -132,7 +132,7 @@ public sealed class DeviceControlPollingTests
         InitializeWritableForm(form, client);
         SetPrivateField(form, "_hsspReady", true);
         form.SessionController.InstalledScriptClient = client;
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         _ = form.Handle;
 
         var play = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
@@ -175,10 +175,10 @@ public sealed class DeviceControlPollingTests
         typeof(ScriptSyncPilot.Common.MpvSession).GetProperty(nameof(ScriptSyncPilot.Common.MpvSession.Speed))!
             .SetValue(session, 1.0);
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         SetPrivateField(form, "_hsspReady", true);
         _ = form.Handle;
-        var syncTimer = (System.Windows.Forms.Timer)GetPrivateField(form, "_syncTimer")!;
+        var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
 
         var failedPlay = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
@@ -219,7 +219,7 @@ public sealed class DeviceControlPollingTests
                 .SetValue(session, 1.0);
         }
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_mpv", staleSession);
+        form.SessionController.Mpv = staleSession;
         SetPrivateField(form, "_hsspReady", true);
         _ = form.Handle;
         var originalStatus = ((Label)GetPrivateField(form, "_status")!).Text;
@@ -233,12 +233,12 @@ public sealed class DeviceControlPollingTests
             _ => InvokePrivateTask(form, "OnSyncTickAsync")
         };
         Assert.IsFalse(queued.IsCompleted, "The callback must be waiting behind the device-command gate.");
-        SetPrivateField(form, "_mpv", replacementSession);
+        form.SessionController.Mpv = replacementSession;
         gate.Release();
         PumpUntil(() => queued.IsCompleted, TimeSpan.FromSeconds(3));
         queued.GetAwaiter().GetResult();
 
-        Assert.AreSame(replacementSession, GetPrivateField(form, "_mpv"));
+        Assert.AreSame(replacementSession, form.SessionController.Mpv);
         Assert.IsTrue((bool)GetPrivateField(form, "_hsspReady")!);
         Assert.AreEqual(originalStatus, ((Label)GetPrivateField(form, "_status")!).Text,
             "A queued callback from the replaced session must not change the current status.");
@@ -259,7 +259,7 @@ public sealed class DeviceControlPollingTests
         typeof(ScriptSyncPilot.Common.MpvSession).GetProperty(nameof(ScriptSyncPilot.Common.MpvSession.PositionSeconds))!
             .SetValue(replacementSession, 8.5);
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_mpv", replacementSession);
+        form.SessionController.Mpv = replacementSession;
         SetPrivateField(form, "_hsspReady", true);
         SetPrivateField(form, "_lastKnownPos", 42d);
 
@@ -300,7 +300,7 @@ public sealed class DeviceControlPollingTests
                 .SetValue(session, 1.0);
         }
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_mpv", staleSession);
+        form.SessionController.Mpv = staleSession;
         SetPrivateField(form, "_hsspReady", true);
         _ = form.Handle;
         var originalStatus = ((Label)GetPrivateField(form, "_status")!).Text;
@@ -313,13 +313,13 @@ public sealed class DeviceControlPollingTests
             : InvokePrivateTask(form, "OnMpvPauseChangedAsync", staleSession, false);
         PumpUntil(() => requestStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         if (producer == "rate-stop-client") form.SessionController.ReplaceHandyClient(replacementClient);
-        else SetPrivateField(form, "_mpv", replacementSession);
+        else form.SessionController.Mpv = replacementSession;
         releaseRequest.TrySetResult();
         PumpUntil(() => operation.IsCompleted, TimeSpan.FromSeconds(3));
         operation.GetAwaiter().GetResult();
         Application.DoEvents();
 
-        Assert.AreSame(producer == "rate-stop-client" ? staleSession : replacementSession, GetPrivateField(form, "_mpv"));
+        Assert.AreSame(producer == "rate-stop-client" ? staleSession : replacementSession, form.SessionController.Mpv);
         Assert.AreSame(producer == "rate-stop-client" ? replacementClient : client, form.SessionController.Handy);
         Assert.IsTrue((bool)GetPrivateField(form, "_hsspReady")!);
         Assert.AreEqual(originalStatus, ((Label)GetPrivateField(form, "_status")!).Text,
@@ -362,7 +362,7 @@ public sealed class DeviceControlPollingTests
         InitializeWritableForm(form, client);
         SetPrivateField(form, "_hsspReady", true);
         form.SessionController.InstalledScriptClient = client;
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         _ = form.Handle;
 
         var play = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
@@ -626,7 +626,7 @@ public sealed class DeviceControlPollingTests
         InitializeWritableForm(form, client);
         form.SessionController.InstalledScriptClient = client;
         SetPrivateField(form, "_script", new ScriptSyncPilot.Common.Funscript());
-        SetPrivateField(form, "_mpv", new ScriptSyncPilot.Common.MpvSession());
+        form.SessionController.Mpv = new ScriptSyncPilot.Common.MpvSession();
         _ = form.Handle;
 
         var detach = InvokePrivateTask(form, "DetachMpvAsync", true);
@@ -642,7 +642,7 @@ public sealed class DeviceControlPollingTests
         PumpUntil(() => detach.IsCompleted && handler.IsDisposed, TimeSpan.FromSeconds(3));
 
         Assert.IsTrue(detach.IsCompletedSuccessfully, "The abandoned transition must not fault after Close().");
-        Assert.IsNull(GetPrivateField(form, "_mpv"));
+        Assert.IsNull(form.SessionController.Mpv);
         Assert.IsFalse(handler.Requests.Any(request => request.Path != "hssp/stop"),
             "The abandoned transition must not reinstall the script or issue other device work after shutdown.");
     }
@@ -656,7 +656,7 @@ public sealed class DeviceControlPollingTests
             _ => client, _ => { }, _ => { }, TimeSpan.FromMilliseconds(100));
         InitializeWritableForm(form, client);
         form.SessionController.InstalledScriptClient = client;
-        SetPrivateField(form, "_mpv", new ScriptSyncPilot.Common.MpvSession());
+        form.SessionController.Mpv = new ScriptSyncPilot.Common.MpvSession();
         _ = form.Handle;
         var deviceGate = form.SessionController.DeviceCommandGate;
         Assert.IsTrue(deviceGate.Wait(0));

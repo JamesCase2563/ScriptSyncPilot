@@ -166,6 +166,36 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsTrue(controller.HandyDisconnecting);
     }
 
+    [TestMethod]
+    public void StaleClientIsRejectedAfterReplacementOrDisconnectBegins()
+    {
+        using var controller = CreateController();
+        var original = new HandyApiClient("original");
+        var replacement = new HandyApiClient("replacement");
+        controller.Handy = original;
+
+        Assert.IsTrue(controller.IsCurrentHandyClient(original));
+        controller.ReplaceHandyClient(replacement);
+        Assert.IsFalse(controller.IsCurrentHandyClient(original));
+        Assert.IsTrue(controller.IsCurrentHandyClient(replacement));
+
+        controller.BeginDisconnect();
+        Assert.IsFalse(controller.IsCurrentHandyClient(replacement));
+    }
+
+    [TestMethod]
+    public void ConnectionCreationIsRejectedDuringClosingOrCancellation()
+    {
+        using var controller = CreateController();
+        var host = new TestConnectionHost { CurrentScript = new Funscript() };
+        controller.IsClosing = true;
+        Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
+
+        controller.IsClosing = false;
+        controller.LifetimeCts.Cancel();
+        Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,

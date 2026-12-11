@@ -90,7 +90,7 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         ArgumentNullException.ThrowIfNull(host);
         client = null;
-        if (HandyDisconnecting || host.IsClosing) return false;
+        if (HandyDisconnecting || IsClosing || host.IsClosing || LifetimeCts.IsCancellationRequested) return false;
         if (string.IsNullOrWhiteSpace(host.ConnectionKey))
         {
             host.Log("Cannot connect to Handy: enter a connection key first.");

@@ -72,7 +72,7 @@
 
 ### M4.7. Complete device lifecycle cleanup
 
-- [ ] Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
+- [x] Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
 - [ ] Remove MainForm compatibility properties after device lifecycle migration.
 - [ ] Run the full HandySync test suite.
 

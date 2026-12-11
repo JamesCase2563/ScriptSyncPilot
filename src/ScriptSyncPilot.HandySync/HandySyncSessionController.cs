@@ -942,11 +942,21 @@ internal sealed class HandySyncSessionController : IDisposable
         _views.Clear();
         SyncTimer.Dispose();
         DevicePollTimer.Dispose();
+        var offsetWriteCts = Interlocked.Exchange(ref OffsetWriteCts, null);
+        var strokeWriteCts = Interlocked.Exchange(ref StrokeWriteCts, null);
+        offsetWriteCts?.Cancel();
+        strokeWriteCts?.Cancel();
+        offsetWriteCts?.Dispose();
+        strokeWriteCts?.Dispose();
         LifetimeCts.Cancel();
         LifetimeCts.Dispose();
         DeviceCommandGate.Dispose();
         SessionTransitionGate.Dispose();
-        Handy?.Dispose();
-        Mpv?.Dispose();
+        var handy = Handy;
+        Handy = null;
+        handy?.Dispose();
+        var mpv = Mpv;
+        Mpv = null;
+        mpv?.Dispose();
     }
 }

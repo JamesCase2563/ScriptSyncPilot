@@ -1045,13 +1045,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (drain.TimedOut)
         {
             Log("Disconnect drain exceeded its time budget; retaining the client until in-flight work releases the command gate.");
-            CompleteDisconnectUiState(teardownPending: true);
-            _ = FinishDeferredDisconnectAsync(gateWait, client, shouldStopDevice);
+            ((IHandyDisconnectHost)this).SetDisconnectPendingState();
+            _ = SessionController.StopDisposeAndReleaseAsync(this, gateWait, client, shouldStopDevice, DisconnectStopWaitTimeout);
             return;
         }
 
-        var teardownCompleted = await StopAndDisposeAfterDrainAsync(gateWait, client, shouldStopDevice);
-        CompleteDisconnectUiState(teardownPending: !teardownCompleted);
+        await SessionController.StopDisposeAndReleaseAsync(this, gateWait, client, shouldStopDevice, DisconnectStopWaitTimeout);
     }
 
     private async Task FinishDeferredDisconnectAsync(Task gateWait, HandyApiClient? client, bool shouldStopDevice)

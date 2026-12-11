@@ -292,6 +292,65 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
+    public async Task<bool> StopDisposeAndReleaseAsync(
+        IHandyDisconnectHost host,
+        Task gateWait,
+        HandyApiClient? client,
+        bool shouldStopDevice,
+        TimeSpan stopTimeout)
+    {
+        await gateWait.ConfigureAwait(false);
+        if (client is null)
+        {
+            DeviceCommandGate.Release();
+            host.SetDisconnectCompletedState("Disconnected");
+            return true;
+        }
+
+        if (shouldStopDevice)
+        {
+            var stopTask = client.HsspStopForDisconnectAsync();
+            try
+            {
+                await stopTask.WaitAsync(stopTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                host.ReportDisconnectFailure(new TimeoutException("Handy stop exceeded its disconnect time budget."));
+                _ = FinishDeferredTeardownAsync(host, stopTask, client);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                host.ReportDisconnectFailure(ex);
+            }
+        }
+
+        await client.PendingRequestsCompleted.ConfigureAwait(false);
+        DisposeDisconnectedClient(host, client);
+        host.SetDisconnectCompletedState("Disconnected");
+        return true;
+    }
+
+    private async Task FinishDeferredTeardownAsync(IHandyDisconnectHost host, Task stopTask, HandyApiClient client)
+    {
+        try { await stopTask.ConfigureAwait(false); }
+        catch (Exception ex) { host.ReportDisconnectFailure(ex); }
+        finally
+        {
+            await client.PendingRequestsCompleted.ConfigureAwait(false);
+            DisposeDisconnectedClient(host, client);
+            host.SetDisconnectCompletedState("Disconnected");
+        }
+    }
+
+    private void DisposeDisconnectedClient(IHandyDisconnectHost host, HandyApiClient client)
+    {
+        try { client.Dispose(); }
+        catch (Exception ex) { host.ReportDisconnectFailure(ex); }
+        finally { DeviceCommandGate.Release(); }
+    }
+
     public Task AttachMpvAsync() => _attachMpv();
     public Task DetachMpvAsync() => _detachMpv();
     public Task<bool> ConnectHandyAsync() => _connectHandy();

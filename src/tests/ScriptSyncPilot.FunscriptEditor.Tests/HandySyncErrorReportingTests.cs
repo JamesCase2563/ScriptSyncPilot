@@ -281,11 +281,19 @@ public sealed class HandySyncErrorReportingTests
         Application.DoEvents();
     }
 
-    private static T GetField<T>(object target, string name) =>
-        (T)target.GetType().GetField(name, PrivateInstance)!.GetValue(target)!;
+    private static T GetField<T>(object target, string name)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) return (T)field.GetValue(target)!;
+        return (T)target.GetType().GetProperty(name, PrivateInstance)!.GetValue(target)!;
+    }
 
-    private static void SetField(object target, string name, object? value) =>
-        target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
+    private static void SetField(object target, string name, object? value)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) { field.SetValue(target, value); return; }
+        target.GetType().GetProperty(name, PrivateInstance)?.SetValue(target, value);
+    }
 
     private sealed class ServiceUnavailableHandler : HttpMessageHandler
     {

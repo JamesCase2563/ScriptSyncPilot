@@ -659,12 +659,14 @@ internal sealed class HandySyncSessionController : IDisposable
         TimeSpan transitionTimeout,
         TimeSpan stopTimeout)
     {
-        if (shutdownHost.IsShutdownRequested) return new(false, false, true);
         shutdownHost.SetShutdownStartedState();
         SyncTimer.Stop();
         DevicePollTimer.Stop();
         OffsetWriteCts?.Cancel();
         StrokeWriteCts?.Cancel();
+        // Cancel lifecycle-aware playback work before waiting for the
+        // transition gate, so queued detach/transport operations can unwind.
+        LifetimeCts.Cancel();
         var timedOut = false;
         var transitionAcquired = false;
         try
@@ -694,9 +696,11 @@ internal sealed class HandySyncSessionController : IDisposable
             if (transitionAcquired) SessionTransitionGate.Release();
         }
 
-        LifetimeCts.Cancel();
         var disconnect = BeginDisconnect();
-        var drain = await DrainDisconnectAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        // If the playback transition missed its shutdown deadline, do not wait
+        // behind the same device gate again. Deferred teardown owns the gate
+        // until the in-flight transport releases it.
+        var drain = await DrainDisconnectAsync(timedOut ? TimeSpan.Zero : TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         if (drain.TimedOut)
         {
             timedOut = true;

@@ -1033,21 +1033,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private async Task DisconnectHandyCoreAsync()
     {
-        _handyDisconnecting = true;
-        _devicePollTimer.Stop();
-        _pollFailureCounts.Clear();
-        CancelPendingDeviceWrites();
-
-        var client = _handy;
-        var shouldStopDevice = client is not null && ShouldStopOnDisconnect(_installedScriptClient, client);
-        _handy = null;
+        var disconnect = SessionController.BeginDisconnect();
+        var client = disconnect.Client;
+        var shouldStopDevice = disconnect.ShouldStopDevice;
         _hsspReady = false;
-        _installedScriptClient = null;
-        _installedScriptVersion = -1;
         _disconnectButton.Enabled = false;
         _connectButton.Enabled = false;
 
-        client?.CancelPendingRequests();
         var gateWait = _deviceCommandGate.WaitAsync();
         try
         {

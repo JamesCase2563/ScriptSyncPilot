@@ -10,6 +10,7 @@ namespace ScriptSyncPilot.HandySync;
 /// </summary>
 internal sealed class HandySyncSessionController : IDisposable
 {
+    internal readonly record struct DisconnectPreparation(HandyApiClient? Client, bool ShouldStopDevice);
     public readonly System.Windows.Forms.Timer SyncTimer = new() { Interval = 3000 };
     public readonly System.Windows.Forms.Timer DevicePollTimer = new() { Interval = 5000 };
     public readonly SemaphoreSlim DeviceCommandGate = new(1, 1);
@@ -255,6 +256,26 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public bool IsCurrentHandyClient(HandyApiClient? client) =>
         client is not null && ReferenceEquals(Handy, client) && !HandyDisconnecting && !IsClosing;
+
+    public DisconnectPreparation BeginDisconnect()
+    {
+        if (HandyDisconnecting) return new(null, false);
+        HandyDisconnecting = true;
+        DevicePollTimer.Stop();
+        PollFailureCounts.Clear();
+        OffsetWriteCts?.Cancel();
+        StrokeWriteCts?.Cancel();
+        OffsetWriteCts = null;
+        StrokeWriteCts = null;
+
+        var client = Handy;
+        var shouldStopDevice = client is not null && ReferenceEquals(InstalledScriptClient, client);
+        ReplaceHandyClient(null);
+        InstalledScriptClient = null;
+        InstalledScriptVersion = -1;
+        client?.CancelPendingRequests();
+        return new(client, shouldStopDevice);
+    }
 
     public Task AttachMpvAsync() => _attachMpv();
     public Task DetachMpvAsync() => _detachMpv();

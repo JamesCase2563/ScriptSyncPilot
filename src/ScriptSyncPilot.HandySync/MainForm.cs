@@ -277,6 +277,10 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyPlaybackHost.SetMpvDetaching(bool detaching) => _mpvDetaching = detaching;
     bool IHandyPlaybackHost.PlaybackReady => _hsspReady;
     void IHandyPlaybackHost.SetPlaybackReady(bool ready) => _hsspReady = ready;
+    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => _waveform.SetPlayhead(seconds);
+    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => _waveform.SetMediaDuration(seconds);
+    void IHandyPlaybackHost.SetPlaybackSpeed(double? speed) => SetStatus(speed is double value ? $"Playing ({value:0.##}x)" : "Player rate unknown");
+    void IHandyPlaybackHost.SetPlaybackFailure(string status) => SetStatus(status);
     long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
     long IHandyPlaybackHost.EstimatedServerTimeMs() => EstimatedServerTimeMs();
     string? IHandyPlaybackHost.ConsumePlaybackFailureStatus() => Interlocked.Exchange(ref _mpvTransportFailureStatus, null);
@@ -308,10 +312,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _playVideoButton.Enabled = canPlay;
         _pauseVideoButton.Enabled = canPause;
     }
-    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => _waveform.SetPlayhead(seconds);
-    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => _waveform.SetMediaDuration(seconds);
-    void IHandyPlaybackHost.SetPlaybackSpeed(double? speed) => SetStatus(speed is double value ? $"Playing ({value:0.##}x)" : "Player rate unknown");
-    void IHandyPlaybackHost.SetPlaybackFailure(string status) => SetStatus(status);
     void IHandyPlaybackHost.Log(string message) => Log(message);
 
     internal bool EnterMinimalMode()
@@ -361,6 +361,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             value => ApplyOffsetFromView(value),
             (minimum, maximum) => ApplyStrokeRangeFromView(minimum, maximum));
         _sessionController.AttachView(this);
+        _sessionController.AttachPlaybackHost((IHandyPlaybackHost)this);
         _waveform.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -483,7 +484,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _strokeState.Text = _handy is null ? "not connected" : "pending";
             SessionController.SetStrokeRange(_strokeSlider.LowerValue, _strokeSlider.UpperValue);
         };
-        _syncTimer.Tick += async (_, _) => await OnSyncTickAsync();
         _devicePollTimer.Tick += async (_, _) => await PollDeviceValuesAsync();
         Activated += async (_, _) => await PollDeviceValuesAsync();
 

@@ -91,8 +91,8 @@ Recommended order:
 - [x] Define the final controller host callbacks for playback UI updates.
 - [x] Move mpv attach/detach implementation into the controller.
 - [x] Move play/pause and transport commands into the controller.
-- [ ] Move seek, synchronization, and playback-state publication into the controller.
-- [ ] Preserve stale-session rejection and transition ordering.
+- [x] Move seek, synchronization, and playback-state publication into the controller.
+- [x] Preserve stale-session rejection and transition ordering.
 - [ ] Remove MainForm mpv lifecycle compatibility properties.
 
 ## M6. Complete shared shutdown ownership

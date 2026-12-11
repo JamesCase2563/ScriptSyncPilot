@@ -275,6 +275,30 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
     void IHandyPlaybackHost.SetMpvSessionDisconnected() => _mpvAttached = false;
     void IHandyPlaybackHost.SetMpvDetaching(bool detaching) => _mpvDetaching = detaching;
+    bool IHandyPlaybackHost.PlaybackReady => _hsspReady;
+    void IHandyPlaybackHost.SetPlaybackReady(bool ready) => _hsspReady = ready;
+    string? IHandyPlaybackHost.ConsumePlaybackFailureStatus() => Interlocked.Exchange(ref _mpvTransportFailureStatus, null);
+    Task IHandyPlaybackHost.StopPlaybackDeviceAsync(HandyApiClient client) => StopPlaybackDeviceAsync(client);
+    Task IHandyPlaybackHost.RestorePlaybackScriptAsync(HandyApiClient client) => EnsureCurrentScriptInstalledAsync(client, _lifetimeCts.Token);
+    private async Task StopPlaybackDeviceAsync(HandyApiClient client)
+    {
+        await _deviceCommandGate.WaitAsync(_lifetimeCts.Token);
+        try
+        {
+            if (ReferenceEquals(_handy, client))
+                await client.HsspStopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ReleaseDeviceCommandGate(client);
+        }
+    }
+    Task IHandyPlaybackHost.OnMpvPauseChangedAsync(MpvSession session, bool paused) => OnMpvPauseChangedAsync(session, paused);
+    void IHandyPlaybackHost.OnMpvPositionChanged(MpvSession session, double seconds) => _ = OnMpvPositionChangedAsync(session, seconds);
+    void IHandyPlaybackHost.OnMpvDurationChanged(MpvSession session, double seconds) => OnMpvDurationChanged(session, seconds);
+    void IHandyPlaybackHost.OnMpvSpeedChanged(MpvSession session) => OnMpvSpeedChanged(session);
+    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => OnMpvDisconnected(session);
+    Task IHandyPlaybackHost.DetachMpvAsync() => DetachMpvAsync();
     void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause)
     {
         _attachMpvButton.Enabled = canAttach && !_isClosing;
@@ -429,8 +453,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         Controls.Add(buttons);
         Controls.Add(layout);
 
-        _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync();
-        _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync();
+        _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync((IHandyPlaybackHost)this);
+        _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);
         _playVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(false);
         _pauseVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(true);
         _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync();

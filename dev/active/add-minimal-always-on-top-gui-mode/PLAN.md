@@ -79,7 +79,7 @@
 ## M5. Extract the remaining mpv lifecycle
 
 - [x] Define the final controller host callbacks for playback UI updates.
-- [ ] Move mpv attach/detach implementation into the controller.
+- [x] Move mpv attach/detach implementation into the controller.
 - [ ] Move play/pause and transport commands into the controller.
 - [ ] Move seek, synchronization, and playback-state publication into the controller.
 - [ ] Preserve stale-session rejection and transition ordering.

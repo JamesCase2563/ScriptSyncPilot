@@ -246,6 +246,8 @@ internal sealed class HandySyncSessionController : IDisposable
     public HandyApiClient? Handy { get; set; }
     public long HandyGeneration { get; private set; }
     public MpvSession? Mpv { get; set; }
+    private bool _mpvAttachInProgress;
+    private bool _mpvDetaching;
     public bool IsClosing { get; set; }
     public bool AllowClose { get; set; }
     public bool HandyDisconnecting { get; set; }
@@ -365,7 +367,104 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { DeviceCommandGate.Release(); }
     }
 
+    public async Task AttachMpvAsync(IHandyPlaybackHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (Mpv is not null || _mpvAttachInProgress) return;
+        if (!host.HasScript)
+        {
+            host.Log("Cannot attach to mpv: load a funscript first.");
+            host.SetPlaybackFailure("Funscript required");
+            return;
+        }
+
+        _mpvAttachInProgress = true;
+        host.SetMpvAttachInProgress(true);
+        host.SetPlaybackControls(false, false, false, false);
+        await SessionTransitionGate.WaitAsync();
+        try
+        {
+            host.SetPlaybackFailure("Attaching to mpv video…");
+            var session = new MpvSession();
+            Mpv = session;
+            session.PauseChanged += paused => _ = host.OnMpvPauseChangedAsync(session, paused);
+            session.PositionChanged += seconds => host.OnMpvPositionChanged(session, seconds);
+            session.DurationChanged += seconds => host.OnMpvDurationChanged(session, seconds);
+            session.SpeedChanged += _ => host.OnMpvSpeedChanged(session);
+            session.Disconnected += () => host.OnMpvDisconnected(session);
+            await session.AttachAsync(host.MpvPipe, LifetimeCts.Token);
+            if (IsClosing || host.IsPlaybackClosing) return;
+            host.Log("Attached to mpv IPC pipe.");
+            host.SetMpvSessionAttached(true, session.IsPaused);
+            SyncTimer.Start();
+            host.SetPlaybackControls(false, true, session.IsPaused, !session.IsPaused);
+            if (host.PlaybackReady && !session.IsPaused)
+                await host.OnMpvPauseChangedAsync(session, false);
+        }
+        catch (Exception ex) when (ex is IOException or TaskCanceledException or ArgumentException)
+        {
+            if (IsClosing || host.IsPlaybackClosing) return;
+            host.Log("Could not attach to mpv; check that it is running and the configured IPC pipe is available.");
+            await DetachMpvAsync(host, stopDevice: false);
+            host.SetPlaybackFailure("mpv attach failed; see log");
+        }
+        finally
+        {
+            SessionTransitionGate.Release();
+            _mpvAttachInProgress = false;
+            host.SetMpvAttachInProgress(false);
+            host.SetPlaybackControls(Mpv is null, Mpv is not null, Mpv?.IsPaused == true, Mpv is not null && Mpv.IsPaused == false);
+        }
+    }
+
     public Task AttachMpvAsync() => _attachMpv();
+    public async Task DetachMpvAsync(IHandyPlaybackHost host, bool stopDevice = true)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (_mpvDetaching) return;
+        _mpvDetaching = true;
+        host.SetMpvDetaching(true);
+        await SessionTransitionGate.WaitAsync();
+        try
+        {
+            SyncTimer.Stop();
+            var session = Mpv;
+            var client = Handy;
+            SetPlaybackReady(host, false);
+            host.SetMpvSessionDisconnected();
+            Mpv = null;
+            session?.Dispose();
+            host.SetPlaybackDuration(0);
+            host.SetPlaybackControls(true, false, false, false);
+
+            if (stopDevice && client is not null)
+            {
+                try { await host.StopPlaybackDeviceAsync(client); }
+                catch (OperationCanceledException) when (IsClosing) { return; }
+                catch (Exception ex) { host.Log($"Could not stop Handy playback: {ex.Message}"); }
+                if (IsClosing || host.IsPlaybackClosing) return;
+                try { await host.RestorePlaybackScriptAsync(client); }
+                catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
+                {
+                    if (ReferenceEquals(Handy, client)) host.Log($"Could not install the selected script after stopping: {ex.Message}");
+                }
+            }
+
+            if (!IsClosing && !host.IsPlaybackClosing)
+            {
+                SetPlaybackReady(host, stopDevice && client is not null && ReferenceEquals(Handy, client));
+                host.SetPlaybackFailure(host.ConsumePlaybackFailureStatus() ?? (host.PlaybackReady ? "Handy ready" : "Idle"));
+            }
+        }
+        finally
+        {
+            SessionTransitionGate.Release();
+            _mpvDetaching = false;
+            host.SetMpvDetaching(false);
+        }
+    }
+
+    private static void SetPlaybackReady(IHandyPlaybackHost host, bool ready) => host.SetPlaybackReady(ready);
     public Task DetachMpvAsync() => _detachMpv();
     public Task<bool> ConnectHandyAsync() => _connectHandy();
     public Task DisconnectHandyAsync() => _disconnectHandy();

@@ -111,6 +111,61 @@ public sealed class HandySyncSessionBoundaryTests
         replacement.Dispose();
     }
 
+    [TestMethod]
+    public void DisconnectPreparationIsNormalAndDetachesClient()
+    {
+        using var controller = CreateController();
+        var client = new HandyApiClient("normal");
+        controller.Handy = client;
+
+        var preparation = controller.BeginDisconnect();
+
+        Assert.AreSame(client, preparation.Client);
+        Assert.IsFalse(preparation.ShouldStopDevice);
+        Assert.IsNull(controller.Handy);
+    }
+
+    [TestMethod]
+    public async Task DisconnectDrainReportsTimeoutWhileGateIsHeld()
+    {
+        using var controller = CreateController();
+        await controller.DeviceCommandGate.WaitAsync();
+        try
+        {
+            var result = await controller.DrainDisconnectAsync(TimeSpan.FromMilliseconds(10));
+            Assert.IsTrue(result.TimedOut);
+        }
+        finally { controller.DeviceCommandGate.Release(); }
+    }
+
+    [TestMethod]
+    public void CanceledShutdownStillClearsCurrentClient()
+    {
+        using var controller = CreateController();
+        controller.Handy = new HandyApiClient("canceled");
+        controller.IsClosing = true;
+        controller.LifetimeCts.Cancel();
+
+        var preparation = controller.BeginDisconnect();
+
+        Assert.IsNotNull(preparation.Client);
+        Assert.IsNull(controller.Handy);
+    }
+
+    [TestMethod]
+    public void RepeatedDisconnectPreparationIsIdempotent()
+    {
+        using var controller = CreateController();
+        controller.Handy = new HandyApiClient("repeated");
+
+        var first = controller.BeginDisconnect();
+        var second = controller.BeginDisconnect();
+
+        Assert.IsNotNull(first.Client);
+        Assert.IsNull(second.Client);
+        Assert.IsTrue(controller.HandyDisconnecting);
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,

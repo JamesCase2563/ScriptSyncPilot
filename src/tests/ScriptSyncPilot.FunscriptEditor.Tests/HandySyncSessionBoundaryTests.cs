@@ -196,6 +196,25 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
     }
 
+    [TestMethod]
+    public void PlaybackContextRejectsStaleSessionAndClient()
+    {
+        using var controller = CreateController();
+        var host = new TestPlaybackHost { Ready = true };
+        using var currentSession = new MpvSession();
+        using var staleSession = new MpvSession();
+        using var currentClient = new HandyApiClient("current");
+        using var staleClient = new HandyApiClient("stale");
+        controller.Mpv = currentSession;
+        controller.Handy = currentClient;
+
+        Assert.IsTrue(controller.IsCurrentPlaybackContext(currentSession, currentClient, host));
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(staleSession, currentClient, host));
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, staleClient, host));
+        controller.BeginDisconnect();
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, currentClient, host));
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,
@@ -246,5 +265,37 @@ public sealed class HandySyncSessionBoundaryTests
         public void SetDeviceControlsSupported(bool supported, string stateText) { }
         public void ReportConnectionFailure(string status) => Status = status;
         public void Log(string message) => LastLog = message;
+    }
+
+    private sealed class TestPlaybackHost : IHandyPlaybackHost
+    {
+        public bool Ready { get; set; }
+        public bool PlaybackReady => Ready;
+        public string MpvPipe => "test-pipe";
+        public bool HasScript => true;
+        public bool IsPlaybackClosing => false;
+        public void SetMpvAttachInProgress(bool inProgress) { }
+        public void SetMpvSessionAttached(bool attached, bool paused) { }
+        public void SetMpvSessionDisconnected() { }
+        public void SetMpvDetaching(bool detaching) { }
+        public Task OnMpvPauseChangedAsync(MpvSession session, bool paused) => Task.CompletedTask;
+        public void OnMpvPositionChanged(MpvSession session, double seconds) { }
+        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
+        public void OnMpvSpeedChanged(MpvSession session) { }
+        public void OnMpvDisconnected(MpvSession session) { }
+        public Task DetachMpvAsync() => Task.CompletedTask;
+        public Task StopPlaybackDeviceAsync(HandyApiClient client) => Task.CompletedTask;
+        public Task RestorePlaybackScriptAsync(HandyApiClient client) => Task.CompletedTask;
+        public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
+        public long EstimatedServerTimeMs() => 0;
+        public void SetPlaybackReady(bool ready) => Ready = ready;
+        public string? ConsumePlaybackFailureStatus() => null;
+        public void SetPlaybackAttached(bool attached) { }
+        public void SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause) { }
+        public void SetPlaybackPosition(double seconds) { }
+        public void SetPlaybackDuration(double seconds) { }
+        public void SetPlaybackSpeed(double? speed) { }
+        public void SetPlaybackFailure(string status) { }
+        public void Log(string message) { }
     }
 }

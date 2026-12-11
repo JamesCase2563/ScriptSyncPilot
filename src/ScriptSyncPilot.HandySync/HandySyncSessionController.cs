@@ -466,7 +466,7 @@ internal sealed class HandySyncSessionController : IDisposable
     public Task HandleMpvSpeedChangedAsync(IHandyPlaybackHost host, MpvSession session) =>
         HandleMpvPauseChangedAsync(host, session, session.IsPaused);
 
-    private async Task SynchronizePlaybackAsync(IHandyPlaybackHost host)
+    internal async Task SynchronizePlaybackAsync(IHandyPlaybackHost host)
     {
         var client = Handy;
         var session = Mpv;
@@ -489,7 +489,7 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly Stopwatch _sincePositionUpdate = Stopwatch.StartNew();
     private double _lastKnownPosition;
 
-    private void ReportPlaybackFailure(IHandyPlaybackHost host, MpvSession session, HandyApiClient client, string prefix, Exception error, long generation)
+    internal void ReportPlaybackFailure(IHandyPlaybackHost host, MpvSession session, HandyApiClient client, string prefix, Exception error, long generation)
     {
         if (!IsCurrentPlaybackContext(session, client, host) || generation != Volatile.Read(ref _playbackCommandGeneration)) return;
         host.Log($"{prefix}: {error.Message}");
@@ -582,7 +582,7 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
-    private bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client, IHandyPlaybackHost host) =>
+    internal bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client, IHandyPlaybackHost host) =>
         ReferenceEquals(Mpv, session) && host.PlaybackReady && ReferenceEquals(Handy, client);
     public async Task DetachMpvAsync(IHandyPlaybackHost host, bool stopDevice = true)
     {

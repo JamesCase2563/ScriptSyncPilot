@@ -1,5 +1,7 @@
 using ScriptSyncPilot.Common;
 
+using System.Diagnostics;
+
 namespace ScriptSyncPilot.HandySync;
 
 /// <summary>
@@ -248,6 +250,9 @@ internal sealed class HandySyncSessionController : IDisposable
     public MpvSession? Mpv { get; set; }
     private bool _mpvAttachInProgress;
     private bool _mpvDetaching;
+    private bool _videoTransportPending;
+    private string? _playbackFailureStatus;
+    private long _playbackCommandGeneration;
     public bool IsClosing { get; set; }
     public bool AllowClose { get; set; }
     public bool HandyDisconnecting { get; set; }
@@ -387,7 +392,7 @@ internal sealed class HandySyncSessionController : IDisposable
             host.SetPlaybackFailure("Attaching to mpv video…");
             var session = new MpvSession();
             Mpv = session;
-            session.PauseChanged += paused => _ = host.OnMpvPauseChangedAsync(session, paused);
+            session.PauseChanged += paused => _ = HandleMpvPauseChangedAsync(host, session, paused);
             session.PositionChanged += seconds => host.OnMpvPositionChanged(session, seconds);
             session.DurationChanged += seconds => host.OnMpvDurationChanged(session, seconds);
             session.SpeedChanged += _ => host.OnMpvSpeedChanged(session);
@@ -418,6 +423,93 @@ internal sealed class HandySyncSessionController : IDisposable
     }
 
     public Task AttachMpvAsync() => _attachMpv();
+    public async Task SetVideoPausedAsync(IHandyPlaybackHost host, bool paused)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        var session = Mpv;
+        if (session is null || !ReferenceEquals(session, Mpv) || session.IsPaused == paused || _videoTransportPending) return;
+        _videoTransportPending = true;
+        host.SetPlaybackControls(false, true, false, false);
+        try
+        {
+            await session.SetPauseAsync(paused, LifetimeCts.Token);
+            var wait = Stopwatch.StartNew();
+            while (ReferenceEquals(Mpv, session) && session.IsPaused != paused && wait.Elapsed < TimeSpan.FromSeconds(2))
+                await Task.Delay(25, LifetimeCts.Token);
+            if (ReferenceEquals(Mpv, session) && session.IsPaused != paused)
+                host.Log($"mpv did not confirm video {(paused ? "pause" : "play")}.");
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
+        {
+            var action = paused ? "pause" : "play";
+            host.Log($"Could not {action} mpv video; the player may have disconnected.");
+            _playbackFailureStatus = $"mpv {action} failed; player state may be unknown";
+            host.SetPlaybackFailure(_playbackFailureStatus);
+        }
+        finally
+        {
+            _videoTransportPending = false;
+            var current = Mpv;
+            host.SetPlaybackControls(current is null, current is not null, current?.IsPaused == true, current is not null && !current.IsPaused);
+        }
+    }
+
+    private async Task HandleMpvPauseChangedAsync(IHandyPlaybackHost host, MpvSession session, bool paused)
+    {
+        if (!ReferenceEquals(Mpv, session)) return;
+        _videoTransportPending = false;
+        host.SetPlaybackControls(false, true, session.IsPaused, !session.IsPaused);
+        var client = Handy;
+        if (!host.PlaybackReady || client is null)
+        {
+            host.SetPlaybackFailure(session.IsPaused ? "Video paused (Handy not ready)" : "Video playing (Handy not ready)");
+            return;
+        }
+        var generation = Interlocked.Increment(ref _playbackCommandGeneration);
+        try
+        {
+            await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
+            try
+            {
+                if (!IsCurrentPlaybackContext(session, client, host)) return;
+                if (session.Speed != 1.0)
+                {
+                    await client.HsspStopAsync(LifetimeCts.Token);
+                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    host.Log("Device synchronization suspended: mpv playback speed must be confirmed at 1x. Restore 1x to resume.");
+                    host.SetPlaybackFailure("Sync suspended: requires 1x playback");
+                }
+                else if (session.IsPaused)
+                {
+                    await client.HsspStopAsync(LifetimeCts.Token);
+                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    host.Log("Playback paused; device stopped.");
+                    host.SetPlaybackFailure("Paused");
+                }
+                else
+                {
+                    await client.HsspPlayAsync(host.DeviceTimeMs(session.PositionSeconds), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
+                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    host.Log("Playback resumed; device started.");
+                    host.SetPlaybackFailure("Playing");
+                }
+            }
+            finally { DeviceCommandGate.Release(); }
+        }
+        catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
+        {
+            if (IsCurrentPlaybackContext(session, client, host) && generation == Volatile.Read(ref _playbackCommandGeneration))
+            {
+                host.Log($"Play/stop failed: {ex.Message}");
+                host.SetPlaybackReady(false);
+                SyncTimer.Stop();
+                host.SetPlaybackFailure("Handy command failed; device state is unknown");
+            }
+        }
+    }
+
+    private bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client, IHandyPlaybackHost host) =>
+        ReferenceEquals(Mpv, session) && host.PlaybackReady && ReferenceEquals(Handy, client);
     public async Task DetachMpvAsync(IHandyPlaybackHost host, bool stopDevice = true)
     {
         ArgumentNullException.ThrowIfNull(host);

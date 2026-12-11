@@ -19,6 +19,8 @@ internal interface IHandyPlaybackHost
     Task DetachMpvAsync();
     Task StopPlaybackDeviceAsync(HandyApiClient client);
     Task RestorePlaybackScriptAsync(HandyApiClient client);
+    long DeviceTimeMs(double positionSeconds);
+    long EstimatedServerTimeMs();
     bool PlaybackReady { get; }
     void SetPlaybackReady(bool ready);
     string? ConsumePlaybackFailureStatus();

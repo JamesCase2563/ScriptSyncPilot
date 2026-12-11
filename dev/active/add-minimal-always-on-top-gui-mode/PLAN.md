@@ -76,11 +76,21 @@
 - [ ] Remove MainForm compatibility properties after device lifecycle migration.
 - [ ] Run the full HandySync test suite.
 
+M5 should move the remaining mpv lifecycle into the controller, and M6 should complete shared shutdown ownership. After that, MainForm will no longer need most compatibility properties, so M4.7.2 becomes a straightforward cleanup rather than a risky partial refactor.
+
+Recommended order:
+
+1. M5 — Extract mpv lifecycle.
+2. M6 — Complete controller-owned shutdown.
+3. M4.7.2 — Remove MainForm compatibility properties.
+4. M7 — Build MinimalForm.
+5. M8 — Integrate and verify.
+
 ## M5. Extract the remaining mpv lifecycle
 
 - [x] Define the final controller host callbacks for playback UI updates.
 - [x] Move mpv attach/detach implementation into the controller.
-- [ ] Move play/pause and transport commands into the controller.
+- [x] Move play/pause and transport commands into the controller.
 - [ ] Move seek, synchronization, and playback-state publication into the controller.
 - [ ] Preserve stale-session rejection and transition ordering.
 - [ ] Remove MainForm mpv lifecycle compatibility properties.

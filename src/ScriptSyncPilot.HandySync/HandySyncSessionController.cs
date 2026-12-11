@@ -143,6 +143,40 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { DeviceCommandGate.Release(); }
     }
 
+    public async Task EnsureCurrentScriptInstalledAsync(IHandyConnectionHost host, HandyApiClient client)
+    {
+        await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
+        try
+        {
+            while (IsCurrentHandyClient(client))
+            {
+                var script = host.Script;
+                if (script is null) return;
+                var scriptVersion = host.ScriptVersion;
+                if (ReferenceEquals(InstalledScriptClient, client) && InstalledScriptVersion == scriptVersion)
+                    return;
+
+                if (ReferenceEquals(InstalledScriptClient, client))
+                    await client.HsspStopAsync(LifetimeCts.Token);
+                if (!IsCurrentHandyClient(client)) return;
+
+                host.SetConnectionStatus("Uploading script…");
+                var url = await client.UploadScriptCsvAsync(script.ToCsv(), LifetimeCts.Token);
+                host.Log("Script upload complete; configuring HSSP.");
+                if (!IsCurrentHandyClient(client) || scriptVersion != host.ScriptVersion || !ReferenceEquals(script, host.Script))
+                    continue;
+
+                await client.HsspSetupAsync(url, LifetimeCts.Token);
+                host.Log("HSSP setup complete.");
+                InstalledScriptClient = client;
+                InstalledScriptVersion = scriptVersion;
+
+                if (scriptVersion == host.ScriptVersion && ReferenceEquals(script, host.Script)) return;
+            }
+        }
+        finally { DeviceCommandGate.Release(); }
+    }
+
     public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
     {
         ArgumentNullException.ThrowIfNull(host);

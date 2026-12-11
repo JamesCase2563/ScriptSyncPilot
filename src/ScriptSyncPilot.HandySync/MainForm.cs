@@ -643,61 +643,11 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private async Task EnsureCurrentScriptInstalledAsync(HandyApiClient client, CancellationToken cancellationToken)
     {
-        var gateAcquired = false;
-        try
-        {
-            await _deviceCommandGate.WaitAsync(cancellationToken);
-            gateAcquired = true;
-            while (ReferenceEquals(_handy, client))
-            {
-                var script = _script;
-                if (script is null) return;
-
-                var scriptVersion = _scriptVersion;
-                if (ReferenceEquals(_installedScriptClient, client) && _installedScriptVersion == scriptVersion)
-                    return;
-
-                if (ShouldStopBeforeHsspSetup(_installedScriptClient, client))
-                    await client.HsspStopAsync(cancellationToken);
-                if (!ReferenceEquals(_handy, client)) return;
-                if (!await SetupScriptOnDeviceAsync(client, script, scriptVersion, cancellationToken))
-                {
-                    if (!ReferenceEquals(_handy, client)) return;
-                    continue;
-                }
-
-                _installedScriptClient = client;
-                _installedScriptVersion = scriptVersion;
-
-                if (scriptVersion == _scriptVersion && ReferenceEquals(script, _script))
-                    return;
-            }
-        }
-        finally
-        {
-            if (gateAcquired) ReleaseDeviceCommandGate(client);
-        }
+        await SessionController.EnsureCurrentScriptInstalledAsync(this, client);
     }
-
-    internal static bool ShouldStopBeforeHsspSetup(HandyApiClient? installedClient, HandyApiClient client) =>
-        ReferenceEquals(installedClient, client);
 
     internal static bool ShouldStopOnDisconnect(HandyApiClient? installedClient, HandyApiClient client) =>
         ReferenceEquals(installedClient, client);
-
-    private async Task<bool> SetupScriptOnDeviceAsync(HandyApiClient client, Funscript script, long scriptVersion, CancellationToken cancellationToken)
-    {
-        SetStatus("Uploading script…");
-        var url = await client.UploadScriptCsvAsync(script.ToCsv(), cancellationToken);
-        Log("Script upload complete; configuring HSSP.");
-
-        if (!ReferenceEquals(_handy, client) || scriptVersion != _scriptVersion || !ReferenceEquals(script, _script))
-            return false;
-
-        await client.HsspSetupAsync(url, cancellationToken);
-        Log("HSSP setup complete.");
-        return true;
-    }
 
     /// <summary>Attaches to mpv and follows its playhead. Does not require a Handy.</summary>
     private async Task AttachMpvAsync()

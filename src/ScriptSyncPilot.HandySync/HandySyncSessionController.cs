@@ -88,6 +88,8 @@ internal sealed class HandySyncSessionController : IDisposable
     public HandyConnectionState ConnectionState => _connectionState;
     public event Action<HandyConnectionState>? ConnectionStateChanged;
     private IHandyPlaybackHost? _playbackHost;
+    private readonly object _shutdownGate = new();
+    private Task<HandySyncShutdownResult>? _shutdownTask;
 
     public void AttachPlaybackHost(IHandyPlaybackHost host)
     {
@@ -630,6 +632,84 @@ internal sealed class HandySyncSessionController : IDisposable
 
     private static void SetPlaybackReady(IHandyPlaybackHost host, bool ready) => host.SetPlaybackReady(ready);
     public Task DetachMpvAsync() => _detachMpv();
+
+    public Task<HandySyncShutdownResult> ShutdownAsync(
+        IHandyShutdownHost shutdownHost,
+        IHandyPlaybackHost playbackHost,
+        IHandyDisconnectHost disconnectHost,
+        TimeSpan transitionTimeout,
+        TimeSpan stopTimeout)
+    {
+        ArgumentNullException.ThrowIfNull(shutdownHost);
+        ArgumentNullException.ThrowIfNull(playbackHost);
+        ArgumentNullException.ThrowIfNull(disconnectHost);
+        lock (_shutdownGate)
+        {
+            if (_shutdownTask is not null) return _shutdownTask;
+            _shutdownTask = ShutdownCoreAsync(shutdownHost, playbackHost, disconnectHost, transitionTimeout, stopTimeout);
+            return _shutdownTask;
+        }
+    }
+
+    private async Task<HandySyncShutdownResult> ShutdownCoreAsync(
+        IHandyShutdownHost shutdownHost,
+        IHandyPlaybackHost playbackHost,
+        IHandyDisconnectHost disconnectHost,
+        TimeSpan transitionTimeout,
+        TimeSpan stopTimeout)
+    {
+        if (shutdownHost.IsShutdownRequested) return new(false, false, true);
+        shutdownHost.SetShutdownStartedState();
+        SyncTimer.Stop();
+        DevicePollTimer.Stop();
+        OffsetWriteCts?.Cancel();
+        StrokeWriteCts?.Cancel();
+        var timedOut = false;
+        var transitionAcquired = false;
+        try
+        {
+            transitionAcquired = await SessionTransitionGate.WaitAsync(transitionTimeout).ConfigureAwait(false);
+            if (!transitionAcquired)
+            {
+                timedOut = true;
+                shutdownHost.SetShutdownPendingState();
+            }
+            else
+            {
+                var session = Mpv;
+                Mpv = null;
+                playbackHost.SetPlaybackReady(false);
+                playbackHost.SetMpvSessionDisconnected();
+                session?.Dispose();
+                playbackHost.SetPlaybackDuration(0);
+            }
+        }
+        catch (Exception ex)
+        {
+            shutdownHost.ReportShutdownFailure(ex);
+        }
+        finally
+        {
+            if (transitionAcquired) SessionTransitionGate.Release();
+        }
+
+        LifetimeCts.Cancel();
+        var disconnect = BeginDisconnect();
+        var drain = await DrainDisconnectAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        if (drain.TimedOut)
+        {
+            timedOut = true;
+            shutdownHost.SetShutdownPendingState();
+            _ = StopDisposeAndReleaseAsync(disconnectHost, drain.GateWait, disconnect.Client, disconnect.ShouldStopDevice, stopTimeout);
+        }
+        else
+        {
+            await StopDisposeAndReleaseAsync(disconnectHost, drain.GateWait, disconnect.Client, disconnect.ShouldStopDevice, stopTimeout).ConfigureAwait(false);
+        }
+
+        shutdownHost.SetShutdownCompletedState();
+        return new(!timedOut, timedOut, false);
+    }
     public Task<bool> ConnectHandyAsync() => _connectHandy();
     public Task DisconnectHandyAsync() => _disconnectHandy();
     public Task SetVideoPausedAsync(bool paused) => _setVideoPaused(paused);

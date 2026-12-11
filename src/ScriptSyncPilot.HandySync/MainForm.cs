@@ -12,7 +12,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost, IHandyPlaybackHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost, IHandyPlaybackHost, IHandyShutdownHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -262,6 +262,11 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyDisconnectHost.SetDisconnectCompletedState(string status) => CompleteDisconnectUiState(teardownPending: false);
     void IHandyDisconnectHost.SetDisconnectPendingState() => CompleteDisconnectUiState(teardownPending: true);
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
+    bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
+    void IHandyShutdownHost.SetShutdownStartedState() => _isClosing = true;
+    void IHandyShutdownHost.SetShutdownPendingState() => Log("Shutdown is waiting for in-flight session work to finish.");
+    void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
+    void IHandyShutdownHost.SetShutdownCompletedState() { }
 
     void IHandyPlaybackHost.SetPlaybackAttached(bool attached) => _mpvAttached = attached;
     string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
@@ -520,23 +525,18 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             }
             else Log("Settings were not saved because the existing settings could not be loaded.");
 
-            _lifetimeCts.Cancel();
             try
             {
-                await DetachMpvForShutdownAsync();
+                await SessionController.ShutdownAsync(
+                    (IHandyShutdownHost)this,
+                    (IHandyPlaybackHost)this,
+                    (IHandyDisconnectHost)this,
+                    ShutdownSessionTransitionTimeout,
+                    DisconnectStopWaitTimeout);
             }
             catch (Exception)
             {
-                Log("Could not fully detach mpv during shutdown; continuing cleanup.");
-            }
-
-            try
-            {
-                await DisconnectHandyAsync();
-            }
-            catch (Exception)
-            {
-                Log("Handy shutdown cleanup failed; closing the application.");
+                Log("Session shutdown cleanup failed; closing the application.");
             }
             finally
             {

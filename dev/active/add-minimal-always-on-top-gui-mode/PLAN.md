@@ -100,7 +100,7 @@ Recommended order:
 
 - [x] Define `IHandyShutdownHost` and the controller shutdown result contract.
 - [x] Move shutdown and teardown sequencing fully into the controller.
-- [ ] Make shutdown idempotent when either form closes.
+- [x] Make shutdown idempotent when either form closes.
 - [ ] Ensure timers, clients, gates, and cancellation sources are released exactly once.
 - [ ] Run the full HandySync test suite after lifecycle extraction.
 

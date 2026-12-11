@@ -90,6 +90,7 @@ internal sealed class HandySyncSessionController : IDisposable
     private IHandyPlaybackHost? _playbackHost;
     private readonly object _shutdownGate = new();
     private Task<HandySyncShutdownResult>? _shutdownTask;
+    private int _disposed;
 
     public void AttachPlaybackHost(IHandyPlaybackHost host)
     {
@@ -936,6 +937,7 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         State.Changed -= OnStateChanged;
         _views.Clear();
         SyncTimer.Dispose();

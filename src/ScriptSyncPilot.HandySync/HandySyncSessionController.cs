@@ -163,7 +163,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 host.SetConnectionStatus("Uploading script…");
                 var url = await client.UploadScriptCsvAsync(script.ToCsv(), LifetimeCts.Token);
                 host.Log("Script upload complete; configuring HSSP.");
-                if (!IsCurrentHandyClient(client) || scriptVersion != host.ScriptVersion || !ReferenceEquals(script, host.Script))
+                if (!IsCurrentScript(host, script, scriptVersion))
                     continue;
 
                 await client.HsspSetupAsync(url, LifetimeCts.Token);
@@ -171,11 +171,14 @@ internal sealed class HandySyncSessionController : IDisposable
                 InstalledScriptClient = client;
                 InstalledScriptVersion = scriptVersion;
 
-                if (scriptVersion == host.ScriptVersion && ReferenceEquals(script, host.Script)) return;
+                if (IsCurrentScript(host, script, scriptVersion)) return;
             }
         }
         finally { DeviceCommandGate.Release(); }
     }
+
+    public static bool IsCurrentScript(IHandyConnectionHost host, Funscript script, long version) =>
+        ReferenceEquals(script, host.Script) && version == host.ScriptVersion;
 
     public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
     {

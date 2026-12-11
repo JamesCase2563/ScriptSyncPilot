@@ -62,6 +62,22 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.AreEqual("connected", host.LastLog);
     }
 
+    [TestMethod]
+    public void ScriptSetupRejectsReplacedScriptOrVersion()
+    {
+        using var controller = CreateController();
+        var host = new TestConnectionHost();
+        var original = new Funscript();
+        host.CurrentScript = original;
+        host.CurrentScriptVersion = 3;
+
+        Assert.IsTrue(HandySyncSessionController.IsCurrentScript(host, original, 3));
+        host.CurrentScriptVersion = 4;
+        Assert.IsFalse(HandySyncSessionController.IsCurrentScript(host, original, 3));
+        host.CurrentScript = new Funscript();
+        Assert.IsFalse(HandySyncSessionController.IsCurrentScript(host, original, 4));
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,
@@ -95,8 +111,10 @@ public sealed class HandySyncSessionBoundaryTests
     {
         public string ConnectionKey => "key";
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => null;
-        public long ScriptVersion => 7;
+        public Funscript? Script => CurrentScript;
+        public long ScriptVersion => CurrentScriptVersion;
+        public Funscript? CurrentScript { get; set; }
+        public long CurrentScriptVersion { get; set; } = 7;
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public string Status { get; private set; } = "Idle";

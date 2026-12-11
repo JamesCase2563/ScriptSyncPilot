@@ -649,6 +649,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     internal static bool ShouldStopOnDisconnect(HandyApiClient? installedClient, HandyApiClient client) =>
         ReferenceEquals(installedClient, client);
 
+    internal static bool ShouldStopBeforeHsspSetup(HandyApiClient? installedClient, HandyApiClient client) =>
+        ReferenceEquals(installedClient, client);
+
     /// <summary>Attaches to mpv and follows its playhead. Does not require a Handy.</summary>
     private async Task AttachMpvAsync()
     {

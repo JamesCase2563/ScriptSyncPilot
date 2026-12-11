@@ -56,7 +56,7 @@
 
 - [x] Move current script version and installed-client/version tracking into the controller.
 - [x] Move CSV upload and HSSP setup into the controller.
-- [ ] Preserve script replacement behavior and stale-script rejection.
+- [x] Preserve script replacement behavior and stale-script rejection.
 - [ ] Preserve setup ordering and device-command gate ownership.
 - [ ] Add focused tests for script setup cancellation and replacement.
 

@@ -40,6 +40,9 @@ internal sealed class HandySyncSessionController : IDisposable
     public double? TemperatureHysteresis;
     public DeviceTemperatureBand TemperatureBand = DeviceTemperatureBand.Normal;
     public long ClockOffsetMs;
+    public long ScriptVersion;
+    public HandyApiClient? InstalledScriptClient;
+    public long InstalledScriptVersion = -1;
 
     private readonly Func<Task> _attachMpv;
     private readonly Func<Task> _detachMpv;

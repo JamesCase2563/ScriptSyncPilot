@@ -62,9 +62,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private System.Windows.Forms.Timer _devicePollTimer => SessionController.DevicePollTimer;
     private SemaphoreSlim _deviceCommandGate => SessionController.DeviceCommandGate;
     private SemaphoreSlim _sessionTransitionGate => SessionController.SessionTransitionGate;
-    private HandyApiClient? _installedScriptClient;
-    private long _scriptVersion;
-    private long _installedScriptVersion = -1;
+    private HandyApiClient? _installedScriptClient { get => SessionController.InstalledScriptClient; set => SessionController.InstalledScriptClient = value; }
+    private long _scriptVersion { get => SessionController.ScriptVersion; set => SessionController.ScriptVersion = value; }
+    private long _installedScriptVersion { get => SessionController.InstalledScriptVersion; set => SessionController.InstalledScriptVersion = value; }
     private Funscript? _script;
     private CancellationTokenSource? _offsetWriteCts { get => SessionController.OffsetWriteCts; set => SessionController.OffsetWriteCts = value; }
     private CancellationTokenSource? _strokeWriteCts { get => SessionController.StrokeWriteCts; set => SessionController.StrokeWriteCts = value; }

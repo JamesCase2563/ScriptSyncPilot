@@ -11,6 +11,7 @@ namespace ScriptSyncPilot.HandySync;
 internal sealed class HandySyncSessionController : IDisposable
 {
     internal readonly record struct DisconnectPreparation(HandyApiClient? Client, bool ShouldStopDevice);
+    internal readonly record struct DisconnectDrainResult(Task GateWait, bool TimedOut);
     public readonly System.Windows.Forms.Timer SyncTimer = new() { Interval = 3000 };
     public readonly System.Windows.Forms.Timer DevicePollTimer = new() { Interval = 5000 };
     public readonly SemaphoreSlim DeviceCommandGate = new(1, 1);
@@ -275,6 +276,20 @@ internal sealed class HandySyncSessionController : IDisposable
         InstalledScriptVersion = -1;
         client?.CancelPendingRequests();
         return new(client, shouldStopDevice);
+    }
+
+    public async Task<DisconnectDrainResult> DrainDisconnectAsync(TimeSpan timeout)
+    {
+        var gateWait = DeviceCommandGate.WaitAsync();
+        try
+        {
+            await gateWait.WaitAsync(timeout);
+            return new(gateWait, false);
+        }
+        catch (TimeoutException)
+        {
+            return new(gateWait, true);
+        }
     }
 
     public Task AttachMpvAsync() => _attachMpv();

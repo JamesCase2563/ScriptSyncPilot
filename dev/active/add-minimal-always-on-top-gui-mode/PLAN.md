@@ -64,7 +64,7 @@
 
 - [x] Define `IHandyDisconnectHost` for disconnecting, completed, pending, and failure UI updates.
 - [x] Move disconnect initiation and pending-request cancellation into the controller.
-- [ ] Move disconnect drain and timeout handling into the controller.
+- [x] Move disconnect drain and timeout handling into the controller.
 - [ ] Move deferred teardown and client disposal into the controller.
 - [ ] Make disconnect idempotent and safe during shutdown.
 - [ ] Preserve device-stop behavior when an installed script belongs to the disconnecting client.

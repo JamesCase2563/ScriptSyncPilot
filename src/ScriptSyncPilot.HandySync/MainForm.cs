@@ -1040,12 +1040,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _disconnectButton.Enabled = false;
         _connectButton.Enabled = false;
 
-        var gateWait = _deviceCommandGate.WaitAsync();
-        try
-        {
-            await gateWait.WaitAsync(_disconnectDrainTimeout);
-        }
-        catch (TimeoutException)
+        var drain = await SessionController.DrainDisconnectAsync(_disconnectDrainTimeout);
+        var gateWait = drain.GateWait;
+        if (drain.TimedOut)
         {
             Log("Disconnect drain exceeded its time budget; retaining the client until in-flight work releases the command gate.");
             CompleteDisconnectUiState(teardownPending: true);

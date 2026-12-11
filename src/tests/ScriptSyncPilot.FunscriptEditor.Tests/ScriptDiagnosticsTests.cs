@@ -303,11 +303,19 @@ public sealed class ScriptDiagnosticsTests
         Assert.IsFalse(text.Contains(Secret, StringComparison.Ordinal));
     }
 
-    private static T GetField<T>(object instance, string name) =>
-        (T)instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    private static T GetField<T>(object instance, string name)
+    {
+        var field = instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is not null) return (T)field.GetValue(instance)!;
+        return (T)instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    }
 
-    private static void SetField(object instance, string name, object? value) =>
-        instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, value);
+    private static void SetField(object instance, string name, object? value)
+    {
+        var field = instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is not null) { field.SetValue(instance, value); return; }
+        instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(instance, value);
+    }
 
     private static HttpResponseMessage Response(string body) => new(HttpStatusCode.OK)
     {

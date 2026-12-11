@@ -381,11 +381,19 @@ public sealed class DeviceSliderControlTests
 
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    private static object? GetPrivateField(object target, string name) =>
-        target.GetType().GetField(name, PrivateInstance)!.GetValue(target);
+    private static object? GetPrivateField(object target, string name)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) return field.GetValue(target);
+        return target.GetType().GetProperty(name, PrivateInstance)?.GetValue(target);
+    }
 
-    private static void SetPrivateField(object target, string name, object? value) =>
-        target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
+    private static void SetPrivateField(object target, string name, object? value)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) { field.SetValue(target, value); return; }
+        target.GetType().GetProperty(name, PrivateInstance)?.SetValue(target, value);
+    }
 
     private static void InvokePrivate(object target, string name) =>
         target.GetType().GetMethod(name, PrivateInstance)!.Invoke(target, null);

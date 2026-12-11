@@ -78,6 +78,25 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsFalse(HandySyncSessionController.IsCurrentScript(host, original, 4));
     }
 
+    [TestMethod]
+    public void ScriptSetupContinuationRejectsCancellationAndReplacement()
+    {
+        using var controller = CreateController();
+        var host = new TestConnectionHost();
+        var original = new Funscript();
+        host.CurrentScript = original;
+        host.CurrentScriptVersion = 3;
+
+        Assert.IsTrue(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, CancellationToken.None));
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        Assert.IsFalse(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, canceled.Token));
+
+        host.CurrentScript = new Funscript();
+        Assert.IsFalse(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, CancellationToken.None));
+    }
+
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
         () => Task.CompletedTask, () => Task.CompletedTask,

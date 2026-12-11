@@ -57,8 +57,8 @@
 - [x] Move current script version and installed-client/version tracking into the controller.
 - [x] Move CSV upload and HSSP setup into the controller.
 - [x] Preserve script replacement behavior and stale-script rejection.
-- [ ] Preserve setup ordering and device-command gate ownership.
-- [ ] Add focused tests for script setup cancellation and replacement.
+- [x] Preserve setup ordering and device-command gate ownership.
+- [x] Add focused tests for script setup cancellation and replacement.
 
 ### M4.6. Move disconnect and teardown
 

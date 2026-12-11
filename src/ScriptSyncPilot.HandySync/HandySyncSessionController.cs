@@ -157,13 +157,15 @@ internal sealed class HandySyncSessionController : IDisposable
                     return;
 
                 if (ReferenceEquals(InstalledScriptClient, client))
+                    // Preserve setup ordering: stop the previous HSSP script,
+                    // upload the replacement CSV, then configure HSSP.
                     await client.HsspStopAsync(LifetimeCts.Token);
                 if (!IsCurrentHandyClient(client)) return;
 
                 host.SetConnectionStatus("Uploading script…");
                 var url = await client.UploadScriptCsvAsync(script.ToCsv(), LifetimeCts.Token);
                 host.Log("Script upload complete; configuring HSSP.");
-                if (!IsCurrentScript(host, script, scriptVersion))
+                if (!ShouldContinueScriptSetup(host, script, scriptVersion, LifetimeCts.Token))
                     continue;
 
                 await client.HsspSetupAsync(url, LifetimeCts.Token);
@@ -171,7 +173,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 InstalledScriptClient = client;
                 InstalledScriptVersion = scriptVersion;
 
-                if (IsCurrentScript(host, script, scriptVersion)) return;
+                if (ShouldContinueScriptSetup(host, script, scriptVersion, LifetimeCts.Token)) return;
             }
         }
         finally { DeviceCommandGate.Release(); }
@@ -179,6 +181,10 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public static bool IsCurrentScript(IHandyConnectionHost host, Funscript script, long version) =>
         ReferenceEquals(script, host.Script) && version == host.ScriptVersion;
+
+    public static bool ShouldContinueScriptSetup(
+        IHandyConnectionHost host, Funscript script, long version, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested && IsCurrentScript(host, script, version);
 
     public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
     {

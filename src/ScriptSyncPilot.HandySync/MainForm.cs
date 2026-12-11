@@ -264,6 +264,17 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
 
     void IHandyPlaybackHost.SetPlaybackAttached(bool attached) => _mpvAttached = attached;
+    string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
+    bool IHandyPlaybackHost.HasScript => _script is not null;
+    bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
+    void IHandyPlaybackHost.SetMpvAttachInProgress(bool inProgress) => _mpvAttachInProgress = inProgress;
+    void IHandyPlaybackHost.SetMpvSessionAttached(bool attached, bool paused)
+    {
+        _mpvAttached = attached;
+        SetStatus(paused ? "Video attached (paused)" : _hsspReady ? "Playing" : "Video playing (Handy not ready)");
+    }
+    void IHandyPlaybackHost.SetMpvSessionDisconnected() => _mpvAttached = false;
+    void IHandyPlaybackHost.SetMpvDetaching(bool detaching) => _mpvDetaching = detaching;
     void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause)
     {
         _attachMpvButton.Enabled = canAttach && !_isClosing;

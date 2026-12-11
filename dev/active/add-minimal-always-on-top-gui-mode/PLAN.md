@@ -70,23 +70,28 @@
 - [x] Preserve device-stop behavior when an installed script belongs to the disconnecting client.
 - [x] Add focused tests for normal, timed-out, canceled, and repeated disconnects.
 
+Recommended order:
+1. M5 - Extract mpv lifecycle.
+2. M6 - Complete controller-owned shutdown and teardown.
+3. M4.7.2 - Remove remaining device-lifecycle compatibility properties.
+4. M5.6 - Remove the remaining MainForm mpv lifecycle compatibility properties.
+5. M6.5 - Run the full HandySync test suite after lifecycle extraction.
+5. M7 - Build MinimalForm.
+6. M8 - Integrate and verify.
+
 ### M4.7. Complete device lifecycle cleanup
 
-- [x] Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
-- [ ] Remove MainForm compatibility properties after device lifecycle migration.
-- [ ] Run the full HandySync test suite.
+- [x] M4.7.1 Preserve cancellation, stale-client rejection, and disconnect teardown behavior across all migrated paths.
+- [ ] M4.7.2 Remove MainForm compatibility properties after device lifecycle migration.
+- [ ] M4.7.3 Run the full HandySync test suite.
 
-M5 should move the remaining mpv lifecycle into the controller, and M6 should complete shared shutdown ownership. After that, MainForm will no longer need most compatibility properties, so M4.7.2 becomes a straightforward cleanup rather than a risky partial refactor.
-
-Recommended order:
-
-1. M5 — Extract mpv lifecycle.
-2. M6 — Complete controller-owned shutdown and teardown.
-3. M4.7.2 — Remove remaining device-lifecycle compatibility properties.
-4. M5.6 — Remove the remaining MainForm mpv lifecycle compatibility properties.
-5. M6.5 — Run the full HandySync test suite after lifecycle extraction.
-5. M7 — Build MinimalForm.
-6. M8 — Integrate and verify.
+#### M4.7.2
+- [ ] Remove the remaining MainForm device-state forwarding properties.
+- [ ] Migrate legacy MainForm polling, firmware, and script-setup test calls to controller APIs.
+- [ ] Replace reflection-based test setup with controller test hosts/seams.
+- [ ] Remove obsolete MainForm-only tests once equivalent controller tests exist.
+- [ ] Run the full 307-test suite and resolve remaining behavioral failures.
+- [ ] Mark M4.7.2 complete only after the suite passes.
 
 ## M5. Extract the remaining mpv lifecycle
 

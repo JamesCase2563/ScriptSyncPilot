@@ -17,6 +17,63 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class MinimalFormTests
 {
     [STATestMethod]
+    public void CompactPositionSurvivesModeSwitchesAndSettingsReload()
+    {
+        string? saved = null;
+        var settings = new AppSettings();
+        Point location;
+        using (var main = new HandyForm(settings, _ => throw new InvalidOperationException(),
+            value => saved = value.Serialize(), _ => { }))
+        {
+            main.Show();
+            main.EnterMinimalMode();
+            var minimal = main.MinimalView!;
+            var area = Screen.FromControl(minimal).WorkingArea;
+            location = new Point(area.Left + 40, area.Top + 60);
+            minimal.Location = location;
+            minimal.Close();
+            main.Location = new Point(main.Left + 20, main.Top + 20);
+            main.EnterMinimalMode();
+            Assert.AreEqual(location, minimal.Location);
+            main.Close();
+            PumpUntil(() => main.IsDisposed);
+        }
+        Assert.IsNotNull(saved);
+        using var restored = new HandyForm(AppSettings.Deserialize(saved),
+            _ => throw new InvalidOperationException(), _ => { }, _ => { });
+        restored.Show();
+        restored.EnterMinimalMode();
+        Assert.AreEqual(location, restored.MinimalView!.Location);
+    }
+
+    [STATestMethod]
+    public void SavedCompactPositionIsClampedToAnAvailableMonitor()
+    {
+        using var main = new HandyForm(new AppSettings { MinimalWindowX = int.MaxValue, MinimalWindowY = int.MaxValue },
+            _ => throw new InvalidOperationException(), _ => { }, _ => { });
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        Assert.IsTrue(Screen.FromControl(minimal).WorkingArea.Contains(minimal.Bounds));
+    }
+
+    [STATestMethod]
+    public void PlaybackShortcutsLeaveTextAndSliderNavigationAlone()
+    {
+        using var main = CreateMain();
+        main.Show();
+        var text = Descendants(main).OfType<TextBox>().First(box => !box.ReadOnly);
+        text.Focus();
+        var message = Message.Create(text.Handle, 0x0100, (nint)Keys.Space, 0);
+        Assert.IsFalse(HandyPlaybackShortcuts.TryHandle(main, main.SessionController, ref message, Keys.Space));
+        var slider = Descendants(main).OfType<DeviceSliderControl>().First();
+        slider.Focus();
+        message = Message.Create(slider.Handle, 0x0100, (nint)Keys.Right, 0);
+        Assert.IsFalse(HandyPlaybackShortcuts.TryHandle(main, main.SessionController, ref message, Keys.Right));
+        Assert.IsFalse(HandyPlaybackShortcuts.TryHandle(main, main.SessionController, ref message, Keys.Control | Keys.Right));
+    }
+
+    [STATestMethod]
     public void KeyboardModeSwitchesRestoreWindowStateAndStopHiddenHoverTimer()
     {
         using var main = CreateMain();
@@ -307,6 +364,8 @@ public sealed class MinimalFormTests
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var observations = 0;
+        var pauseCommands = 0;
+        var seeks = new System.Collections.Concurrent.ConcurrentQueue<double>();
         var player = Task.Run(async () =>
         {
             await server.WaitForConnectionAsync(stop.Token);
@@ -319,11 +378,19 @@ public sealed class MinimalFormTests
                     using var message = JsonDocument.Parse(line);
                     var command = message.RootElement.GetProperty("command");
                     if (command[0].GetString() == "observe_property") Interlocked.Increment(ref observations);
+                    if (command[0].GetString() == "seek")
+                    {
+                        Assert.AreEqual("relative+exact", command[2].GetString());
+                        seeks.Enqueue(command[1].GetDouble());
+                    }
                     if (command[0].GetString() == "set_property" && command[1].GetString() == "pause")
+                    {
+                        Interlocked.Increment(ref pauseCommands);
                         await writer.WriteLineAsync(JsonSerializer.Serialize(new
                         {
                             @event = "property-change", name = "pause", data = command[2].GetBoolean()
                         }));
+                    }
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -343,7 +410,23 @@ public sealed class MinimalFormTests
         PumpUntil(() => main.SessionController.State.Current.IsPlaying && buttons.Single(button => button.Text == "Playing").Enabled);
         buttons.Single(button => button.Text == "Playing").PerformClick();
         PumpUntil(() => !main.SessionController.State.Current.IsPlaying && buttons.Single(button => button.Text == "Paused").Enabled);
+        buttons.Single(button => button.Text == "Attached").Focus();
+        SendPlaybackKey(main.MinimalView!, Keys.Space);
+        PumpUntil(() => main.SessionController.State.Current.IsPlaying && buttons.Single(button => button.Text == "Playing").Enabled);
+        var expectedPauseCommands = Volatile.Read(ref pauseCommands);
+        SendPlaybackKey(main.MinimalView!, Keys.Space, repeat: true);
+        SendPlaybackKey(main.MinimalView!, Keys.Space, character: true);
+        SendPlaybackKey(main.MinimalView!, Keys.Right);
+        SendPlaybackKey(main.MinimalView!, Keys.Left);
+        SendPlaybackKey(main.MinimalView!, Keys.Up);
+        SendPlaybackKey(main.MinimalView!, Keys.Down);
+        PumpUntil(() => seeks.Count == 4);
+        CollectionAssert.AreEqual(new double[] { 5, -5, 60, -60 }, seeks.ToArray());
+        Assert.AreEqual(expectedPauseCommands, Volatile.Read(ref pauseCommands));
         main.ExitMinimalMode();
+        Descendants(main).OfType<Button>().Single(button => button.Text == "Detach").Focus();
+        SendPlaybackKey(main, Keys.Space);
+        PumpUntil(() => !main.SessionController.State.Current.IsPlaying);
         main.EnterMinimalMode();
         Assert.AreSame(session, main.SessionController.Mpv);
         Assert.AreEqual(6, Volatile.Read(ref observations));
@@ -357,6 +440,15 @@ public sealed class MinimalFormTests
     private static HandyForm CreateMain(Action? save = null) =>
         new(new AppSettings(), _ => throw new InvalidOperationException("Unexpected device connection"),
             _ => save?.Invoke(), _ => { });
+
+    private static void SendPlaybackKey(Form form, Keys key, bool repeat = false, bool character = false)
+    {
+        object?[] args = [Message.Create(form.Handle, character ? 0x0102 : 0x0100,
+            (nint)key, repeat ? (nint)(1 << 30) : 0)];
+        var handled = form.GetType().GetMethod("ProcessKeyPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(form, args);
+        Assert.AreEqual(true, handled);
+    }
 
     private sealed class CompactDeviceHandler : HttpMessageHandler
     {

@@ -328,8 +328,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             EnterMinimalMode();
             return true;
         }
+        if (HandyPlaybackShortcuts.TryHandle(this, SessionController, ref msg, keyData)) return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
+
+    protected override bool ProcessKeyPreview(ref Message m) =>
+        HandyPlaybackShortcuts.TryHandle(this, SessionController, ref m, (Keys)(int)m.WParam | ModifierKeys)
+        || base.ProcessKeyPreview(ref m);
 
     internal bool EnterMinimalMode()
     {
@@ -337,12 +342,21 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (!_minimalMode.Enter(new MinimalModeSnapshot(Bounds, WindowState, TopMost, ContainsFocus)))
             return false;
 
-        _minimalForm ??= new MinimalForm(this, SessionController);
-        _minimalForm.StartPosition = FormStartPosition.Manual;
-        var area = Screen.FromControl(this).WorkingArea;
+        if (_minimalForm is null)
+        {
+            _minimalForm = new MinimalForm(this, SessionController) { StartPosition = FormStartPosition.Manual };
+            _minimalForm.Location = _settings.MinimalWindowX is int x && _settings.MinimalWindowY is int y
+                ? new Point(x, y) : Location;
+            _minimalForm.LocationChanged += (_, _) =>
+            {
+                _settings.MinimalWindowX = _minimalForm.Left;
+                _settings.MinimalWindowY = _minimalForm.Top;
+            };
+        }
+        var area = Screen.FromRectangle(_minimalForm.Bounds).WorkingArea;
         _minimalForm.Location = new Point(
-            Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - _minimalForm.Width)),
-            Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - _minimalForm.Height)));
+            Math.Clamp(_minimalForm.Left, area.Left, Math.Max(area.Left, area.Right - _minimalForm.Width)),
+            Math.Clamp(_minimalForm.Top, area.Top, Math.Max(area.Top, area.Bottom - _minimalForm.Height)));
         PublishSessionState();
         Hide();
         _minimalForm.TopMost = true;

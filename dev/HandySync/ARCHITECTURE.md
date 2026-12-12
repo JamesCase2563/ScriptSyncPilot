@@ -37,6 +37,12 @@ Device playback requires an observed mpv speed of exactly 1x. Unknown or non-1x 
 
 These are implemented foundations, not a complete recovery state machine or coalescing queue. Retries, recovery, duplicate suppression, and expanded diagnostics remain tracked in [GitHub Issues](https://github.com/JamesCase2563/ScriptSyncPilot/issues).
 
+## Window Position and Playback Shortcuts
+
+MinimalForm retains its location across mode switches and persists `MinimalWindowX`/`MinimalWindowY` through the existing application settings-save workflow. Saved coordinates are optional for older settings files; entry clamps the compact window to an available screen's working area. Application startup remains in normal mode.
+
+`HandyPlaybackShortcuts` translates focused-window keyboard input in both views into controller commands: Space toggles play/pause, Left/Right seek -/+5 seconds, and Up/Down seek +60/-60 seconds. It consumes Space over action buttons so it does not activate the focused connection/attachment button, ignores held-Space repeats, and leaves text fields and slider arrow input alone. The controller owns the playback toggle and relative-seek operations; no additional session or global keyboard hook is created.
+
 ## Drag-and-Drop Script Opening
 
 MainForm and its owned MinimalForm accept one existing `.funscript` or `.json` file dropped on their surfaces or child controls. `FunscriptFileDrop` handles file-drop presentation and forwards the path to the existing MainForm script-load workflow. It does not create a session or implement a second script-loading path. Drops preserve the active window mode; a ready device uses the existing replacement-script setup workflow. Invalid contents preserve the previously loaded script. Unsupported extensions, multiple files, missing files, non-file data, and drops while closing are rejected.

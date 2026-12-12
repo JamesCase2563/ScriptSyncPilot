@@ -71,6 +71,25 @@ dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity mi
 
 Build passed with zero warnings/errors. Tests passed: Common 100/100 and FunscriptEditor/HandySync 324/324; total 424 passed, zero failed/skipped. Explorer drag/drop and replacement while connected to physical hardware remain manual trial checks. ScriptEditor drag-and-drop is outside this follow-up's current HandySync scope.
 
+## Trial follow-up — position and playback keys, 2026-12-12
+
+The user reported the trial complete and working, with compact-position retention and focused-window playback keys requested as follow-ups. The report did not specify device/player versions or display-scale coverage, so it does not independently resolve every environment-specific row above. The new behaviors below require a short manual retest after this change.
+
+MinimalForm now retains its position between mode switches and round-trips its optional X/Y coordinates through the existing settings-save workflow. Restoration clamps it to a current monitor's working area, including when stored coordinates refer to a disconnected display. Startup remains in normal mode.
+
+Both forms translate Space into a shared-controller playback toggle. Space over an attachment/connection button does not click that button, and held-Space repeats do not repeatedly toggle. Left/Right seek -/+5 seconds; Up/Down seek +60/-60 seconds. Text fields keep their keyboard input and focused device sliders keep arrow adjustment.
+
+New position tests cover mode switches, normal close/save/reload, and off-screen coordinates. The mpv named-pipe integration test now verifies Space in both windows, character/repeat suppression, and all four relative seek commands on the existing session. A focused input test verifies text and slider exclusions. The focused MinimalForm/settings selection passed 19 tests.
+
+Final commands:
+
+```text
+dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 45s
+```
+
+Build passed with zero warnings/errors. Tests: Common 100/100; FunscriptEditor/HandySync 327/327; total 427 passed, zero failed/skipped.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

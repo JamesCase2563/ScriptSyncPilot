@@ -865,6 +865,21 @@ internal sealed class HandySyncSessionController : IDisposable
         return new(!timedOut, timedOut, false);
     }
     public Task<bool> ConnectHandyAsync() => _connectHandy();
+    public Task ToggleVideoPausedAsync() => Mpv is { } session
+        ? SetVideoPausedAsync(!session.IsPaused) : Task.CompletedTask;
+
+    public async Task SeekVideoRelativeAsync(double seconds)
+    {
+        var session = Mpv;
+        if (IsClosing || _mpvAttachInProgress || _mpvDetaching || _videoTransportPending || session is null) return;
+        try { await session.SeekRelativeAsync(seconds, LifetimeCts.Token); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
+        {
+            if (!IsClosing && ReferenceEquals(Mpv, session))
+                Host.Log("Could not seek mpv video; check that the player is still attached.");
+        }
+    }
+
     public Task DisconnectHandyAsync() => _disconnectHandy();
     public Task SetVideoPausedAsync(bool paused) =>
         _playbackHost is { } host ? SetVideoPausedAsync(host, paused) : _setVideoPaused(paused);

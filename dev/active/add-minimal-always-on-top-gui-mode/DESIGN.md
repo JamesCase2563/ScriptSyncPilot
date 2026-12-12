@@ -45,6 +45,10 @@ HandySync MainForm provides a Minimal mode button beside Speed colors, with Ctrl
 
 MinimalForm uses 30% opacity normally and 70% while the pointer is over its controls or title bar. One view-owned 100 ms timer checks the pointer position; it runs only while MinimalForm is visible and is disposed with the view. Session polling and synchronization timers remain owned by the shared controller.
 
+The compact window retains its last position when switching modes. Its X/Y screen coordinates are stored in settings on normal application shutdown and restored on the next launch; every entry clamps the window to an available monitor's working area. Without saved coordinates, the first entry starts near MainForm. Window mode itself is not persisted.
+
+Both windows accept Space for play/pause and Left/Right for -/+5-second relative seeks, Up/Down for +60/-60-second seeks. Held Space does not repeatedly toggle playback. Editable text fields retain normal typing/navigation, and focused device sliders retain arrow adjustment; playback shortcuts use the shared controller and existing mpv session.
+
 The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
 Both HandySync views accept a single existing `.funscript` or `.json` file dropped on the form or its child controls. The view adapter translates the drop into the existing script-opening workflow, preserving the active mode and session. Invalid contents leave the previous script loaded; unsupported, missing, multiple, or non-file drops are rejected, as are drops during shutdown. Loading while ready uses the existing script-replacement/upload path.

@@ -137,3 +137,15 @@ M8 automated integration is complete on 2026-12-12. See `VERIFICATION.md` for co
 - [x] Run the complete solution build and tests after this follow-up (424 passed, 0 failed/skipped; build: 0 warnings/errors).
 
 Manual follow-up: drag a file from Explorer onto each visible view and its sliders/status controls; when connected, verify the replacement script is uploaded and installed on the same Handy session.
+
+## Trial follow-up: position and playback shortcuts
+
+The user reported the full trial working on 2026-12-12, with two follow-ups: preserve the compact window's location and accept playback shortcuts while HandySync has focus.
+
+- [x] Retain compact location across mode switches; persist coordinates through existing settings and restore after restart.
+- [x] Clamp restored compact bounds to an available monitor; keep normal startup mode.
+- [x] Accept Space for play/pause in both views, including when an action button has focus; suppress held-Space repeats.
+- [x] Accept Left/Right (-/+5 seconds) and Up/Down (+60/-60 seconds) through the shared controller.
+- [x] Preserve text-field typing/navigation and focused slider arrow adjustment.
+- [x] Verify position/settings restoration and recovery from off-screen coordinates, shortcuts against simulated mpv, repeat suppression, and existing mode/device behavior (19 focused tests passed).
+- [x] Run the complete solution build and tests after these changes (427 passed, 0 failed/skipped; build: 0 warnings/errors).

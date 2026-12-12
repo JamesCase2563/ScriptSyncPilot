@@ -107,6 +107,13 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     }
 
     bool IHandySyncSessionView.IsAdjustingOffset => _offset.IsBeingAdjusted;
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        HandyPlaybackShortcuts.TryHandle(this, _controller, ref msg, keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+    protected override bool ProcessKeyPreview(ref Message m) =>
+        HandyPlaybackShortcuts.TryHandle(this, _controller, ref m, (Keys)(int)m.WParam | ModifierKeys)
+        || base.ProcessKeyPreview(ref m);
+
     bool IHandySyncSessionView.IsAdjustingStroke => _stroke.IsBeingAdjusted;
     void IHandySyncSessionView.OnSessionLogMessage(string message) { }
 

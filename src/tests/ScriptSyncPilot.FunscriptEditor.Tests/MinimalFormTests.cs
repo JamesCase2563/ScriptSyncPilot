@@ -15,15 +15,36 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class MinimalFormTests
 {
     [STATestMethod]
+    public void CompactControlsFitInsideTheirParentsAndContainOnlyStatusButtons()
+    {
+        using var main = CreateMain();
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        var controls = Descendants(minimal).ToArray();
+        foreach (var control in controls)
+        {
+            Assert.IsTrue(control.Parent!.ClientRectangle.Contains(control.Bounds),
+                $"{control.GetType().Name} ({control.Text}) extends outside its parent: {control.Bounds}.");
+        }
+
+        Assert.AreEqual(3, controls.OfType<Button>().Count());
+        Assert.IsTrue(controls.OfType<Button>().All(button => button is StateCircleButton));
+    }
+
+    [STATestMethod]
     public void RepeatedModeSwitchesReuseViewAndPreserveNormalWindow()
     {
         using var main = CreateMain();
         main.Show();
         var originalBounds = main.Bounds;
         var controller = main.SessionController;
+        var minimalButton = Descendants(main).OfType<Button>().Single(button => button.Text == "Minimal mode");
+        Assert.IsNull(main.MainMenuStrip);
         for (var iteration = 0; iteration < 3; iteration++)
         {
-            Assert.IsTrue(main.EnterMinimalMode());
+            minimalButton.PerformClick();
+            Assert.IsTrue(main.IsMinimalMode);
             Assert.IsFalse(main.EnterMinimalMode());
             var minimal = main.MinimalView!;
             Assert.AreSame(main, minimal.Owner);
@@ -96,20 +117,50 @@ public sealed class MinimalFormTests
         main.SessionController.State.Publish(new HandySyncSessionViewState(false, false, false, false, "Idle"));
         CollectionAssert.AreEquivalent(new[] { "Detached", "Disconnected", "Paused" }, indicators.Select(button => button.Text).ToArray());
         Assert.IsTrue(indicators.All(button => !button.Enabled));
-        controls.OfType<Button>().Single(button => button.Text == "Full view").PerformClick();
+        minimal.Close();
         Assert.IsFalse(main.IsMinimalMode);
         Assert.IsTrue(main.Visible);
     }
 
     [STATestMethod]
-    public void ClosingMinimalViewUsesSharedShutdownAndSavesOnce()
+    public void ClosingMinimalViewReturnsToMainAndPreservesSession()
+    {
+        var saves = 0;
+        using var main = CreateMain(() => saves++);
+        main.Show();
+        var originalBounds = main.Bounds;
+        var controller = main.SessionController;
+        controller.SetOffset(140);
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+
+        minimal.Close();
+
+        Assert.IsFalse(main.IsDisposed);
+        Assert.IsFalse(minimal.IsDisposed);
+        Assert.IsFalse(main.IsMinimalMode);
+        Assert.IsTrue(main.Visible);
+        Assert.IsFalse(minimal.Visible);
+        Assert.IsFalse(minimal.TopMost);
+        Assert.AreEqual(originalBounds, main.Bounds);
+        Assert.AreSame(controller, main.SessionController);
+        Assert.IsFalse(controller.IsClosing);
+        Assert.AreEqual(140, controller.State.Current.OffsetMilliseconds);
+        Assert.AreEqual(0, saves);
+        Assert.IsTrue(main.EnterMinimalMode());
+        Assert.AreSame(minimal, main.MinimalView);
+        Assert.IsTrue(minimal.Visible);
+    }
+
+    [STATestMethod]
+    public void ClosingMainWhileMinimalUsesSharedShutdownAndSavesOnce()
     {
         var saves = 0;
         using var main = CreateMain(() => saves++);
         main.Show();
         main.EnterMinimalMode();
         var minimal = main.MinimalView!;
-        minimal.Close();
+        main.Close();
         PumpUntil(() => main.IsDisposed);
         Assert.AreEqual(1, saves);
         Assert.IsTrue(minimal.IsDisposed);
@@ -126,12 +177,12 @@ public sealed class MinimalFormTests
         main.Show();
         main.EnterMinimalMode();
         var minimal = main.MinimalView!;
-        minimal.Close();
+        main.Close();
         Assert.IsFalse(main.IsDisposed);
         Assert.IsTrue(main.IsMinimalMode);
         Assert.IsTrue(minimal.Visible);
         Assert.IsFalse(main.SessionController.IsClosing);
-        minimal.Close();
+        main.Close();
         PumpUntil(() => main.IsDisposed);
         Assert.AreEqual(2, attempts);
     }

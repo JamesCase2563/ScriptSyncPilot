@@ -10,19 +10,19 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     {
         AccessibleName = "Device offset (milliseconds)",
         Minimum = -1000, Maximum = 1000, SmallStep = 10, LargeStep = 100,
-        Dock = DockStyle.Fill
+        Dock = DockStyle.Fill, Margin = Padding.Empty
     };
     private readonly DeviceSliderControl _stroke = new()
     {
         AccessibleName = "Stroke range (percent)",
         Minimum = 0, Maximum = 100, IsRange = true,
         Orientation = Orientation.Vertical, SmallStep = 1, LargeStep = 10,
-        MinimumSize = new Size(44, 100), Dock = DockStyle.Fill
+        MinimumSize = new Size(36, 84), Dock = DockStyle.Fill, Margin = Padding.Empty
     };
     private readonly StateCircleButton _attached = new();
     private readonly StateCircleButton _connected = new();
     private readonly StateCircleButton _playing = new();
-    private readonly Button _exit = new() { Text = "Full view", AutoSize = true, Dock = DockStyle.Fill };
+    private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
     private HandySyncSessionViewState _state;
     private bool _commandPending;
 
@@ -33,33 +33,43 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _state = controller.State.Current;
         Text = "Handy Sync";
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(290, 222);
+        ClientSize = new Size(220, 132);
+        Opacity = 0.3;
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = true;
         KeyPreview = true;
+        _hoverTimer.Tick += (_, _) => UpdateHoverOpacity();
+        VisibleChanged += (_, _) =>
+        {
+            _hoverTimer.Enabled = Visible;
+            UpdateHoverOpacity();
+        };
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
-            Padding = new Padding(8)
+            Padding = new Padding(6)
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(_offset, 0, 0);
         layout.SetColumnSpan(_offset, 2);
         layout.Controls.Add(_stroke, 0, 1);
-        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1 };
+        var actions = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1,
+            Margin = Padding.Empty
+        };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var row = 0; row < 3; row++)
-            actions.RowStyles.Add(new RowStyle(SizeType.Percent, 33.333f));
-        actions.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3));
         actions.Controls.Add(_attached, 0, 0);
         actions.Controls.Add(_connected, 0, 1);
         actions.Controls.Add(_playing, 0, 2);
-        actions.Controls.Add(_exit, 0, 3);
         layout.Controls.Add(actions, 1, 1);
         Controls.Add(layout);
 
@@ -74,7 +84,6 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         });
         _playing.Click += async (_, _) => await RunCommandAsync(() =>
             controller.SetVideoPausedAsync(_state.IsPlaying));
-        _exit.Click += (_, _) => mainForm.ExitMinimalMode();
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape || e.KeyData == (Keys.Control | Keys.Shift | Keys.M))
@@ -88,7 +97,10 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
             if (e.CloseReason == CloseReason.FormOwnerClosing) return;
             if (controller.AllowClose) return;
             e.Cancel = true;
-            mainForm.Close();
+            if (e.CloseReason == CloseReason.UserClosing)
+                mainForm.ExitMinimalMode();
+            else
+                mainForm.Close();
         };
         controller.AttachView(this);
     }
@@ -122,7 +134,6 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _attached.Enabled = _state.CanToggleAttachment && !_commandPending && !_state.IsClosing;
         _connected.Enabled = _state.CanToggleConnection && !_commandPending && !_state.IsClosing;
         _playing.Enabled = _state.CanTogglePlayback && !_commandPending && !_state.IsClosing;
-        _exit.Enabled = !_state.IsClosing;
     }
 
     private async Task RunCommandAsync(Func<Task> command)
@@ -138,9 +149,19 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         }
     }
 
+    private void UpdateHoverOpacity()
+    {
+        var opacity = Visible && Bounds.Contains(Cursor.Position) ? 0.7 : 0.3;
+        if (Opacity != opacity) Opacity = opacity;
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _controller.DetachView(this);
+        if (disposing)
+        {
+            _hoverTimer.Dispose();
+            _controller.DetachView(this);
+        }
         base.Dispose(disposing);
     }
 }
@@ -152,6 +173,7 @@ internal sealed class StateCircleButton : Button
     public StateCircleButton()
     {
         Dock = DockStyle.Fill;
+        Margin = Padding.Empty;
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.AllPaintingInWmPaint, true);
     }

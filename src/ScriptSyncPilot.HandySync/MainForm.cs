@@ -321,6 +321,16 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         update();
     }
 
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.Shift | Keys.M))
+        {
+            EnterMinimalMode();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     internal bool EnterMinimalMode()
     {
         if (_isClosing || IsDisposed) return false;
@@ -437,6 +447,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         };
         var speedColorsButton = new Button { Text = "Speed colors…", AutoSize = true };
         speedColorsButton.Click += (_, _) => ShowSpeedColorPreferences();
+        var minimalModeButton = new Button
+        {
+            Text = "Minimal mode", AutoSize = true,
+            AccessibleDescription = "Open the compact always-on-top window (Ctrl+Shift+M)."
+        };
+        minimalModeButton.Click += (_, _) => EnterMinimalMode();
+        _deviceToolTip.SetToolTip(minimalModeButton, "Minimal always-on-top mode (Ctrl+Shift+M)");
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, AutoSize = true, Padding = new Padding(8) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -478,23 +495,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         buttons.Controls.Add(_connectButton);
         buttons.Controls.Add(_disconnectButton);
         buttons.Controls.Add(speedColorsButton);
+        buttons.Controls.Add(minimalModeButton);
         buttons.Controls.Add(_status);
 
         Controls.Add(_log);
         Controls.Add(_waveform);
         Controls.Add(buttons);
         Controls.Add(layout);
-        var viewMenu = new ToolStripMenuItem("View");
-        var minimalCommand = new ToolStripMenuItem("Minimal always-on-top mode")
-        {
-            ShortcutKeys = Keys.Control | Keys.Shift | Keys.M
-        };
-        minimalCommand.Click += (_, _) => EnterMinimalMode();
-        viewMenu.DropDownItems.Add(minimalCommand);
-        var menu = new MenuStrip();
-        menu.Items.Add(viewMenu);
-        MainMenuStrip = menu;
-        Controls.Add(menu);
 
         _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync((IHandyPlaybackHost)this);
         _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);

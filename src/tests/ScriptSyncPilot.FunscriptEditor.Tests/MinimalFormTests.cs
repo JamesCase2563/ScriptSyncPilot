@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.IO;
 using System.IO.Pipes;
@@ -14,6 +16,116 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class MinimalFormTests
 {
+    [STATestMethod]
+    public void KeyboardModeSwitchesRestoreWindowStateAndStopHiddenHoverTimer()
+    {
+        using var main = CreateMain();
+        main.Show();
+        main.TopMost = true;
+        main.WindowState = FormWindowState.Maximized;
+        object?[] arguments = [new Message(), Keys.Control | Keys.Shift | Keys.M];
+        var handled = typeof(HandyForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(main, arguments);
+        Assert.AreEqual(true, handled);
+        Assert.IsTrue(main.IsMinimalMode);
+        var minimal = main.MinimalView!;
+        var timer = (System.Windows.Forms.Timer)typeof(MinimalForm)
+            .GetField("_hoverTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(minimal)!;
+        Assert.IsTrue(timer.Enabled);
+        typeof(MinimalForm).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(minimal, [new KeyEventArgs(Keys.Escape)]);
+        Assert.IsFalse(main.IsMinimalMode);
+        Assert.IsTrue(main.TopMost);
+        Assert.AreEqual(FormWindowState.Maximized, main.WindowState);
+        Assert.IsFalse(timer.Enabled);
+        main.EnterMinimalMode();
+        Assert.AreSame(timer, typeof(MinimalForm)
+            .GetField("_hoverTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(minimal));
+        typeof(MinimalForm).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(minimal, [new KeyEventArgs(Keys.Control | Keys.Shift | Keys.M)]);
+        Assert.IsFalse(main.IsMinimalMode);
+        Assert.IsFalse(timer.Enabled);
+    }
+
+    [STATestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void CompactConnectionAndSlidersUseOneDeviceAcrossModeSwitchesAndShutdown(bool disconnectBeforeClosing)
+    {
+        using var handler = new CompactDeviceHandler();
+        using var hosting = new CompactDeviceHandler();
+        var creations = 0;
+        var saves = 0;
+        using var main = new HandyForm(new AppSettings { ConnectionKey = "synthetic-key" }, key =>
+        {
+            creations++;
+            return new HandyApiClient(key, handler, new Uri("https://example.invalid/api/"), hosting);
+        }, _ => saves++, _ => { });
+        var script = new ScriptSyncPilot.Common.Funscript();
+        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(main, script);
+        main.Show();
+        var controller = main.SessionController;
+        var pollTimer = controller.DevicePollTimer;
+        var syncTimer = controller.SyncTimer;
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        var connection = Descendants(minimal).OfType<StateCircleButton>().Single(button => button.Text == "Disconnected");
+        connection.PerformClick();
+        PumpUntil(() => connection.Text == "Connected" && connection.Enabled,
+            () => string.Join(Environment.NewLine, Descendants(main).OfType<TextBox>().Where(box => box.Multiline).Select(box => box.Text)));
+        var client = controller.Handy;
+        Assert.IsNotNull(client);
+        Assert.IsTrue(pollTimer.Enabled);
+        var sliders = Descendants(minimal).OfType<DeviceSliderControl>().ToArray();
+        var offset = sliders.Single(slider => !slider.IsRange);
+        var stroke = sliders.Single(slider => slider.IsRange);
+        Assert.AreEqual(140, offset.LowerValue);
+        Assert.AreEqual(20, stroke.LowerValue);
+        Assert.AreEqual(80, stroke.UpperValue);
+        Assert.IsTrue(offset.Enabled && stroke.Enabled);
+        typeof(DeviceSliderControl).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(offset, [new KeyEventArgs(Keys.Right)]);
+        typeof(DeviceSliderControl).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(stroke, [new KeyEventArgs(Keys.Up)]);
+        PumpUntil(() => handler.OffsetWrites == 1 && handler.StrokeWrites == 1 && !controller.StrokeWriteInFlight);
+        Assert.AreEqual(150, handler.Offset);
+        Assert.AreEqual(0.21, handler.Minimum, 0.0001);
+        for (var iteration = 0; iteration < 3; iteration++)
+        {
+            minimal.Close();
+            Assert.IsFalse(main.IsMinimalMode);
+            Assert.AreSame(client, controller.Handy);
+            Assert.AreEqual(150, Descendants(main).OfType<DeviceSliderControl>().Single(slider => !slider.IsRange).LowerValue);
+            Assert.AreEqual(21, Descendants(main).OfType<DeviceSliderControl>().Single(slider => slider.IsRange).LowerValue);
+            main.EnterMinimalMode();
+            Assert.AreSame(minimal, main.MinimalView);
+            Assert.AreSame(pollTimer, controller.DevicePollTimer);
+            Assert.AreSame(syncTimer, controller.SyncTimer);
+            Assert.AreSame(script, ((IHandySyncSessionHost)main).Script);
+            Assert.AreEqual("Connected", connection.Text);
+        }
+        Assert.AreEqual(1, creations);
+        Assert.AreEqual(1, handler.OffsetWrites);
+        Assert.AreEqual(1, handler.StrokeWrites);
+        if (disconnectBeforeClosing)
+        {
+            connection.PerformClick();
+            PumpUntil(() => connection.Text == "Disconnected" && connection.Enabled);
+            Assert.IsNull(controller.Handy);
+            Assert.AreEqual(1, handler.Stops);
+            Assert.AreEqual(1, handler.Disposals);
+            Assert.IsFalse(pollTimer.Enabled);
+        }
+        main.Close();
+        PumpUntil(() => main.IsDisposed && controller.DisposalCompleted.IsCompleted);
+        Assert.IsTrue(minimal.IsDisposed);
+        main.Dispose();
+        controller.Dispose();
+        Assert.AreEqual(1, saves);
+        Assert.AreEqual(1, handler.Stops);
+        Assert.AreEqual(1, handler.Disposals);
+    }
+
     [STATestMethod]
     public void CompactControlsFitInsideTheirParentsAndContainOnlyStatusButtons()
     {
@@ -246,6 +358,56 @@ public sealed class MinimalFormTests
         new(new AppSettings(), _ => throw new InvalidOperationException("Unexpected device connection"),
             _ => save?.Invoke(), _ => { });
 
+    private sealed class CompactDeviceHandler : HttpMessageHandler
+    {
+        public int Offset { get; private set; } = 140;
+        public double Minimum { get; private set; } = 0.2;
+        public int OffsetWrites { get; private set; }
+        public int StrokeWrites { get; private set; }
+        public int Stops { get; private set; }
+        public int Disposals { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Put && path == "/api/hstp/offset")
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Offset = body.RootElement.GetProperty("offset").GetInt32();
+                OffsetWrites++;
+            }
+            if (request.Method == HttpMethod.Put && path == "/api/slider/stroke")
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Minimum = body.RootElement.GetProperty("min").GetDouble();
+                Assert.AreEqual(0.8, body.RootElement.GetProperty("max").GetDouble(), 0.0001);
+                StrokeWrites++;
+            }
+            if (path == "/api/hssp/stop") Stops++;
+            var response = path switch
+            {
+                "/api/connected" => "{\"result\":{\"connected\":true}}",
+                "/api/info" => "{\"result\":{\"fw_status\":0,\"fw_version\":\"4.3.0\"}}",
+                "/api/servertime" => JsonSerializer.Serialize(new { server_time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }),
+                "/api/capabilities" => "{\"result\":{\"slider\":1}}",
+                "/api/settings/slider" => "{\"result\":{}}",
+                "/api/hstp/offset" => JsonSerializer.Serialize(new { result = new { offset = Offset } }),
+                "/api/slider/stroke" => JsonSerializer.Serialize(new { result = new { min = Minimum, max = 0.8 } }),
+                "/api/slider/state" => "{\"result\":{\"motor_temperature\":30}}",
+                "/api/hosting/v2/upload" => "{\"url\":\"https://example.invalid/script.csv\"}",
+                "/api/mode2" or "/api/hssp/setup" or "/api/hssp/stop" => "{\"result\":{}}",
+                _ => throw new InvalidOperationException($"Unexpected compact device request: {request.Method} {path}")
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response, Encoding.UTF8, "application/json") };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Disposals++;
+            base.Dispose(disposing);
+        }
+    }
+
     private static IEnumerable<Control> Descendants(Control parent)
     {
         foreach (Control child in parent.Controls)
@@ -255,7 +417,7 @@ public sealed class MinimalFormTests
         }
     }
 
-    private static void PumpUntil(Func<bool> condition)
+    private static void PumpUntil(Func<bool> condition, Func<string>? failureMessage = null)
     {
         var timer = Stopwatch.StartNew();
         while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(3))
@@ -263,6 +425,6 @@ public sealed class MinimalFormTests
             Application.DoEvents();
             Thread.Sleep(1);
         }
-        Assert.IsTrue(condition());
+        Assert.IsTrue(condition(), failureMessage?.Invoke());
     }
 }

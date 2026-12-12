@@ -1,84 +1,61 @@
 # Issue 64: Minimal always-on-top GUI mode verification
 
-## Verification checklist
+## M8 result — 2026-12-12
 
-### M1 characterization evidence
+Automated integration verification is complete on Windows with .NET 10. The full solution builds with zero warnings and zero errors. Both test projects pass: 100 Common tests and 320 FunscriptEditor/HandySync tests, for 420 passed, zero failed, zero skipped.
 
-- [x] Current window is the single HandySync `MainForm`; no secondary utility window exists.
-- [x] Current docked regions and ownership are documented in `DESIGN.md`.
-- [x] Existing close lifecycle, session ownership, and absence of `TopMost` handling are documented.
-- [x] Proposed minimal control set is identified: horizontal offset, vertical stroke range, and red/green Attached, Connected, and Playing indicators.
+The final behavior incorporates the user-reviewed changes: a MainForm Minimal mode button, a 220 × 132 logical-pixel compact client area, no Full view button, X returning to MainForm, and 30% resting / 70% hover opacity. Physical-device playback and additional display configurations remain manual checks; simulated transports do not certify those environments.
 
-### M2 implementation evidence
+## Integration evidence
 
-- [x] Added `MinimalModeStateMachine` with idempotent enter, exit, and reset operations.
-- [x] MainForm enter/exit hooks snapshot and restore bounds, window state, focus intent, and prior `TopMost`.
-- [x] Closing clears minimal-mode state before shutdown.
-- [x] HandySync build passed with 0 warnings and 0 errors.
-- [ ] Add focused automated state-machine and MainForm transition tests.
+- [x] MainForm's Minimal mode button enters the compact view; the View menu has been removed. Ctrl+Shift+M also enters it.
+- [x] Escape, Ctrl+Shift+M, and compact-window X restore MainForm. X preserves the session and does not save settings or shut down the application.
+- [x] Repeated transitions reuse the same MinimalForm, controller, Handy client, mpv session, and controller polling/synchronization timers.
+- [x] Bounds, maximized state, and prior TopMost are restored. MinimalForm is topmost only while visible.
+- [x] Compact controls fit within their parent bounds at the test machine's display scale. Only three state buttons and two sliders are present; no numeric labels, configuration fields, log, or waveform appear.
+- [x] Offset stays horizontal; stroke range stays vertical. Slider accessibility names and state-button names are present.
+- [x] Published Attached/Detached, Connected/Disconnected, and Playing/Paused states update the indicators and action availability.
+- [x] Compact attach/play/pause/detach works against a local simulated mpv named pipe, with exactly six property subscriptions and the same session after switching modes.
+- [x] Compact connect/disconnect works against an injected HTTP transport, including firmware/capability reads, clock sampling, script upload/setup, and device-value adoption.
+- [x] Keyboard edits to both compact sliders produce exactly one debounced HTTP write each and update the main view. The accepted offset/stroke values and script object survive repeated X/reentry cycles.
+- [x] Explicit compact disconnect stops the installed script and disposes the client once. Closing MainForm while still connected also stops and disposes it once.
+- [x] Closing MainForm while compact disposes both views and the shared session, saves once, and completes controller disposal. Repeated disposal does not repeat device stop/disposal.
+- [x] A settings-save failure leaves minimal mode usable; retrying MainForm close succeeds.
+- [x] The single hover timer runs while MinimalForm is visible, stops while hidden, and is reused across transitions. The view disposes it.
+- [x] Full solution build and tests pass.
 
-- [ ] View-menu command is present, labeled clearly, and has the documented shortcut.
-- [ ] Minimal mode reduces the window to the intended compact layout.
-- [ ] Minimal mode sets `TopMost` and leaving the mode restores the previous value.
-- [ ] The compact layout has an obvious exit path.
-- [ ] Play/pause, seek/navigation, timeline editing, and required status controls remain usable.
-- [ ] Script contents, dirty state, undo/redo history, video path, mpv session, and device connection survive mode transitions.
-- [ ] Repeated toggles do not duplicate controls or event handlers.
-- [ ] MainForm and MinimalForm share one session/controller; no duplicate mpv, Handy client, timers, or write paths exist.
-- [ ] Closing the main window closes MinimalForm and performs shared shutdown once.
-- [x] Added `HandySyncSessionState` and `HandySyncSessionViewState` for shared Attached, Connected, Playing, closing, and status notifications.
-- [x] Added `HandySyncSessionController` as the shared command boundary for attach/detach, connect/disconnect, and play/pause.
-- [x] Expanded the controller boundary to include offset and stroke-range changes for additional future views.
-- [x] Moved mpv/Handy references, timers, cancellation, command gates, and final disposal ownership into `HandySyncSessionController`.
-- [ ] Move the underlying async lifecycle ownership out of MainForm before MinimalForm is added.
-- [x] Establish `IHandySyncSessionHost` and `IHandySyncSessionView` contracts before moving lifecycle implementations.
-- [x] Added both contracts and made MainForm implement them.
-- [x] Focused boundary tests passed: 2/2.
-- [ ] Verify device lifecycle extraction independently from mpv lifecycle extraction.
-- [x] M2.5.3.b progress: device-write/polling state and cancellation resources now belong to the controller; HandySync build passes.
-- [x] Offset and stroke writes now debounce and execute through controller-owned scheduling; build and focused boundary tests pass.
-- [x] Device polling orchestration, busy-state protection, and command-gate ownership now run through the controller; HandySync build passes.
-- [x] Added `DevicePollSnapshot` and `IHandyDevicePollHost`; MainForm implements the poll boundary and HandySync builds cleanly.
-- [x] Controller now performs offset/stroke/temperature reads, stale-client checks, adoption decisions, cadence, and failure counting; HandySync build passes.
-- [ ] Verify mpv lifecycle extraction independently from shutdown/teardown extraction.
-- [ ] Minimize/restore, move/resize, and close behave correctly in both modes.
-- [ ] Accessibility names/descriptions exist for the mode command and compact controls.
-- [ ] Offset remains horizontal and stroke range remains vertical in minimal mode.
-- [ ] Minimal mode omits connection key, IPC pipe, funscript path, log, waveform, and normal-mode configuration controls.
-- [ ] Attached, Connected, and Playing indicators are self-drawn circles and accurately track their respective states.
-- [ ] Indicator text uses `Attached`/`Detached`, `Connected`/`Disconnected`, and `Playing`/`Paused`.
-- [ ] No numeric offset or stroke-range value labels are displayed.
-- [ ] Existing editor and solution tests remain green.
+`MinimalFormTests` contains 11 passing STA test cases. `HandySyncSessionBoundaryTests` supplies additional state-publication deduplication, view detach, stale-generation, connection, disconnect, and shutdown coverage. Existing polling, write, playback, and disposal tests also run in the complete suite.
 
-## Automated checks
+## Commands and results
 
-Commands to run after implementation:
+Run from the repository root on Windows, 2026-12-12:
 
 ```text
-dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~Minimal|FullyQualifiedName~AlwaysOnTop|FullyQualifiedName~MainForm" --verbosity minimal
 dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+```
+
+Passed: zero warnings, zero errors.
+
+```text
 dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity minimal
 ```
 
-Record the date, environment, exact command, and pass/fail count here. Do not claim manual window behavior from automated tests alone.
+Passed: Common 100/100; FunscriptEditor/HandySync 320/320. Total 420 passed, zero failed, zero skipped.
 
-## Manual test matrix
+## Manual verification and limits
 
-### M7 automated verification
-
-- Added six STA integration tests in `MinimalFormTests` covering repeated mode transitions, view reuse, window restoration, slider sharing and orientation, status labels and action availability, compact close, and settings-save retry.
-- Exercised compact attach/play/pause/detach against a simulated mpv named pipe, including preservation of the same session across mode transitions.
-- Updated the disposal regression to await controller resource disposal after the UI closes and late device transport drains.
-- Full test project passed with 315 tests, zero failures, and zero skipped tests using `dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal`.
-- Solution build passed with zero warnings and zero errors using `dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal`.
-- These checks ran on Windows on 2026-12-11. Manual checks with a physical Handy, actual mpv playback, other applications, and multiple display scale factors remain for M8.
+The user reviewed the compact layout and opacity interactively in this conversation and approved the 30% / 70% settings. Automated tests verify layout containment, state, commands, and lifecycle; they do not establish actual physical Handy motion, real mpv video playback, stacking against other applications, or readability at every display scale.
 
 | Scenario | Expected result | Result |
 |---|---|---|
-| Enter minimal mode with video loaded | Compact window appears and stays above mpv/other windows | Pending |
-| Play, pause, seek, and navigate points | Existing playback and navigation behavior is unchanged | Pending |
-| Edit timeline and undo/redo | Edits and history remain intact | Pending |
-| Toggle minimal mode repeatedly | One consistent layout; no duplicated controls or callbacks | Pending |
-| Move/resize/minimize/restore | Window remains usable and mode state is consistent | Pending |
-| Leave minimal mode | Prior layout, bounds, focus behavior, and `TopMost` value are restored | Pending |
-| Close while minimal | Clean shutdown without stale callbacks or errors | Pending |
+| Compact footprint and hover transparency | Small view, less transparent over controls and title bar | User approved appearance; automated timer lifecycle verified |
+| Switch repeatedly and use X | Same live session; X returns to MainForm | Automated pass |
+| MainForm button and keyboard shortcuts | Enter with button/Ctrl+Shift+M; return with X/Escape/Ctrl+Shift+M | Automated pass |
+| Physical Handy and actual mpv playback | Connect, adjust offset/stroke, play/pause, and retain sync across transitions | Pending physical-device/real-player check; simulated transports pass |
+| Stacking above other applications | MinimalForm remains above the player and other normal windows | TopMost property verified; external-window check pending |
+| Multiple monitors and 125%/150%/200% display scales | Text/sliders remain legible and within bounds after moving between displays | Pending; local-scale containment passes |
+| Close MainForm while compact and connected | Shared shutdown runs once and releases resources | Automated pass with simulated connected device |
+
+## Earlier milestone evidence
+
+M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

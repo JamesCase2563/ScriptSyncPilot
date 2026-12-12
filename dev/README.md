@@ -20,6 +20,16 @@ Start with the [system architecture](ARCHITECTURE.md). The [vision](VISION.md) d
 
 Useful ideas from the earlier proposal survive in current architecture requirements and backlogs: command ordering, lifecycle safety, compatibility checks, diagnostics, privacy, tests, UI/session separation, and an optional local backend.
 
+## UI and Application Logic Boundaries
+
+For new development and refactoring, keep forms and visual controls focused on presentation: layout, drawing, dialogs, input translation, UI-thread dispatch, and rendering published state. Route user actions through application/session commands. This is the standard for both HandySync and FunscriptEditor going forward.
+
+Application/session controllers and focused services own workflow decisions and mutable application state: editing commands, selection, undo/redo, dirty state, file workflows, playback/device coordination, command ordering, cancellation, and resource lifetime. Forms may gather inputs and present results; business rules and session state must not depend on control values, enabled buttons, or whether a particular window is visible. UI-only state such as hover effects, window bounds, viewport geometry, and drag presentation stays in the view.
+
+Use explicit command and view-state contracts so multiple views can share one session without duplicate clients, timers, handlers, histories, or write paths. Keep ownership and shutdown explicit, reject stale asynchronous results, and marshal UI updates to the UI thread. Prefer small components with clear responsibilities over one large controller. Keep app-specific behavior in its application; Common contains only genuinely shared facilities.
+
+Migrate existing form logic incrementally, preserving behavior with focused tests at each boundary. Reuse the existing model/history/services where suitable, remove superseded implementations and compatibility paths after migration, and update the permanent architecture documentation. A milestone is complete only when the production path uses the extracted component and the remaining form responsibilities are documented; adding a forwarding controller alone does not complete extraction.
+
 ## Active Cross-Project Work
 
 - [Production readiness](archive/2026-11-production-readiness/PLAN.md): coordinate ownership, legal/privacy review, product/protocol boundaries, reliability, and release readiness without duplicating component backlog details.

@@ -21,7 +21,6 @@ The requested compact control set is the existing horizontal offset slider and e
  | ● Attached
  | ● Connected
  | ● Playing
- | [minimal-mode exit]
  (stroke range)
 ```
 
@@ -42,7 +41,9 @@ The indicators are self-drawn red/green circles with state-dependent text beside
 
 ## Proposed behavior
 
-HandySync MainForm provides View → Minimal always-on-top mode, with Ctrl+Shift+M as its shortcut. Entering the mode hides MainForm and shows its owned MinimalForm. The compact view contains the horizontal Offset slider, vertical Stroke Range slider, three status/action buttons, and a Full view button. Full view, Escape, or Ctrl+Shift+M restores MainForm.
+HandySync MainForm provides a Minimal mode button beside Speed colors, with Ctrl+Shift+M as its shortcut. Entering the mode hides MainForm and shows its owned MinimalForm. The compact view contains the horizontal Offset slider, vertical Stroke Range slider, and three status/action buttons in a 220 × 132 logical-pixel client area. The window X, Escape, or Ctrl+Shift+M restores MainForm without ending the session. There is no Full view button or View menu.
+
+MinimalForm uses 30% opacity normally and 70% while the pointer is over its controls or title bar. One view-owned 100 ms timer checks the pointer position; it runs only while MinimalForm is visible and is disposed with the view. Session polling and synchronization timers remain owned by the shared controller.
 
 The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
@@ -54,7 +55,7 @@ The state buttons toggle mpv attachment, Handy connection, and video play/pause 
 
 The extraction is deliberately phased. First establish an `IHandySyncSessionHost` boundary for UI dispatch, settings, script access, status/log reporting, and control updates. Then move device lifecycle and script setup, followed by mpv lifecycle and synchronization, and finally shutdown/teardown. Each phase must preserve cancellation, stale-session rejection, and normal-mode behavior before the next phase begins.
 
-MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains its captured window state. Entering and leaving the mode reuses the same compact view and shared session. Closing either window uses the application shutdown path, including settings-save retry. The mode is cleared on close and is not persisted.
+MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains its captured window state. Entering and leaving the mode reuses the same compact view and shared session. Closing MinimalForm hides it and restores MainForm. Closing MainForm uses the application shutdown path, including settings-save retry, and disposes both views. The mode is cleared on application close and is not persisted.
 
 ## State and lifecycle
 
@@ -66,9 +67,9 @@ MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains
 
 ## UI and interaction
 
-- Add a clearly labeled View-menu toggle: `Minimal always-on-top mode`.
-- Use the same command for menu activation and keyboard shortcut.
-- Keep a visible exit affordance in the compact layout; keyboard escape may be supported if it does not conflict with existing editor behavior.
+- Provide a clearly labeled MainForm button: `Minimal mode`.
+- Use the same command for button activation and the Ctrl+Shift+M keyboard shortcut.
+- Use the compact window's X, Escape, and Ctrl+Shift+M to return to MainForm.
 - Show a compact status indication that the mode is active.
 - Preserve focus where possible when switching layouts.
 

@@ -16,7 +16,7 @@
 - [x] Capture and restore prior `TopMost` state.
 - [x] Capture focus intent and restore focus when leaving minimal mode.
 - [x] Make enter, exit, and reset safe during close and disposal.
-- [ ] Add the user-facing command and shortcut to enter/exit minimal mode.
+- [x] Add the user-facing command and shortcut to enter/exit minimal mode (MainForm button, Ctrl+Shift+M, Escape, and compact-window X).
 
 ## M3. Establish the shared session boundary
 
@@ -96,7 +96,7 @@
 
 - [x] Define `IHandyShutdownHost` and the controller shutdown result contract.
 - [x] Move shutdown and teardown sequencing fully into the controller.
-- [x] Make shutdown idempotent when either form closes.
+- [x] Make application shutdown idempotent; closing MinimalForm returns to MainForm without shutting down the shared session.
 - [x] Ensure timers, clients, gates, and cancellation sources are released exactly once.
 - [x] Run the full HandySync test suite after lifecycle extraction (309 passed, 0 failed, 0 skipped).
 
@@ -117,11 +117,13 @@
 
 ## M8. Integrate and verify
 
-- [ ] Open and close MinimalForm without duplicating sessions, timers, or handlers.
-- [ ] Verify offset and stroke changes work from MinimalForm.
-- [ ] Verify Attached/Connected/Playing indicators update accurately.
-- [ ] Verify play/pause and connection actions remain functional.
-- [ ] Verify MainForm and MinimalForm preserve the same session and device state.
-- [ ] Verify closing either form performs coordinated shutdown exactly once.
-- [ ] Add automated tests for mode transitions, shared commands, state publication, and shutdown.
-- [ ] Run the complete solution build and test suite.
+- [x] Open and close MinimalForm without duplicating sessions, timers, or handlers.
+- [x] Verify offset and stroke changes work from MinimalForm using a simulated Handy transport.
+- [x] Verify Attached/Connected/Playing indicators update accurately.
+- [x] Verify play/pause and connection actions remain functional using simulated mpv/Handy transports.
+- [x] Verify MainForm and MinimalForm preserve the same session and device state.
+- [x] Verify compact-window X returns to MainForm; closing MainForm shuts down both views and the shared session exactly once.
+- [x] Add automated tests for mode transitions, shared commands, state publication, and shutdown.
+- [x] Run the complete solution build and test suite (420 passed, 0 failed, 0 skipped; build: 0 warnings/errors).
+
+M8 automated integration is complete on 2026-12-12. See `VERIFICATION.md` for commands, coverage, and remaining manual checks with a physical Handy, actual mpv, external windows, and multiple display scales.

@@ -182,3 +182,17 @@ The user reported the full trial working on 2026-12-12, with two follow-ups: pre
 - [x] Exclude Space on focused range sliders before shortcut handling of both key-down and character messages.
 - [x] Verify both main and compact views retain thumb switching and subsequent upper-endpoint keyboard adjustment; preserve button-focused playback shortcuts.
 - [x] Document Space thumb selection in the compact stroke tooltip and architecture; focused MinimalForm/DeviceSliderControl suite passes 34 tests.
+
+## PR review: polling recovery deferred by slider adjustment
+
+- [x] Separate consecutive polling failure counts from pending offset/stroke display recovery.
+- [x] Keep recovery pending while adoption is blocked; clear it after applied/adopted values, confirmed writes, or a client change.
+- [x] Reproduce unchanged-success recovery for offset/stroke drags in the poll host and another attached view, including an intervening failure after a successful read resets the counter (4 cases).
+- [x] Run the polling suite (53 passed).
+- [x] Run the complete solution build and tests after the polling recovery fix (449 passed, 0 failed/skipped; 0 build warnings/errors).
+
+## PR review: normal geometry behind maximized/minimized state
+
+- [x] Capture MainForm `RestoreBounds` in non-normal states and `Bounds` in normal state before entering minimal mode.
+- [x] Verify repeated maximized/minimized round trips retain the original normal size/location when restored, alongside the prior window state (19 focused MinimalForm tests passed).
+- [x] Run the complete solution build and tests after the bounds fix (451 passed on full rerun; 0 build warnings/errors). An initial integration-test timeout is recorded in verification.

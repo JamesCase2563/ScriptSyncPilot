@@ -146,6 +146,34 @@ Verification rebuilt successfully without warnings and passed 34 focused tests:
 dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~MinimalFormTests|FullyQualifiedName~DeviceSliderControlTests" --verbosity minimal
 ```
 
+## PR review — polling recovery deferred by slider adjustment
+
+Offset and stroke now track pending unknown-state recovery independently of consecutive request failures. A successful read resets the failure count immediately, while pending display recovery remains until adoption is allowed. An eligible unchanged read marks the value applied; changed-value adoption, confirmed writes/initial adoption, and client replacement also clear the relevant pending state. Existing edit-version, pending/failed-write, in-flight-write, and multi-view drag guards remain in force.
+
+Four regressions reproduced the stuck unknown state for offset/stroke while either the poll host or another attached view was adjusting the slider. Each test marks the endpoint unknown after three failures, performs an unchanged successful read during the drag, verifies failure-counter reset without premature display recovery, introduces one further failure, then performs another successful read while still dragging. The unchanged read after adjustment ends must restore applied without writing or altering values. All four failed before the fix and now pass.
+
+The polling suite passed 53 tests using:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~DeviceControlPollingTests" --verbosity minimal
+```
+
+Full solution validation passed using the recorded build/full-suite commands: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 349/349, for 449 passed and zero failed/skipped.
+
+## PR review — normal restore geometry
+
+Minimal-mode entry now captures `Bounds` only for normal MainForm state and `RestoreBounds` for maximized/minimized states. The snapshot therefore contains the normal restore rectangle alongside the independent window-state value.
+
+Two new STA cases exercise three round trips each from maximized/minimized states, checking the restored state, normal restore rectangle, and actual size/location after returning to normal. The focused MinimalForm suite passed 19 tests using its recorded command above. A manual maximize → minimal → full → unmaximize check can confirm the native window-manager behavior in the user's display configuration.
+
+The solution build passed with zero warnings/errors. An initial full run timed out after 45 seconds of inactivity in `CompactConnectionAndSlidersUseOneDeviceAcrossModeSwitchesAndShutdown`; the new bounds tests passed in the focused run. A full rerun without further source changes passed Common 100/100 and FunscriptEditor/HandySync 351/351 (451 total, zero failed/skipped), including both compact-device cases and both bounds cases. The timeout did not recur on that rerun; its cause is not established. The diagnostic sequence/dump remains under `src/tests/ScriptSyncPilot.FunscriptEditor.Tests/TestResults/1a09e49b-c295-4719-8c23-b10f2929f89a/`.
+
+Passing full-rerun command:
+
+```text
+dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --logger "console;verbosity=normal" --blame-hang-timeout 45s
+```
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

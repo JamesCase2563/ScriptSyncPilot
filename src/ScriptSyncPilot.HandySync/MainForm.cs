@@ -339,7 +339,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     internal bool EnterMinimalMode()
     {
         if (_isClosing || IsDisposed) return false;
-        if (!_minimalMode.Enter(new MinimalModeSnapshot(Bounds, WindowState, TopMost, ContainsFocus)))
+        var normalBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        if (!_minimalMode.Enter(new MinimalModeSnapshot(normalBounds, WindowState, TopMost, ContainsFocus)))
             return false;
 
         if (_minimalForm is null)

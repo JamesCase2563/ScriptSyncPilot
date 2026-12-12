@@ -39,6 +39,8 @@ These are implemented foundations, not a complete recovery state machine or coal
 
 ## Window Position and Playback Shortcuts
 
+MainForm mode snapshots store its normal geometry separately from window state: `Bounds` when normal, `RestoreBounds` when maximized/minimized. Leaving minimal mode preserves the normal size/location for subsequent unmaximize/restore operations.
+
 MinimalForm owns a disposable tooltip component for its sliders, state buttons, and background summaries. Tooltips follow published slider values, connection/playback states, and command availability. They show values without adding permanent numeric labels to the compact layout. This compact help does not add tooltips to MainForm.
 
 MinimalForm retains its location across mode switches and persists `MinimalWindowX`/`MinimalWindowY` through the existing application settings-save workflow. Saved coordinates are optional for older settings files; entry clamps the compact window to an available screen's working area. Application startup remains in normal mode.
@@ -70,5 +72,7 @@ Temporary hosting URLs are bearer capabilities. Upload completion logs only a st
 Transport/read cancellation stays a cancellation exception with safe operation text. Malformed upload or nonempty PUT responses fail explicitly rather than becoming success-shaped defaults; empty successful PUT responses remain accepted. Existing historical logs are not rewritten or rotated by this feature.
 
 ## Requirements to Preserve
+
+Polling request-failure streaks and pending display-state recovery are separate controller state. Successful reads reset consecutive failure counts even during slider adjustment; recovery from an unknown display waits until adoption is permitted in all views. An eligible unchanged read restores applied, and successful adoption/writes or client replacement clear the relevant recovery state.
 
 Retain command ordering and stop-before-dispose during service extraction. Recovery follows current mpv position without resetting video. Device controls require firmware 4+ with `fw_status` other than update-required; stroke controls are disabled when capabilities report no slider. This control-specific gate does not reject the separate HSSP connection/setup. Firmware updates are not a ScriptSyncPilot feature; users are referred to official manufacturer instructions. Never log connection/authentication credentials.

@@ -145,6 +145,32 @@ public sealed class MinimalFormTests
     }
 
     [STATestMethod]
+    [DataRow(FormWindowState.Maximized)]
+    [DataRow(FormWindowState.Minimized)]
+    public void NonNormalModeRoundTripsPreserveNormalRestoreBounds(FormWindowState windowState)
+    {
+        using var main = CreateMain();
+        main.Show();
+        var area = Screen.FromControl(main).WorkingArea;
+        main.Bounds = new Rectangle(area.Left + 40, area.Top + 50, 640, 480);
+        var normalBounds = main.Bounds;
+        for (var iteration = 0; iteration < 3; iteration++)
+        {
+            main.WindowState = windowState;
+            Application.DoEvents();
+            Assert.AreEqual(normalBounds, main.RestoreBounds);
+            Assert.IsTrue(main.EnterMinimalMode());
+            Assert.IsTrue(main.ExitMinimalMode());
+            Assert.AreEqual(windowState, main.WindowState);
+            Assert.AreEqual(normalBounds, main.RestoreBounds,
+                "A mode round trip must preserve the normal geometry behind the non-normal window state.");
+            main.WindowState = FormWindowState.Normal;
+            Application.DoEvents();
+            Assert.AreEqual(normalBounds, main.Bounds);
+        }
+    }
+
+    [STATestMethod]
     public void KeyboardModeSwitchesRestoreWindowStateAndStopHiddenHoverTimer()
     {
         using var main = CreateMain();

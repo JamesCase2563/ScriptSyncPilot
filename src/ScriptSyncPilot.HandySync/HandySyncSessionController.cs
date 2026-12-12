@@ -34,6 +34,9 @@ internal sealed class HandySyncSessionController : IDisposable
     public bool OffsetWriteFailed;
     public bool StrokeWriteFailed;
     public readonly Dictionary<string, int> PollFailureCounts = new();
+    // Successful reads reset failure streaks even when active edits defer display recovery.
+    private bool _offsetPollRecoveryPending;
+    private bool _strokePollRecoveryPending;
     public bool OffsetWriteInFlight;
     public bool StrokeWriteInFlight;
     public int? LastDeviceOffset;
@@ -369,6 +372,9 @@ internal sealed class HandySyncSessionController : IDisposable
         if (ReferenceEquals(Handy, client)) return;
         Handy = client;
         HandyGeneration++;
+        PollFailureCounts.Clear();
+        _offsetPollRecoveryPending = false;
+        _strokePollRecoveryPending = false;
     }
 
     public bool IsCurrentHandyClient(HandyApiClient? client) =>
@@ -937,6 +943,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 OffsetInitialReadFailed = false;
                 LastDeviceOffset = offset;
                 Host.SetOffsetState("applied");
+                _offsetPollRecoveryPending = false;
                 Host.Log($"Device offset applied: {offset} ms.");
             }
             finally { OffsetWriteInFlight = false; ReleaseDeviceCommandGate(client); }
@@ -984,7 +991,6 @@ internal sealed class HandySyncSessionController : IDisposable
         {
             var offset = await client.GetOffsetAsync(LifetimeCts.Token);
             if (!IsCurrentPollClient(client)) return;
-            var offsetWasUnknown = PollFailureCounts.GetValueOrDefault(endpoint) >= 3;
             PollFailureCounts.Remove(endpoint);
             var mayApplyOffset = DeviceControlLogic.ShouldApplyPolledValue(
                 offsetVersion, OffsetEditVersion,
@@ -998,10 +1004,12 @@ internal sealed class HandySyncSessionController : IDisposable
                 OffsetInitialReadFailed = false;
                 host.AdoptOffset(offset, changed);
                 LastDeviceOffset = offset;
+                _offsetPollRecoveryPending = false;
             }
-            else if (offsetWasUnknown && LastDeviceOffset == offset && mayApplyOffset && !OffsetWriteFailed)
+            else if (_offsetPollRecoveryPending && LastDeviceOffset == offset && canAdoptOffset)
             {
                 host.MarkOffsetApplied();
+                _offsetPollRecoveryPending = false;
             }
 
             if (HasDeviceSlider && IsCurrentPollClient(client))
@@ -1009,7 +1017,6 @@ internal sealed class HandySyncSessionController : IDisposable
                 endpoint = "slider/stroke";
                 var stroke = await client.GetStrokeAsync(LifetimeCts.Token);
                 if (!IsCurrentPollClient(client)) return;
-                var strokeWasUnknown = PollFailureCounts.GetValueOrDefault(endpoint) >= 3;
                 PollFailureCounts.Remove(endpoint);
                 var adjusting = host.CapturePollSnapshot();
                 var mayApplyStroke = DeviceControlLogic.ShouldApplyPolledValue(
@@ -1028,7 +1035,8 @@ internal sealed class HandySyncSessionController : IDisposable
                     StrokeMinAbsolute = stroke.MinAbsolute;
                     StrokeMaxAbsolute = stroke.MaxAbsolute;
                     if (changed || firstRead) host.AdoptStroke(stroke, changed);
-                    else if (strokeWasUnknown) host.MarkStrokeApplied();
+                    else if (_strokePollRecoveryPending) host.MarkStrokeApplied();
+                    _strokePollRecoveryPending = false;
                 }
             }
 
@@ -1054,8 +1062,16 @@ internal sealed class HandySyncSessionController : IDisposable
             }
             if (failureCount >= 3)
             {
-                if (endpoint == "hstp/offset" && !OffsetWriteFailed) host.MarkOffsetUnknown();
-                if (endpoint == "slider/stroke" && !StrokeWriteFailed) host.MarkStrokeUnknown();
+                if (endpoint == "hstp/offset" && !OffsetWriteFailed)
+                {
+                    _offsetPollRecoveryPending = true;
+                    host.MarkOffsetUnknown();
+                }
+                if (endpoint == "slider/stroke" && !StrokeWriteFailed)
+                {
+                    _strokePollRecoveryPending = true;
+                    host.MarkStrokeUnknown();
+                }
             }
             host.ReportPollFailure(endpoint, ex, failureCount);
         }
@@ -1156,6 +1172,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 host.Log($"Device HSTP offset on connect: {currentOffset} ms.");
                 Host.ApplyAcceptedOffset(currentOffset);
                 Host.SetOffsetState("applied");
+                _offsetPollRecoveryPending = false;
             }
             catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
             {
@@ -1183,6 +1200,7 @@ internal sealed class HandySyncSessionController : IDisposable
                     StrokeMaxAbsolute = currentStroke.MaxAbsolute;
                     Host.ApplyAcceptedStrokeRange(currentStroke);
                     Host.SetStrokeState("applied");
+                    _strokePollRecoveryPending = false;
                 }
                 catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
                 {
@@ -1236,6 +1254,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 StrokeMaxAbsolute = accepted.MaxAbsolute;
                 Host.ApplyAcceptedStrokeRange(accepted);
                 Host.SetStrokeState("applied");
+                _strokePollRecoveryPending = false;
                 Host.Log($"Device stroke applied: {accepted.Min:P0}-{accepted.Max:P0} ({accepted.MinAbsolute:F1}-{accepted.MaxAbsolute:F1} mm).");
             }
             finally { StrokeWriteInFlight = false; ReleaseDeviceCommandGate(client); }

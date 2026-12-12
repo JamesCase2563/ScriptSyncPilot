@@ -70,6 +70,7 @@ MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains
 ## State and lifecycle
 
 - Capture the normal window bounds, layout visibility, and `TopMost` value before entering minimal mode.
+- Use `RestoreBounds` when MainForm is maximized or minimized, preserving its normal restore geometry independently of the captured window state.
 - Apply the compact layout and `TopMost = true` on the UI thread.
 - Restore the captured state when leaving minimal mode, including the prior `TopMost` value.
 - If the window is minimized, closing, or disposed during a transition, avoid restoring stale controls or starting new work.

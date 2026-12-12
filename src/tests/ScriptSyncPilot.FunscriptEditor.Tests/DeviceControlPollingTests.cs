@@ -1023,6 +1023,91 @@ public sealed class DeviceControlPollingTests
     }
 
     [STATestMethod]
+    [DataRow("hstp/offset", false)]
+    [DataRow("slider/stroke", false)]
+    [DataRow("hstp/offset", true)]
+    [DataRow("slider/stroke", true)]
+    public void UnchangedPollRecoverySurvivesSuccessfulReadsDuringEitherViewDrag(string failingEndpoint, bool otherView)
+    {
+        using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(),
+            _ => throw new InvalidOperationException("Unexpected connection"), _ => { }, _ => { });
+        var returnFailure = true;
+        using var handler = new RecordingHandler((request, _, _) =>
+        {
+            var endpoint = request.RequestUri!.AbsolutePath.Replace("/api/", string.Empty);
+            return Task.FromResult(returnFailure && endpoint == failingEndpoint
+                ? JsonResponse("{\"error\":{\"code\":1002}}")
+                : endpoint switch
+                {
+                    "hstp/offset" => JsonResponse("{\"result\":{\"offset\":125}}"),
+                    "slider/stroke" => JsonResponse("{\"result\":{\"min\":0.25,\"max\":0.75,\"min_absolute\":25,\"max_absolute\":85}}"),
+                    "slider/state" => JsonResponse("{\"result\":{\"motor_temp\":30}}"),
+                    _ => throw new InvalidOperationException("Unexpected request.")
+                });
+        });
+        using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.invalid/api/"));
+        InitializePollingForm(form, client);
+        _ = form.Handle;
+        var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
+        var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
+        offset.SetValues(125, 0);
+        stroke.SetValues(25, 75);
+        var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
+        var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
+        offsetState.Text = strokeState.Text = "applied";
+        var affectedState = failingEndpoint == "hstp/offset" ? offsetState : strokeState;
+        var affectedSlider = failingEndpoint == "hstp/offset" ? offset : stroke;
+        var view = new AdjustingPollView();
+        form.SessionController.AttachView(view);
+        for (var attempt = 0; attempt < 3; attempt++) Poll();
+        Assert.AreEqual("device values unknown", affectedState.Text);
+
+        if (otherView)
+        {
+            view.IsAdjustingOffset = failingEndpoint == "hstp/offset";
+            view.IsAdjustingStroke = failingEndpoint == "slider/stroke";
+        }
+        else SetPrivateField(affectedSlider, "_dragging", true);
+
+        returnFailure = false;
+        Poll();
+        Assert.IsFalse(form.SessionController.PollFailureCounts.ContainsKey(failingEndpoint),
+            "A successful request must reset consecutive failures even when adoption is deferred.");
+        Assert.AreEqual("device values unknown", affectedState.Text);
+        returnFailure = true;
+        Poll();
+        Assert.AreEqual(1, form.SessionController.PollFailureCounts[failingEndpoint]);
+        returnFailure = false;
+        Poll();
+        Assert.AreEqual("device values unknown", affectedState.Text);
+
+        view.IsAdjustingOffset = view.IsAdjustingStroke = false;
+        SetPrivateField(affectedSlider, "_dragging", false);
+        Poll();
+        Assert.AreEqual("applied", offsetState.Text);
+        Assert.AreEqual("applied", strokeState.Text);
+        Assert.AreEqual(125, offset.LowerValue);
+        Assert.AreEqual(25, stroke.LowerValue);
+        Assert.AreEqual(75, stroke.UpperValue);
+        Assert.IsTrue(handler.Requests.All(request => request.Method == "GET"));
+        form.SessionController.DetachView(view);
+
+        void Poll()
+        {
+            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            Application.DoEvents();
+        }
+    }
+
+    private sealed class AdjustingPollView : IHandySyncSessionView
+    {
+        public bool IsAdjustingOffset { get; set; }
+        public bool IsAdjustingStroke { get; set; }
+        public void OnSessionStateChanged(HandySyncSessionViewState state) { }
+        public void OnSessionLogMessage(string message) { }
+    }
+
+    [STATestMethod]
     public void SuccessfulUnchangedPollRestoresUnknownStatesAfterFailures()
     {
         using var form = new ScriptSyncPilot.HandySync.MainForm();

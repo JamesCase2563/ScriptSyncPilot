@@ -10,6 +10,7 @@ internal static class HandyPlaybackShortcuts
         Control? focused = view.ActiveControl;
         while (focused is ContainerControl container && container.ActiveControl is { } child) focused = child;
         if (focused is TextBoxBase or ComboBox || (keys & Keys.Modifiers) != Keys.None) return false;
+        if (keys == Keys.Space && focused is DeviceSliderControl { IsRange: true }) return false;
         // Space is an input key on buttons, so also intercept its translated character.
         if (message.Msg == character) return keys == Keys.Space;
         if (keys == Keys.Space)

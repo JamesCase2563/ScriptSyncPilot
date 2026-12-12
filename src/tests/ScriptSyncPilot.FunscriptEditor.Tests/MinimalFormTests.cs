@@ -101,6 +101,34 @@ public sealed class MinimalFormTests
     }
 
     [STATestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SpaceOnRangeSliderSwitchesThumbsInsteadOfHandlingPlayback(bool minimalMode)
+    {
+        using var main = CreateMain();
+        main.Show();
+        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        main.SessionController.SetStrokeRange(20, 80);
+        if (minimalMode) main.EnterMinimalMode();
+        Form view = minimalMode ? main.MinimalView! : main;
+        var stroke = Descendants(view).OfType<DeviceSliderControl>().Single(slider => slider.IsRange);
+        Assert.IsTrue(stroke.Focus());
+        var keyDown = Message.Create(stroke.Handle, 0x0100, (nint)Keys.Space, 0);
+        var character = Message.Create(stroke.Handle, 0x0102, (nint)Keys.Space, 0);
+        Assert.IsFalse(HandyPlaybackShortcuts.TryHandle(view, main.SessionController, ref keyDown, Keys.Space));
+        Assert.IsFalse(HandyPlaybackShortcuts.TryHandle(view, main.SessionController, ref character, Keys.Space));
+
+        typeof(Control).GetMethod("ProcessKeyMessage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(stroke, [keyDown]);
+        var up = Message.Create(stroke.Handle, 0x0100, (nint)Keys.Up, 0);
+        typeof(Control).GetMethod("ProcessKeyMessage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(stroke, [up]);
+        Assert.AreEqual(20, stroke.LowerValue);
+        Assert.AreEqual(81, stroke.UpperValue, "Space must select the upper thumb before the arrow adjustment.");
+        Assert.AreEqual(81, main.SessionController.State.Current.StrokeMaximumPercent);
+    }
+
+    [STATestMethod]
     public void PlaybackShortcutsLeaveTextAndSliderNavigationAlone()
     {
         using var main = CreateMain();

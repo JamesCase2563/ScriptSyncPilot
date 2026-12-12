@@ -136,6 +136,16 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 
 Full solution validation passed using the recorded build/full-suite commands: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 343/343, for 443 passed and zero failed/skipped.
 
+## PR review — range-slider Space input
+
+The shortcut router now excludes Space on a focused range slider before handling either key-down or character messages. Both main and compact regression cases reproduced interception before the fix; they now verify unconsumed Space messages and dispatch Space followed by Up through the slider's key-message path. The upper endpoint changes while the lower endpoint stays unchanged, confirming thumb selection remains available. Existing button-focused play/pause and repeat-suppression coverage also passes. The compact stroke tooltip now documents Space endpoint selection.
+
+Verification rebuilt successfully without warnings and passed 34 focused tests:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~MinimalFormTests|FullyQualifiedName~DeviceSliderControlTests" --verbosity minimal
+```
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

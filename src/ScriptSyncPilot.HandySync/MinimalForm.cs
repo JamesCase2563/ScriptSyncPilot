@@ -153,7 +153,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. "
             + (_offset.Enabled ? "Drag to adjust; arrow keys change by 10 ms." : "Adjustment unavailable.");
         var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. "
-            + (_stroke.Enabled ? "Drag either endpoint; arrow keys change the selected endpoint by 1%." : "Adjustment unavailable.");
+            + (_stroke.Enabled ? "Drag either endpoint; Space switches endpoints; arrow keys change the selected endpoint by 1%." : "Adjustment unavailable.");
         var attached = $"mpv: {_attached.Text}. " + ActionHint(_attached.Enabled, _state.IsAttached ? "Click to detach." : "Click to attach.");
         var connected = $"Handy: {_connected.Text}. " + ActionHint(_connected.Enabled, _state.IsConnected ? "Click to disconnect." : "Click to connect.");
         var playing = $"Playback: {_playing.Text}. " + ActionHint(_playing.Enabled, _state.IsPlaying ? "Click or press Space to pause." : "Click or press Space to play.");

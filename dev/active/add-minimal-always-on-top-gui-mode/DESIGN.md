@@ -49,6 +49,8 @@ The compact window retains its last position when switching modes. Its X/Y scree
 
 Both windows accept Space for play/pause and Left/Right for -/+5-second relative seeks, Up/Down for +60/-60-second seeks. Held Space does not repeatedly toggle playback. Editable text fields retain normal typing/navigation, and focused device sliders retain arrow adjustment; playback shortcuts use the shared controller and existing mpv session.
 
+Space on a focused stroke-range slider switches the active endpoint instead of toggling playback. The shortcut router excludes both key-down and character messages for that case, and the compact slider tooltip documents the endpoint-selection key.
+
 The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
 MinimalForm owns tooltips for both sliders and all three state buttons. Slider tips show current offset in milliseconds and stroke endpoints in percent, plus adjustment guidance/availability. Button tips show the current state and the next action, or indicate unavailable/pending/closing. Background panels expose a summary so unavailable controls' states remain discoverable when Windows routes hover events to their parent. Tooltip text follows published session state; unchanged text is not reset on every publication. This adds no MainForm tooltips.

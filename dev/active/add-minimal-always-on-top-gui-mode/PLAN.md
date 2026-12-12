@@ -176,3 +176,9 @@ The user reported the full trial working on 2026-12-12, with two follow-ups: pre
 - [x] Reproduce failed upload/setup, stale installed version, and wrong installed client; verify no ready status or subsequent HSSP play. Preserve readiness/playback after successful restoration.
 - [x] Run the focused controller, script ordering, and minimal-view tests (47 passed).
 - [x] Run the complete solution build and tests after the readiness fix (443 passed, 0 failed/skipped; 0 build warnings/errors).
+
+## PR review: range-slider Space input
+
+- [x] Exclude Space on focused range sliders before shortcut handling of both key-down and character messages.
+- [x] Verify both main and compact views retain thumb switching and subsequent upper-endpoint keyboard adjustment; preserve button-focused playback shortcuts.
+- [x] Document Space thumb selection in the compact stroke tooltip and architecture; focused MinimalForm/DeviceSliderControl suite passes 34 tests.

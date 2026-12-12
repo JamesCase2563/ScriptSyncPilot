@@ -156,3 +156,16 @@ The user reported the full trial working on 2026-12-12, with two follow-ups: pre
 - [x] Provide state summaries on compact background panels for disabled-control hover areas; dispose the tooltip with the view.
 - [x] Verify live values, state transitions, unavailable/closing hints, and compact-control coverage in the focused MinimalForm suite (15 passed).
 - [x] Keep asynchronous tooltip refreshes on the UI thread; complete solution build and tests pass (428 passed, 0 failed/skipped; 0 build warnings/errors).
+
+## PR review: queued seek playback eligibility
+
+- [x] Recheck paused state and confirmed 1x speed after the controller's seek-resync command acquires the device gate, matching MainForm's existing guard.
+- [x] Reproduce queued pause, 0.5x, 2x, and unknown-speed races with direct controller tests; verify each skips HSSP play and success logging and releases the gate.
+- [x] Preserve successful seek resync when playback remains unpaused at 1x; focused controller/session-replacement selection passes 23 tests.
+- [x] Run the complete solution build and tests after the review fix (433 passed, 0 failed/skipped; 0 build warnings/errors).
+
+## PR review: queued synchronization playback eligibility
+
+- [x] Recheck paused state and confirmed 1x speed after a synchronization tick acquires the device gate, matching MainForm's existing behavior.
+- [x] Extend the direct-controller gate-race matrix to both seek and sync: paused, 0.5x, 2x, unknown speed, and unchanged playing/1x (10 cases); focused boundary/session-replacement selection passes 28 tests.
+- [x] Run the complete solution build and tests after the synchronization fix (438 passed, 0 failed/skipped; 0 build warnings/errors).

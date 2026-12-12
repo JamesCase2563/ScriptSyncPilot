@@ -607,7 +607,8 @@ internal sealed class HandySyncSessionController : IDisposable
             await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
             try
             {
-                if (!IsCurrentPlaybackContext(session, client, host)) return;
+                if (!IsCurrentPlaybackContext(session, client, host)
+                    || session.IsPaused || session.Speed != 1.0) return;
                 await client.HsspPlayAsync(host.DeviceTimeMs(position), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
             finally { ReleaseDeviceCommandGate(client); }
@@ -631,7 +632,8 @@ internal sealed class HandySyncSessionController : IDisposable
             await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
             try
             {
-                if (!IsCurrentPlaybackContext(session, client, host)) return;
+                if (!IsCurrentPlaybackContext(session, client, host)
+                    || session.IsPaused || session.Speed != 1.0) return;
                 await client.HsspSyncTimeAsync(host.DeviceTimeMs(session.PositionSeconds), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
             finally { ReleaseDeviceCommandGate(client); }

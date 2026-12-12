@@ -7,6 +7,70 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class HandySyncSessionBoundaryTests
 {
+    [DataTestMethod]
+    [DataRow("seek", true, 1.0)]
+    [DataRow("seek", false, 0.5)]
+    [DataRow("seek", false, 2.0)]
+    [DataRow("seek", false, null)]
+    [DataRow("seek", false, 1.0)]
+    [DataRow("sync", true, 1.0)]
+    [DataRow("sync", false, 0.5)]
+    [DataRow("sync", false, 2.0)]
+    [DataRow("sync", false, null)]
+    [DataRow("sync", false, 1.0)]
+    public async Task QueuedControllerPlaybackRechecksPauseAndSpeedAfterAcquiringDeviceGate(string producer, bool paused, double? speed)
+    {
+        using var controller = CreateController();
+        using var handler = new PlaybackRecordingHandler();
+        using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.invalid/api/"));
+        using var session = new MpvSession();
+        var host = new TestPlaybackHost { Ready = true };
+        typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, false);
+        typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, 1.0);
+        controller.ReplaceHandyClient(client);
+        controller.Mpv = session;
+
+        await controller.DeviceCommandGate.WaitAsync();
+        Task queued;
+        try
+        {
+            queued = producer == "seek"
+                ? controller.HandleMpvPositionChangedAsync(host, session, 10)
+                : controller.SynchronizePlaybackAsync(host);
+            Assert.IsFalse(queued.IsCompleted, "The playback update must be queued behind the device command.");
+            typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, paused);
+            typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, speed);
+        }
+        finally { controller.DeviceCommandGate.Release(); }
+        await queued.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var shouldSend = !paused && speed == 1.0;
+        Assert.AreEqual(shouldSend ? 1 : 0, handler.Paths.Count,
+            "A queued playback update must only reach the device if mpv is still playing at confirmed 1x.");
+        if (shouldSend)
+        {
+            Assert.AreEqual(producer == "seek" ? "/api/hssp/play" : "/api/hssp/synctime", handler.Paths[0]);
+            if (producer == "seek") StringAssert.Contains(host.LastLog, "Seek detected, resynced");
+        }
+        else Assert.IsNull(host.LastLog, "A skipped update must not report a successful resync.");
+        Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
+    }
+
+    private sealed class PlaybackRecordingHandler : System.Net.Http.HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent("{\"result\":{}}")
+            });
+        }
+    }
+
     [TestMethod]
     public void StatePublisherNotifiesAttachedViewAndDeduplicatesEqualState()
     {
@@ -306,6 +370,7 @@ public sealed class HandySyncSessionBoundaryTests
 
     private sealed class TestPlaybackHost : IHandyPlaybackHost
     {
+        public string? LastLog { get; private set; }
         public bool Ready { get; set; }
         public bool PlaybackReady => Ready;
         public string MpvPipe => "test-pipe";
@@ -333,6 +398,6 @@ public sealed class HandySyncSessionBoundaryTests
         public void SetPlaybackDuration(double seconds) { }
         public void SetPlaybackSpeed(double? speed) { }
         public void SetPlaybackFailure(string status) { }
-        public void Log(string message) { }
+        public void Log(string message) => LastLog = message;
     }
 }

@@ -102,6 +102,26 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 
 Rendering, including tooltip updates after asynchronous commands, is marshalled to the view's UI thread and ignores disposed/disposing views. The final focused run rebuilt successfully without compiler warnings. Full solution build also passed with zero warnings/errors; the full suite passed Common 100/100 plus FunscriptEditor/HandySync 328/328 (428 total, zero failed/skipped), using the build and full-suite commands recorded above. Native hover appearance, especially over disabled areas, remains an interactive trial check.
 
+## PR review — queued seek playback eligibility
+
+The controller's position-change seek path now rechecks `session.IsPaused` and `session.Speed == 1.0` after acquiring the device-command gate, alongside the existing identity/readiness check. This prevents an HSSP play from a seek queued while eligible when mpv subsequently pauses or leaves confirmed 1x before the gate opens.
+
+Five direct-controller regression cases hold the gate while queueing a seek, then change pause/speed before releasing it. The paused, 0.5x, 2x, and unknown-speed cases reproduced the defect before the guard was added; all now skip the HTTP command and success log while releasing the gate. The unchanged playing/1x case still sends one HSSP play and logs resync. The focused session-boundary and session-replacement selection passed 23 tests:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~QueuedPlaybackCallbackIsSuppressedAfterMpvSessionReplacement" --verbosity minimal
+```
+
+Full solution validation also passed using the build/full-suite commands above: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 333/333, for 433 passed and zero failed/skipped.
+
+## PR review — queued synchronization playback eligibility
+
+`SynchronizePlaybackAsync` now rechecks paused state and confirmed 1x speed after acquiring the device-command gate, alongside identity/readiness. A tick queued while eligible cannot send HSSP synctime after mpv pauses or changes rate before the gate opens.
+
+The direct-controller regression matrix now covers both seek and sync (10 cases total). The four new ineligible sync cases reproduced unwanted HTTP calls before the fix; all now send no command and release the gate. Unchanged playing/1x still sends one synctime request. The same focused command recorded above passed 28 tests after the sync fix.
+
+Full solution validation passed using the recorded build/full-suite commands: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 338/338, for 438 passed and zero failed/skipped.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

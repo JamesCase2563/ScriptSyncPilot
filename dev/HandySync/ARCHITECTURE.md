@@ -39,6 +39,8 @@ These are implemented foundations, not a complete recovery state machine or coal
 
 ## Window Position and Playback Shortcuts
 
+MinimalForm owns a disposable tooltip component for its sliders, state buttons, and background summaries. Tooltips follow published slider values, connection/playback states, and command availability. They show values without adding permanent numeric labels to the compact layout. This compact help does not add tooltips to MainForm.
+
 MinimalForm retains its location across mode switches and persists `MinimalWindowX`/`MinimalWindowY` through the existing application settings-save workflow. Saved coordinates are optional for older settings files; entry clamps the compact window to an available screen's working area. Application startup remains in normal mode.
 
 `HandyPlaybackShortcuts` translates focused-window keyboard input in both views into controller commands: Space toggles play/pause, Left/Right seek -/+5 seconds, and Up/Down seek +60/-60 seconds. It consumes Space over action buttons so it does not activate the focused connection/attachment button, ignores held-Space repeats, and leaves text fields and slider arrow input alone. The controller owns the playback toggle and relative-seek operations; no additional session or global keyboard hook is created.

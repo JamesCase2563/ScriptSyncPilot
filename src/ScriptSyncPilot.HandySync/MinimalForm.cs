@@ -22,6 +22,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     private readonly StateCircleButton _attached = new();
     private readonly StateCircleButton _connected = new();
     private readonly StateCircleButton _playing = new();
+    private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
     private HandySyncSessionViewState _state;
     private bool _commandPending;
@@ -132,6 +133,13 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
 
     private void RenderState()
     {
+        if (IsDisposed || Disposing) return;
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try { BeginInvoke(RenderState); }
+            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
+            return;
+        }
         _offset.SetValues(_state.OffsetMilliseconds, 0);
         _stroke.SetValues(_state.StrokeMinimumPercent, _state.StrokeMaximumPercent);
         _offset.Enabled = _state.CanEditOffset && !_state.IsClosing;
@@ -142,6 +150,42 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _attached.Enabled = _state.CanToggleAttachment && !_commandPending && !_state.IsClosing;
         _connected.Enabled = _state.CanToggleConnection && !_commandPending && !_state.IsClosing;
         _playing.Enabled = _state.CanTogglePlayback && !_commandPending && !_state.IsClosing;
+        var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. "
+            + (_offset.Enabled ? "Drag to adjust; arrow keys change by 10 ms." : "Adjustment unavailable.");
+        var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. "
+            + (_stroke.Enabled ? "Drag either endpoint; arrow keys change the selected endpoint by 1%." : "Adjustment unavailable.");
+        var attached = $"mpv: {_attached.Text}. " + ActionHint(_attached.Enabled, _state.IsAttached ? "Click to detach." : "Click to attach.");
+        var connected = $"Handy: {_connected.Text}. " + ActionHint(_connected.Enabled, _state.IsConnected ? "Click to disconnect." : "Click to connect.");
+        var playing = $"Playback: {_playing.Text}. " + ActionHint(_playing.Enabled, _state.IsPlaying ? "Click or press Space to pause." : "Click or press Space to play.");
+        SetToolTip(_offset, offset);
+        SetToolTip(_stroke, stroke);
+        SetToolTip(_attached, attached);
+        SetToolTip(_connected, connected);
+        SetToolTip(_playing, playing);
+        var summary = $"{offset}\n{stroke}\n{attached}\n{connected}\n{playing}\nX or Esc: return to full view.";
+        SetToolTip(this, summary);
+        SetContainerToolTips(this, summary);
+    }
+
+    private string ActionHint(bool enabled, string action) => enabled ? action
+        : _state.IsClosing ? "Application is closing."
+        : _commandPending ? "Command in progress." : "Action unavailable.";
+
+    private void SetToolTip(Control control, string text)
+    {
+        // Frequent session publications must not restart an unchanged tooltip.
+        if (_toolTip.GetToolTip(control) != text) _toolTip.SetToolTip(control, text);
+    }
+
+    private void SetContainerToolTips(Control parent, string summary)
+    {
+        // Disabled controls receive no hover events; their parent exposes the states too.
+        foreach (Control child in parent.Controls)
+        {
+            if (child is not TableLayoutPanel) continue;
+            SetToolTip(child, summary);
+            SetContainerToolTips(child, summary);
+        }
     }
 
     private async Task RunCommandAsync(Func<Task> command)
@@ -168,6 +212,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         if (disposing)
         {
             _hoverTimer.Dispose();
+            _toolTip.Dispose();
             _controller.DetachView(this);
         }
         base.Dispose(disposing);

@@ -149,3 +149,10 @@ The user reported the full trial working on 2026-12-12, with two follow-ups: pre
 - [x] Preserve text-field typing/navigation and focused slider arrow adjustment.
 - [x] Verify position/settings restoration and recovery from off-screen coordinates, shortcuts against simulated mpv, repeat suppression, and existing mode/device behavior (19 focused tests passed).
 - [x] Run the complete solution build and tests after these changes (427 passed, 0 failed/skipped; build: 0 warnings/errors).
+
+## Follow-up: compact tooltips
+
+- [x] Add MinimalForm-only tooltips to both sliders and all three state buttons, including current values/states and action availability.
+- [x] Provide state summaries on compact background panels for disabled-control hover areas; dispose the tooltip with the view.
+- [x] Verify live values, state transitions, unavailable/closing hints, and compact-control coverage in the focused MinimalForm suite (15 passed).
+- [x] Keep asynchronous tooltip refreshes on the UI thread; complete solution build and tests pass (428 passed, 0 failed/skipped; 0 build warnings/errors).

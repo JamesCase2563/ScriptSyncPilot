@@ -51,6 +51,8 @@ Both windows accept Space for play/pause and Left/Right for -/+5-second relative
 
 The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
+MinimalForm owns tooltips for both sliders and all three state buttons. Slider tips show current offset in milliseconds and stroke endpoints in percent, plus adjustment guidance/availability. Button tips show the current state and the next action, or indicate unavailable/pending/closing. Background panels expose a summary so unavailable controls' states remain discoverable when Windows routes hover events to their parent. Tooltip text follows published session state; unchanged text is not reset on every publication. This adds no MainForm tooltips.
+
 Both HandySync views accept a single existing `.funscript` or `.json` file dropped on the form or its child controls. The view adapter translates the drop into the existing script-opening workflow, preserving the active mode and session. Invalid contents leave the previous script loaded; unsupported, missing, multiple, or non-file drops are rejected, as are drops during shutdown. Loading while ready uses the existing script-replacement/upload path.
 
 ## Form and shared-logic architecture

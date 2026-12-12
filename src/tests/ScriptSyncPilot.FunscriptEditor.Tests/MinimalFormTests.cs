@@ -17,6 +17,49 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class MinimalFormTests
 {
     [STATestMethod]
+    public void CompactTooltipsShowLiveValuesStatesAndActionAvailability()
+    {
+        using var main = CreateMain();
+        main.Show();
+        main.EnterMinimalMode();
+        var minimal = main.MinimalView!;
+        var toolTip = (ToolTip)typeof(MinimalForm).GetField("_toolTip", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(minimal)!;
+        var controls = Descendants(minimal).ToArray();
+        var offset = controls.OfType<DeviceSliderControl>().Single(slider => !slider.IsRange);
+        var stroke = controls.OfType<DeviceSliderControl>().Single(slider => slider.IsRange);
+        main.SessionController.State.Publish(new HandySyncSessionViewState(true, true, true, false, "Playing")
+        {
+            OffsetMilliseconds = -140, StrokeMinimumPercent = 20, StrokeMaximumPercent = 80,
+            CanEditOffset = true, CanEditStroke = true,
+            CanToggleAttachment = true, CanToggleConnection = true, CanTogglePlayback = true
+        });
+        StringAssert.Contains(toolTip.GetToolTip(offset), "-140 ms");
+        StringAssert.Contains(toolTip.GetToolTip(stroke), "20–80%");
+        var buttons = controls.OfType<StateCircleButton>().ToArray();
+        StringAssert.Contains(toolTip.GetToolTip(buttons.Single(button => button.Text == "Attached")), "Click to detach.");
+        StringAssert.Contains(toolTip.GetToolTip(buttons.Single(button => button.Text == "Connected")), "Click to disconnect.");
+        StringAssert.Contains(toolTip.GetToolTip(buttons.Single(button => button.Text == "Playing")), "Space to pause.");
+        Assert.IsTrue(controls.All(control => !string.IsNullOrEmpty(toolTip.GetToolTip(control))));
+
+        main.SessionController.State.Publish(new HandySyncSessionViewState(false, false, false, false, "Idle")
+        {
+            OffsetMilliseconds = 90, StrokeMinimumPercent = 35, StrokeMaximumPercent = 65
+        });
+        StringAssert.Contains(toolTip.GetToolTip(offset), "90 ms");
+        StringAssert.Contains(toolTip.GetToolTip(stroke), "35–65%");
+        StringAssert.Contains(toolTip.GetToolTip(offset), "Adjustment unavailable.");
+        foreach (var button in buttons)
+        {
+            StringAssert.Contains(toolTip.GetToolTip(button), button.Text);
+            StringAssert.Contains(toolTip.GetToolTip(button), "Action unavailable.");
+            StringAssert.Contains(toolTip.GetToolTip(button.Parent!), button.Text);
+        }
+        main.SessionController.State.Publish(new HandySyncSessionViewState(false, false, false, true, "Closing"));
+        Assert.IsTrue(buttons.All(button => toolTip.GetToolTip(button)?.Contains("Application is closing.") == true));
+    }
+
+    [STATestMethod]
     public void CompactPositionSurvivesModeSwitchesAndSettingsReload()
     {
         string? saved = null;

@@ -90,6 +90,18 @@ dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity mi
 
 Build passed with zero warnings/errors. Tests: Common 100/100; FunscriptEditor/HandySync 327/327; total 427 passed, zero failed/skipped.
 
+## Compact tooltips follow-up — 2026-12-12
+
+MinimalForm now provides current offset/stroke values and adjustment guidance in slider tooltips, and current Attached/Connected/Playing states with next-action or availability hints in the three button tooltips. Container summaries also expose unavailable controls' states. Tooltip ownership and disposal remain in MinimalForm; MainForm tooltips were not changed.
+
+The added STA regression verifies live tooltip updates for changing slider values, active/inactive button states, unavailable controls, closing, and all compact child controls. The focused MinimalForm suite passed 15/15 using:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~MinimalFormTests" --verbosity minimal
+```
+
+Rendering, including tooltip updates after asynchronous commands, is marshalled to the view's UI thread and ignores disposed/disposing views. The final focused run rebuilt successfully without compiler warnings. Full solution build also passed with zero warnings/errors; the full suite passed Common 100/100 plus FunscriptEditor/HandySync 328/328 (428 total, zero failed/skipped), using the build and full-suite commands recorded above. Native hover appearance, especially over disabled areas, remains an interactive trial check.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

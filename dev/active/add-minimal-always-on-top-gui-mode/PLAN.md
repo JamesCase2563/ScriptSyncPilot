@@ -127,3 +127,13 @@
 - [x] Run the complete solution build and test suite (420 passed, 0 failed, 0 skipped; build: 0 warnings/errors).
 
 M8 automated integration is complete on 2026-12-12. See `VERIFICATION.md` for commands, coverage, and remaining manual checks with a physical Handy, actual mpv, external windows, and multiple display scales.
+
+## Follow-up: drag-and-drop script opening
+
+- [x] Allow one existing `.funscript` or `.json` file to be dropped on either HandySync view, including child controls.
+- [x] Reuse MainForm's existing script-load/replacement workflow without switching window mode or creating another session.
+- [x] Reject unsupported extensions, multiple files, missing files, non-file data, and drops during shutdown; preserve the loaded script on invalid contents.
+- [x] Add focused form-level drop tests (4 passed).
+- [x] Run the complete solution build and tests after this follow-up (424 passed, 0 failed/skipped; build: 0 warnings/errors).
+
+Manual follow-up: drag a file from Explorer onto each visible view and its sliders/status controls; when connected, verify the replacement script is uploaded and installed on the same Handy session.

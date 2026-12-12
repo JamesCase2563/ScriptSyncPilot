@@ -502,6 +502,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         Controls.Add(_waveform);
         Controls.Add(buttons);
         Controls.Add(layout);
+        Shown += (_, _) => FunscriptFileDrop.Attach(this, OpenDroppedScript, () => !_isClosing && !IsDisposed);
 
         _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync((IHandyPlaybackHost)this);
         _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);
@@ -685,6 +686,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         var session = SessionController.Mpv;
         SessionController.Mpv = null;
         session?.Dispose();
+    }
+
+    internal void OpenDroppedScript(string path)
+    {
+        if (_isClosing || IsDisposed) return;
+        LoadScript(path);
     }
 
     private void LoadScript(string path)

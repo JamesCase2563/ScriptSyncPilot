@@ -47,6 +47,8 @@ MinimalForm uses 30% opacity normally and 70% while the pointer is over its cont
 
 The state buttons toggle mpv attachment, Handy connection, and video play/pause through the shared controller. Each button draws a red or green circle beside its state text. Published state includes slider values, slider availability, and action availability. Polling respects active slider adjustments in either view.
 
+Both HandySync views accept a single existing `.funscript` or `.json` file dropped on the form or its child controls. The view adapter translates the drop into the existing script-opening workflow, preserving the active mode and session. Invalid contents leave the previous script loaded; unsupported, missing, multiple, or non-file drops are rejected, as are drops during shutdown. Loading while ready uses the existing script-replacement/upload path.
+
 ## Form and shared-logic architecture
 
 `MinimalForm` should be a second view, not a second owner of HandySync behavior. Any state or functionality required by both forms must be extracted from `MainForm` into a shared session/controller component (or similarly focused services), including slider value updates, mpv attach/playback state, Handy connection state, and the state notifications used by the indicators. The shared component owns the existing client/session/timer lifecycles and exposes commands plus read-only state/events to both views.

@@ -72,6 +72,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         actions.Controls.Add(_playing, 0, 2);
         layout.Controls.Add(actions, 1, 1);
         Controls.Add(layout);
+        Shown += (_, _) => FunscriptFileDrop.Attach(this, mainForm.OpenDroppedScript, () => !controller.IsClosing && !IsDisposed);
 
         _offset.ValuesChanged += (_, _) => controller.SetOffset(_offset.LowerValue);
         _stroke.ValuesChanged += (_, _) => controller.SetStrokeRange(_stroke.LowerValue, _stroke.UpperValue);

@@ -56,6 +56,21 @@ The user reviewed the compact layout and opacity interactively in this conversat
 | Multiple monitors and 125%/150%/200% display scales | Text/sliders remain legible and within bounds after moving between displays | Pending; local-scale containment passes |
 | Close MainForm while compact and connected | Shared shutdown runs once and releases resources | Automated pass with simulated connected device |
 
+## Drag-and-drop follow-up — 2026-12-12
+
+Both HandySync views accept one existing `.funscript` or `.json` file, including drops over child controls, and reuse the existing script-load/replacement path without changing modes. Native drop registration happens once when each form is first shown, keeping OLE registration within the visible UI lifecycle and avoiding a new registration requirement for unshown form instances.
+
+Four `FunscriptFileDropTests` cases cover main/compact child-control drops, case-insensitive extensions, shared state and unchanged mode, unsupported/multiple/missing/non-file input, invalid contents preserving the current script, and rejection during shutdown. No test threading attributes or existing application behavior were changed to accommodate drop support.
+
+Final verification:
+
+```text
+dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 45s
+```
+
+Build passed with zero warnings/errors. Tests passed: Common 100/100 and FunscriptEditor/HandySync 324/324; total 424 passed, zero failed/skipped. Explorer drag/drop and replacement while connected to physical hardware remain manual trial checks. ScriptEditor drag-and-drop is outside this follow-up's current HandySync scope.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

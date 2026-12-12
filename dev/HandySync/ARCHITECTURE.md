@@ -37,6 +37,10 @@ Device playback requires an observed mpv speed of exactly 1x. Unknown or non-1x 
 
 These are implemented foundations, not a complete recovery state machine or coalescing queue. Retries, recovery, duplicate suppression, and expanded diagnostics remain tracked in [GitHub Issues](https://github.com/JamesCase2563/ScriptSyncPilot/issues).
 
+## Drag-and-Drop Script Opening
+
+MainForm and its owned MinimalForm accept one existing `.funscript` or `.json` file dropped on their surfaces or child controls. `FunscriptFileDrop` handles file-drop presentation and forwards the path to the existing MainForm script-load workflow. It does not create a session or implement a second script-loading path. Drops preserve the active window mode; a ready device uses the existing replacement-script setup workflow. Invalid contents preserve the previously loaded script. Unsupported extensions, multiple files, missing files, non-file data, and drops while closing are rejected.
+
 ## Settings and Connection Keys
 
 HandySync owns its device-specific settings and credential protection; these do not belong in Common. Settings live in `%APPDATA%\ScriptSyncPilot.HandySync\settings.json`. `AppSettings` saves an ordered `ConnectionKeys` array of versioned entries containing stable IDs, labels, and Base64-encoded Windows DPAPI `CurrentUser` ciphertext. The form uses the first key; edits update that entry without duplicating it.

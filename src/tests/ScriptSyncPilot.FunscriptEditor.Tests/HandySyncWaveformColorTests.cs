@@ -8,6 +8,24 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class HandySyncWaveformColorTests
 {
+    [STATestMethod]
+    public void EditorAndHandySync_DefaultManualSpeedMaximumIs400PpS()
+    {
+        using var editor = new TimelineControl();
+        using var waveform = new ScriptWaveformControl();
+
+        Assert.AreEqual(400d, new EditorSettings().ManualSpeedMaximumPpS);
+        Assert.AreEqual(400d, new AppSettings().ManualSpeedMaximumPpS);
+        Assert.AreEqual(400d, AppSettings.Deserialize("{}", _ => { }).ManualSpeedMaximumPpS);
+        Assert.AreEqual(400d, editor.ManualSpeedColorRange.Maximum);
+        Assert.AreEqual(400d, waveform.ManualSpeedRange.Maximum);
+
+        editor.ConfigureSpeedColoring(true, SegmentSpeedScaleMode.Manual, 0, 0);
+        waveform.ConfigureSpeedColoring(true, SegmentSpeedScaleMode.Manual, 0, 0);
+        Assert.AreEqual(400d, editor.ManualSpeedColorRange.Maximum);
+        Assert.AreEqual(400d, waveform.ManualSpeedRange.Maximum);
+    }
+
     [TestMethod]
     public void ColumnAggregation_UsesMaximumValidSpeedForOverlappingSegments()
     {

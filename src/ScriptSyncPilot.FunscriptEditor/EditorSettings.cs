@@ -13,7 +13,7 @@ public sealed class EditorSettings
     public bool SpeedColoringEnabled { get; set; } = true;
     public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
     public double ManualSpeedMinimumPpS { get; set; } = 0;
-    public double ManualSpeedMaximumPpS { get; set; } = 700;
+    public double ManualSpeedMaximumPpS { get; set; } = 400;
     public decimal? PatternOutputStartSeconds { get; set; }
     public decimal? PatternOutputEndSeconds { get; set; }
     public int? PatternCycleCount { get; set; }

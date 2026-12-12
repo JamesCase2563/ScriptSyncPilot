@@ -56,7 +56,7 @@ public sealed class TimelineControl : Control
     private TimelineMovementReadout? _movementReadout;
     private bool _speedColoringEnabled = true;
     private SegmentSpeedScaleMode _speedScaleMode = SegmentSpeedScaleMode.FitToScript;
-    private SegmentSpeedColorRange _manualSpeedColorRange = new(0, 700);
+    private SegmentSpeedColorRange _manualSpeedColorRange = new(0, 400);
     private SegmentSpeedColorRange _fittedSpeedColorRange = new(0, 100);
 
     public event Action<double>? SeekRequested;
@@ -196,7 +196,7 @@ public sealed class TimelineControl : Control
         }
         catch (ArgumentOutOfRangeException)
         {
-            _manualSpeedColorRange = new SegmentSpeedColorRange(0, 700);
+            _manualSpeedColorRange = new SegmentSpeedColorRange(0, 400);
         }
 
         FitSpeedColorScaleToCurrentScript();

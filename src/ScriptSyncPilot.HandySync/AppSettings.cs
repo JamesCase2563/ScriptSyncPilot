@@ -94,7 +94,7 @@ public sealed class AppSettings
     public bool SpeedColoringEnabled { get; set; } = true;
     public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
     public double ManualSpeedMinimumPpS { get; set; }
-    public double ManualSpeedMaximumPpS { get; set; } = 700;
+    public double ManualSpeedMaximumPpS { get; set; } = 400;
 
     private static string FilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -230,7 +230,7 @@ public sealed class AppSettings
         public bool SpeedColoringEnabled { get; set; } = true;
         public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
         public double ManualSpeedMinimumPpS { get; set; }
-        public double ManualSpeedMaximumPpS { get; set; } = 700;
+        public double ManualSpeedMaximumPpS { get; set; } = 400;
     }
 
     private static void LogDiscardedLegacyOffset(string json, Action<string> log)

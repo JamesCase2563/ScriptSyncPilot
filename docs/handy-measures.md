@@ -1,9 +1,17 @@
 ## Handy 1.1 Speed measurements
 
-Speed:  0%, Range 100%: 1m 03s / 10 cycles
-Speed  10%, Range 100%: 0m 30s / 10 cycles
-Speed  50%, Range 100%: 0m 09s / 10 cycles
-Speed 100%, Range 100%: 0m 05s / 10 cycles
-Speed  10%, Range  50%: 0m 15s / 10 cycles
-Speed  50%, Range  50%: 0m 05s / 10 cycles
-Speed 100%, Range  50%: 0m 03s / 10 cycles
+| Speed | Range | Cycles | M1   | M2   | M3   |
+| ----- | ----- | ------ | ---- | ---- | ---- |
+|    0% |  100% | 10     | 1:03 | 1:03 | 1:04 |
+|   10% |  100% | 10     | 0:30 | 0:29 | 0:29 |
+|   50% |  100% | 10     | 0:09 | 0:10 | 0:10 |
+|  100% |  100% | 10     | 0:05 | 0:06 | 0:06 |
+|    0% |   50% | 10     | 0:31 | 0:31 | 0:32 |
+|   10% |   50% | 10     | 0:15 | 0:15 | 0:15 |
+|   50% |   50% | 10     | 0:05 | 0:05 | 0:05 |
+|  100% |   50% | 10     | 0:03 | 0:03 | 0:03 |
+
+Time is measured in mm:ss
+Cycle is from A through B and back to A
+A, B are max/min pomits
+Measured distance between A and B = 108mm

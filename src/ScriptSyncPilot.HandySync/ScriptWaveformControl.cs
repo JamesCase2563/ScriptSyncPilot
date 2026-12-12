@@ -18,7 +18,7 @@ public sealed class ScriptWaveformControl : Control
     private bool _dragging;
     private bool _speedColoringEnabled = true;
     private SegmentSpeedScaleMode _speedScaleMode = SegmentSpeedScaleMode.FitToScript;
-    private SegmentSpeedColorRange _manualSpeedRange = new(0, 700);
+    private SegmentSpeedColorRange _manualSpeedRange = new(0, 400);
     private SegmentSpeedColorRange _fittedSpeedRange = new(0, 100);
 
     /// <summary>Raised with the clicked time in seconds when the user clicks or drags on the bar.</summary>
@@ -53,7 +53,7 @@ public sealed class ScriptWaveformControl : Control
         }
         catch (ArgumentOutOfRangeException)
         {
-            _manualSpeedRange = new SegmentSpeedColorRange(0, 700);
+            _manualSpeedRange = new SegmentSpeedColorRange(0, 400);
         }
         _fittedSpeedRange = SegmentSpeedScaleCalculator.FitToScript(_script?.Actions ?? []);
         Invalidate();

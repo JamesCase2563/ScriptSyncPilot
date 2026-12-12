@@ -65,6 +65,8 @@ Both HandySync views accept a single existing `.funscript` or `.json` file dropp
 
 The extraction is deliberately phased. First establish an `IHandySyncSessionHost` boundary for UI dispatch, settings, script access, status/log reporting, and control updates. Then move device lifecycle and script setup, followed by mpv lifecycle and synchronization, and finally shutdown/teardown. Each phase must preserve cancellation, stale-session rejection, and normal-mode behavior before the next phase begins.
 
+Playback migration now has one production implementation: resumes after connection and script replacement call `SessionController.HandleMpvPauseChangedAsync`. MainForm's old mpv lifecycle, transport, pause/position/rate/sync, failure, and generation/timing handlers were removed, and playback tests target controller APIs. The controller no longer accepts playback fallback delegates to MainForm. Its failure policy retains timeout/cancellation distinctions and the non-1x stop-failure warning; queued view updates retain session identity.
+
 MinimalForm sets `TopMost = true` while minimal mode is active. MainForm retains its captured window state. Entering and leaving the mode reuses the same compact view and shared session. Closing MinimalForm hides it and restores MainForm. Closing MainForm uses the application shutdown path, including settings-save retry, and disposes both views. The mode is cleared on application close and is not persisted.
 
 ## State and lifecycle

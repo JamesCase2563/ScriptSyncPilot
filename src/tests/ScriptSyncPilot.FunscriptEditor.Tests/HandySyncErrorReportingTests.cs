@@ -83,7 +83,7 @@ public sealed class HandySyncErrorReportingTests
         SetField(form, "_script", new Funscript());
         _ = form.Handle;
 
-        InvokeAndPump(form, "AttachMpvAsync");
+        PumpTask(form.SessionController.AttachMpvAsync(form));
         Application.DoEvents();
 
         Assert.AreEqual("mpv attach failed; see log", GetField<Label>(form, "_status").Text);
@@ -157,7 +157,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        InvokeAndPump(form, "SetVideoPausedAsync", paused);
+        PumpTask(form.SessionController.SetVideoPausedAsync(form, paused));
 
         var expectedMessage = $"Could not {action} mpv video; the player may have disconnected.";
         var log = GetField<TextBox>(form, "_log").Text;
@@ -166,7 +166,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.IsFalse(log.Contains(pipeName, StringComparison.Ordinal));
         Assert.AreEqual($"mpv {action} failed; player state may be unknown", GetField<Label>(form, "_status").Text);
         Assert.AreEqual(!paused, session.IsPaused, "A failed command must not be treated as a confirmed state change.");
-        Assert.IsFalse(GetField<bool>(form, "_videoTransportPending"));
+        Assert.IsFalse(GetField<bool>(form.SessionController, "_videoTransportPending"));
         Assert.AreEqual(!paused, GetField<Button>(form, "_playVideoButton").Enabled);
         Assert.AreEqual(paused, GetField<Button>(form, "_pauseVideoButton").Enabled);
     }
@@ -196,7 +196,7 @@ public sealed class HandySyncErrorReportingTests
         SetField(form, "_script", new Funscript());
         _ = form.Handle;
 
-        InvokeAndPump(form, "AttachMpvAsync");
+        PumpTask(form.SessionController.AttachMpvAsync(form));
         connection.GetAwaiter().GetResult();
         Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
 
@@ -205,7 +205,7 @@ public sealed class HandySyncErrorReportingTests
         try
         {
             server.Dispose();
-            InvokeAndPump(form, "SetVideoPausedAsync", false);
+            PumpTask(form.SessionController.SetVideoPausedAsync(form, false));
         }
         finally
         {
@@ -214,7 +214,7 @@ public sealed class HandySyncErrorReportingTests
         commandDrain.GetAwaiter().GetResult();
 
         var detachWait = System.Diagnostics.Stopwatch.StartNew();
-        while ((form.SessionController.Mpv is not null || GetField<bool>(form, "_mpvDetaching"))
+        while ((form.SessionController.Mpv is not null || GetField<bool>(form.SessionController, "_mpvDetaching"))
                && detachWait.Elapsed < TimeSpan.FromSeconds(5))
         {
             Application.DoEvents();
@@ -223,7 +223,7 @@ public sealed class HandySyncErrorReportingTests
         Application.DoEvents();
 
         Assert.IsNull(form.SessionController.Mpv, "The Disconnected callback must complete automatic detach.");
-        Assert.IsFalse(GetField<bool>(form, "_mpvDetaching"));
+        Assert.IsFalse(GetField<bool>(form.SessionController, "_mpvDetaching"));
         Assert.AreEqual("mpv play failed; player state may be unknown", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text,
             "Could not play mpv video; the player may have disconnected.");
@@ -270,13 +270,18 @@ public sealed class HandySyncErrorReportingTests
     private static void InvokeAndPump(Form form, string method, params object?[] arguments)
     {
         var task = (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
+        PumpTask(task);
+    }
+
+    private static void PumpTask(Task task)
+    {
         var timer = System.Diagnostics.Stopwatch.StartNew();
         while (!task.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(5))
         {
             Application.DoEvents();
             Thread.Sleep(1);
         }
-        Assert.IsTrue(task.IsCompleted, $"{method} did not complete within the test bound.");
+        Assert.IsTrue(task.IsCompleted, "The command did not complete within the test bound.");
         task.GetAwaiter().GetResult();
         Application.DoEvents();
     }

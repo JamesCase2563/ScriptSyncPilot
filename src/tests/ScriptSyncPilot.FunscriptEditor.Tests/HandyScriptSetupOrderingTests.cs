@@ -16,6 +16,74 @@ public sealed class HandyScriptSetupOrderingTests
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [STATestMethod]
+    [DataRow("script-replacement")]
+    [DataRow("connection")]
+    public void FailedWorkflowResumeDoesNotInvalidateNewerControllerSync(string workflow)
+    {
+        var playStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePlay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paths = new ConcurrentQueue<string>();
+        using var device = new Handler(async (request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Enqueue(path);
+            if (path == "/api/hssp/play")
+            {
+                playStarted.TrySetResult();
+                await releasePlay.Task;
+                throw new HttpRequestException("synthetic late resume failure");
+            }
+            return JsonResponse(path switch
+            {
+                "/api/connected" => "{\"result\":{\"connected\":true}}",
+                "/api/info" => "{\"result\":{\"fw_status\":0,\"fw_version\":\"4.3.0\"}}",
+                "/api/servertime" => JsonSerializer.Serialize(new { server_time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }),
+                "/api/capabilities" => "{\"result\":{\"slider\":0}}",
+                "/api/settings/slider" => "{\"result\":{}}",
+                "/api/hstp/offset" => "{\"result\":{\"offset\":0}}",
+                "/api/mode2" or "/api/hssp/stop" or "/api/hssp/setup" or "/api/hssp/synctime" => "{\"result\":{}}",
+                _ => throw new InvalidOperationException($"Unexpected device command: {path}")
+            });
+        });
+        using var hosting = new Handler((_, _) => Task.FromResult(JsonResponse("{\"url\":\"https://example.invalid/script.csv\"}")));
+        using var client = new HandyApiClient("synthetic-key", device, new Uri("https://example.invalid/api/"), hosting);
+        using var session = new MpvSession();
+        typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, false);
+        typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, 1.0);
+        var scriptPath = WriteScript(10, 90);
+        try
+        {
+            using var form = new HandyForm(new AppSettings { ConnectionKey = "synthetic-key" }, _ => client, _ => { }, _ => { });
+            _ = form.Handle;
+            Invoke(form, "LoadScript", scriptPath);
+            form.SessionController.Mpv = session;
+            if (workflow == "script-replacement")
+            {
+                form.SessionController.ReplaceHandyClient(client);
+                form.SessionController.InstalledScriptClient = client;
+                form.SessionController.InstalledScriptVersion = 0;
+                SetField(form, "_hsspReady", true);
+            }
+            form.SessionController.SyncTimer.Start();
+            var resume = workflow == "script-replacement"
+                ? InvokeTask(form, "ReSetupScriptAsync") : form.SessionController.ConnectHandyAsync();
+            PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
+            var sync = form.SessionController.SynchronizePlaybackAsync(form);
+            Assert.IsFalse(sync.IsCompleted, "The newer controller command must queue behind the workflow resume.");
+            releasePlay.TrySetResult();
+            PumpUntil(() => resume.IsCompleted && sync.IsCompleted, TimeSpan.FromSeconds(3));
+            resume.GetAwaiter().GetResult();
+            sync.GetAwaiter().GetResult();
+            Application.DoEvents();
+            Assert.IsTrue(((IHandyPlaybackHost)form).PlaybackReady);
+            Assert.IsTrue(form.SessionController.SyncTimer.Enabled);
+            Assert.AreEqual(1, paths.Count(path => path == "/api/hssp/synctime"));
+            Assert.IsFalse(GetField<TextBox>(form, "_log").Text.Contains("Play/stop failed", StringComparison.Ordinal));
+        }
+        finally { DeleteScript(scriptPath); }
+    }
+
+    [STATestMethod]
     public void ScriptSelectionChangesDuringUpload_OnlySetsUpLatestSelectedScript()
     {
         var firstUploadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

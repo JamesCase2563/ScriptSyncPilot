@@ -196,3 +196,12 @@ The user reported the full trial working on 2026-12-12, with two follow-ups: pre
 - [x] Capture MainForm `RestoreBounds` in non-normal states and `Bounds` in normal state before entering minimal mode.
 - [x] Verify repeated maximized/minimized round trips retain the original normal size/location when restored, alongside the prior window state (19 focused MinimalForm tests passed).
 - [x] Run the complete solution build and tests after the bounds fix (451 passed on full rerun; 0 build warnings/errors). An initial integration-test timeout is recorded in verification.
+
+## PR review: one playback command ordering implementation
+
+- [x] Route connection and script-replacement resumes through the controller's pause handler and shared command generation.
+- [x] Migrate playback/timeout/rate/session-replacement/shutdown tests from private MainForm handlers to controller commands without weakening their assertions.
+- [x] Remove superseded form attach/detach, play/pause, position/rate/sync, transport, failure, and generation/timing handlers plus obsolete playback callbacks/fallback delegates and form transport flags.
+- [x] Preserve timeout/caller-cancellation reporting, silent lifecycle cancellation, rate-stop failure guidance, and identity-guarded queued UI observations.
+- [x] Add connection and script-replacement regressions: an older failed resume cannot suppress a newer controller synchronization command or clear readiness/sync.
+- [x] Complete solution build and tests pass (453 passed, 0 failed/skipped; 0 build warnings/errors).

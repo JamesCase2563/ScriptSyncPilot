@@ -120,10 +120,10 @@ public sealed class MpvSessionReplacementTests
         var status = (Label)GetField(form, "_status");
         var initialStatus = status.Text;
 
-        InvokeTask(form, "OnMpvPositionChangedAsync", staleSession, 42d).GetAwaiter().GetResult();
-        Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
-        Invoke(form, "OnMpvSpeedChanged", staleSession);
-        Invoke(form, "OnMpvDisconnected", staleSession);
+        form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 42d).GetAwaiter().GetResult();
+        ((IHandyPlaybackHost)form).OnMpvDurationChanged(staleSession, 120d);
+        _ = form.SessionController.HandleMpvSpeedChangedAsync(form, staleSession);
+        ((IHandyPlaybackHost)form).OnMpvDisconnected(staleSession);
         form.SessionController.Mpv = currentSession;
         PumpUiQueue();
 

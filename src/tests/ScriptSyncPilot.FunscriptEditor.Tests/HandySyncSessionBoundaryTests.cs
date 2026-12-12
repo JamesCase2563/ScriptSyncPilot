@@ -375,9 +375,7 @@ public sealed class HandySyncSessionBoundaryTests
 
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
-        () => Task.CompletedTask, () => Task.CompletedTask,
-        () => Task.FromResult(false), () => Task.CompletedTask,
-        _ => Task.CompletedTask);
+        () => Task.FromResult(false), () => Task.CompletedTask);
 
     private sealed class TestView : IHandySyncSessionView
     {
@@ -435,23 +433,15 @@ public sealed class HandySyncSessionBoundaryTests
         public string MpvPipe => "test-pipe";
         public bool HasScript => true;
         public bool IsPlaybackClosing => false;
-        public void SetMpvAttachInProgress(bool inProgress) { }
         public void SetMpvSessionAttached(bool attached, bool paused) { }
         public void SetMpvSessionDisconnected() { }
-        public void SetMpvDetaching(bool detaching) { }
-        public Task OnMpvPauseChangedAsync(MpvSession session, bool paused) => Task.CompletedTask;
-        public void OnMpvPositionChanged(MpvSession session, double seconds) { }
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }
-        public void OnMpvSpeedChanged(MpvSession session) { }
         public void OnMpvDisconnected(MpvSession session) { }
-        public Task DetachMpvAsync() => Task.CompletedTask;
         public Task StopPlaybackDeviceAsync(HandyApiClient client) => Task.CompletedTask;
         public Task RestorePlaybackScriptAsync(HandyApiClient client) => RestoreScript(client);
         public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
         public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackReady(bool ready) => Ready = ready;
-        public string? ConsumePlaybackFailureStatus() => null;
-        public void SetPlaybackAttached(bool attached) { }
         public void SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause) { }
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }

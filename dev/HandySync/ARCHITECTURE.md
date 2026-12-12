@@ -4,7 +4,9 @@
 
 HandySync follows an external mpv player and controls the Handy using REST API v3/HSSP. mpv attachment and device connection are independent: waveform/playhead tracking works without a device, and a Handy can join an existing session.
 
-- `MainForm` owns script selection, observations, readiness, UI state, and lifecycle orchestration.
+- `HandySyncSessionController` owns mpv attachment/detachment, playback/seek/rate observations, play/pause and relative-seek commands, synchronization, and the single playback-command generation/failure policy, alongside shared session resources and device operations.
+- `MainForm` owns script selection, connection/script workflow inputs and orchestration, readiness supplied through the host contract, UI state, dialogs/settings, and presentation. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
+- `MinimalForm` renders the same session and issues the same commands; view callbacks marshal to the UI thread and reject queued updates for replaced mpv sessions.
 - `HandyApiClient` owns device/hosting HTTP clients.
 - `ScriptWaveformControl` renders actions and raises video seek requests.
 - Common supplies script parsing/CSV, mpv IPC, and logging.
@@ -26,6 +28,8 @@ The main form exposes an offset slider and a two-thumb stroke-range slider. On c
 Device playback requires an observed mpv speed of exactly 1x. Unknown or non-1x rates stop the device and show a warning, including when another application changes the shared player's speed. Seek, periodic sync, and offset commands are suppressed and queued commands recheck the rate after acquiring the device gate. Restoring confirmed 1x resumes from the current mpv position if playing; paused video leaves the device stopped. Stop failures are shown explicitly and cannot guarantee that physical motion has ceased. HandySync never writes the player's speed. Non-1x hardware rate compensation remains unsupported.
 
 ## Ordering and Lifecycle
+
+All playback producers, including post-connection and post-script-replacement resumes, share the controller's command generation. A late failed resume cannot clear readiness or stop synchronization after a newer controller command has queued. Failure handling preserves distinct timeout/caller-cancellation diagnostics, silent lifecycle cancellation, rate-stop failure guidance, and stale-client/session rejection. MainForm's superseded attach/detach, pause/position/rate/sync, transport, failure, and timing/generation implementations and the controller's playback fallback delegates have been removed. UI hosts retain the callbacks needed to obtain inputs, stop/restore the selected script, and render view state; further form/session boundary cleanup remains tracked in #86.
 
 - One device-command semaphore covers connection requests, setup, playback, clock sync, and final stops.
 - Every Handy REST/hosting request and response read has an explicit budget (10 s for status/control, 5 s per server-time sample, 60 s for upload) enforced through linked cancellation and an independent task wait. A timeout surfaces as a failed operation with safe operation text, distinct from caller cancellation, and never triggers dependent setup/play steps. If transport or body reads ignore cancellation, the request wait still ends, but cancellation sources, HTTP clients, and the device-command gate remain retained until the underlying task settles. Late failures are observed and late success cannot replace the reported timeout/cancellation.

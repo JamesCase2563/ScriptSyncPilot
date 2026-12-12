@@ -174,6 +174,23 @@ Passing full-rerun command:
 dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --logger "console;verbosity=normal" --blame-hang-timeout 45s
 ```
 
+## PR review — one playback command ordering implementation
+
+Both remaining MainForm resume workflows (connection and script replacement) now call `SessionController.HandleMpvPauseChangedAsync`, sharing the controller's command generation with seek/sync/rate and observed playback changes. Removed the superseded MainForm mpv lifecycle, transport, observation, failure, timing/counter implementations and controller playback fallback delegates. Removed obsolete host callbacks and mirrored attach/detach/transport flags. Form inputs/presentation and connection/script orchestration remain; this does not claim all remaining #86 extraction work is complete.
+
+Existing polling/playback ordering, shutdown, timeout/cancellation, rate, mpv error reporting, and session-replacement tests now call controller APIs. Assertions retain diagnostic distinctions, cancellation silence, command ordering, stop/cleanup behavior, and stale-result rejection. The migrated controller failure policy now preserves the legacy timeout/caller-cancellation and non-1x stop-failure diagnostics. Queued view observations/status/disconnect callbacks keep their originating session and reject a later replacement.
+
+Two new workflow regression cases hold a resume HTTP request until a newer controller synchronization command has queued, then fail the resume. Both connection and script-replacement scenarios verify the newer sync reaches the device, readiness and the sync timer remain active, and no obsolete play-failure log is published. Script-ordering and session-replacement focused tests passed 9/9. An initial migration run exposed the queued-disconnect timing difference; after restoring queued identity-checked callbacks, that regression passes.
+
+Final validation:
+
+```text
+dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+dotnet test src/ScriptSyncPilot.slnx --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 45s
+```
+
+Build: zero warnings/errors. Common: 100/100; FunscriptEditor/HandySync: 353/353. Total: 453 passed, zero failed/skipped.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

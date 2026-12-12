@@ -135,9 +135,9 @@ public sealed class DeviceControlPollingTests
         form.SessionController.Mpv = session;
         _ = form.Handle;
 
-        var play = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
+        var play = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
-        var queuedSeek = InvokePrivateTask(form, "OnMpvPositionChangedAsync", session, 10d);
+        var queuedSeek = form.SessionController.HandleMpvPositionChangedAsync(form, session, 10d);
         Assert.IsFalse(queuedSeek.IsCompleted);
 
         var drainTimer = Stopwatch.StartNew();
@@ -181,9 +181,9 @@ public sealed class DeviceControlPollingTests
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
 
-        var failedPlay = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
+        var failedPlay = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
-        var newerSync = InvokePrivateTask(form, "OnSyncTickAsync");
+        var newerSync = form.SessionController.SynchronizePlaybackAsync(form);
         Assert.IsFalse(newerSync.IsCompleted, "The newer command must be queued behind the in-flight play.");
 
         releasePlay.TrySetResult();
@@ -228,9 +228,9 @@ public sealed class DeviceControlPollingTests
         Assert.IsTrue(gate.Wait(0));
         Task queued = producer switch
         {
-            "seek" => InvokePrivateTask(form, "OnMpvPositionChangedAsync", staleSession, 10d),
-            "play" => InvokePrivateTask(form, "OnMpvPauseChangedAsync", staleSession, false),
-            _ => InvokePrivateTask(form, "OnSyncTickAsync")
+            "seek" => form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 10d),
+            "play" => form.SessionController.HandleMpvPauseChangedAsync(form, staleSession, false),
+            _ => form.SessionController.SynchronizePlaybackAsync(form)
         };
         Assert.IsFalse(queued.IsCompleted, "The callback must be waiting behind the device-command gate.");
         form.SessionController.Mpv = replacementSession;
@@ -261,9 +261,9 @@ public sealed class DeviceControlPollingTests
         InitializeWritableForm(form, client);
         form.SessionController.Mpv = replacementSession;
         SetPrivateField(form, "_hsspReady", true);
-        SetPrivateField(form, "_lastKnownPos", 42d);
+        SetPrivateField(form.SessionController, "_lastKnownPosition", 42d);
 
-        InvokePrivateTask(form, "OnSyncTickAsync").GetAwaiter().GetResult();
+        form.SessionController.SynchronizePlaybackAsync(form).GetAwaiter().GetResult();
 
         Assert.AreEqual(1, handler.Requests.Count);
         Assert.AreEqual("hssp/synctime", handler.Requests[0].Path);
@@ -309,8 +309,8 @@ public sealed class DeviceControlPollingTests
             typeof(ScriptSyncPilot.Common.MpvSession).GetProperty(nameof(ScriptSyncPilot.Common.MpvSession.Speed))!
                 .SetValue(staleSession, 0.5);
         var operation = producer == "seek"
-            ? InvokePrivateTask(form, "OnMpvPositionChangedAsync", staleSession, 10d)
-            : InvokePrivateTask(form, "OnMpvPauseChangedAsync", staleSession, false);
+            ? form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 10d)
+            : form.SessionController.HandleMpvPauseChangedAsync(form, staleSession, false);
         PumpUntil(() => requestStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         if (producer == "rate-stop-client") form.SessionController.ReplaceHandyClient(replacementClient);
         else form.SessionController.Mpv = replacementSession;
@@ -365,7 +365,7 @@ public sealed class DeviceControlPollingTests
         form.SessionController.Mpv = session;
         _ = form.Handle;
 
-        var play = InvokePrivateTask(form, "OnMpvPauseChangedAsync", session, false);
+        var play = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         var disconnectTimer = Stopwatch.StartNew();
         var disconnect = form.SessionController.DisconnectHandyAsync();
@@ -629,7 +629,7 @@ public sealed class DeviceControlPollingTests
         form.SessionController.Mpv = new ScriptSyncPilot.Common.MpvSession();
         _ = form.Handle;
 
-        var detach = InvokePrivateTask(form, "DetachMpvAsync", true);
+        var detach = form.SessionController.DetachMpvAsync(form, true);
         PumpUntil(() => stopStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         var closingArgs = new FormClosingEventArgs(CloseReason.UserClosing, false);
         typeof(Form).GetMethod("OnFormClosing", PrivateInstance)!.Invoke(form, [closingArgs]);
@@ -661,7 +661,7 @@ public sealed class DeviceControlPollingTests
         var deviceGate = form.SessionController.DeviceCommandGate;
         Assert.IsTrue(deviceGate.Wait(0));
 
-        var detach = InvokePrivateTask(form, "DetachMpvAsync", true);
+        var detach = form.SessionController.DetachMpvAsync(form, true);
         Assert.IsFalse(detach.IsCompleted);
         var shutdownTimer = Stopwatch.StartNew();
         var closingArgs = new FormClosingEventArgs(CloseReason.UserClosing, false);
@@ -1523,9 +1523,6 @@ public sealed class DeviceControlPollingTests
 
     private static void InvokePrivate(object target, string name) =>
         target.GetType().GetMethod(name, PrivateInstance)!.Invoke(target, null);
-
-    private static Task InvokePrivateTask(object target, string name, params object[] arguments) =>
-        (Task)target.GetType().GetMethod(name, PrivateInstance)!.Invoke(target, arguments)!;
 
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
     {

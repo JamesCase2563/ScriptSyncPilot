@@ -4,7 +4,9 @@
 
 HandySync follows an external mpv player and controls the Handy using REST API v3/HSSP. mpv attachment and device connection are independent: waveform/playhead tracking works without a device, and a Handy can join an existing session.
 
-- `MainForm` owns script selection, observations, readiness, UI state, and lifecycle orchestration.
+- `HandySyncSessionController` owns mpv attachment/detachment, playback/seek/rate observations, play/pause and relative-seek commands, synchronization, and the single playback-command generation/failure policy, alongside shared session resources and device operations.
+- `MainForm` owns script selection, connection/script workflow inputs and orchestration, readiness supplied through the host contract, UI state, dialogs/settings, and presentation. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
+- `MinimalForm` renders the same session and issues the same commands; view callbacks marshal to the UI thread and reject queued updates for replaced mpv sessions.
 - `HandyApiClient` owns device/hosting HTTP clients.
 - `ScriptWaveformControl` renders actions and raises video seek requests.
 - Common supplies script parsing/CSV, mpv IPC, and logging.
@@ -27,6 +29,8 @@ Device playback requires an observed mpv speed of exactly 1x. Unknown or non-1x 
 
 ## Ordering and Lifecycle
 
+All playback producers, including post-connection and post-script-replacement resumes, share the controller's command generation. A late failed resume cannot clear readiness or stop synchronization after a newer controller command has queued. Failure handling preserves distinct timeout/caller-cancellation diagnostics, silent lifecycle cancellation, rate-stop failure guidance, and stale-client/session rejection. MainForm's superseded attach/detach, pause/position/rate/sync, transport, failure, and timing/generation implementations and the controller's playback fallback delegates have been removed. UI hosts retain the callbacks needed to obtain inputs, stop/restore the selected script, and render view state; further form/session boundary cleanup remains tracked in #86.
+
 - One device-command semaphore covers connection requests, setup, playback, clock sync, and final stops.
 - Every Handy REST/hosting request and response read has an explicit budget (10 s for status/control, 5 s per server-time sample, 60 s for upload) enforced through linked cancellation and an independent task wait. A timeout surfaces as a failed operation with safe operation text, distinct from caller cancellation, and never triggers dependent setup/play steps. If transport or body reads ignore cancellation, the request wait still ends, but cancellation sources, HTTP clients, and the device-command gate remain retained until the underlying task settles. Late failures are observed and late success cannot replace the reported timeout/cancellation.
 - Queued work rechecks client/session identity after acquiring it. Playback notifications retain their originating session, including queued waveform/duration updates. Seek, play/stop, and synctime failures are handled only if their captured mpv session and Handy client are still current; a late timeout from a replaced target neither clears readiness, stops sync, nor logs/reports against the new target.
@@ -36,6 +40,20 @@ Device playback requires an observed mpv speed of exactly 1x. Unknown or non-1x 
 - Timed-out or canceled request work cannot return success even if its transport ignores cancellation and later completes; the operation checks its linked token after the hard wait. Disconnect stop teardown also waits for underlying transport completion, not merely the bounded request task, before disposing or releasing the gate. A transport that never settles leaves teardown/reconnect pending; forcibly disposing it or admitting overlapping commands is not supported. Closing completes after best-effort cleanup without a shutdown error dialog. Normal session stop keeps the device connection and installs any selection changed during stop before restoring readiness.
 
 These are implemented foundations, not a complete recovery state machine or coalescing queue. Retries, recovery, duplicate suppression, and expanded diagnostics remain tracked in [GitHub Issues](https://github.com/JamesCase2563/ScriptSyncPilot/issues).
+
+## Window Position and Playback Shortcuts
+
+MainForm mode snapshots store its normal geometry separately from window state: `Bounds` when normal, `RestoreBounds` when maximized/minimized. Leaving minimal mode preserves the normal size/location for subsequent unmaximize/restore operations.
+
+MinimalForm owns a disposable tooltip component for its sliders, state buttons, and background summaries. Tooltips follow published slider values, connection/playback states, and command availability. They show values without adding permanent numeric labels to the compact layout. This compact help does not add tooltips to MainForm.
+
+MinimalForm retains its location across mode switches and persists `MinimalWindowX`/`MinimalWindowY` through the existing application settings-save workflow. Saved coordinates are optional for older settings files; entry clamps the compact window to an available screen's working area. Application startup remains in normal mode.
+
+`HandyPlaybackShortcuts` translates focused-window keyboard input in both views into controller commands: Space toggles play/pause, Left/Right seek -/+5 seconds, and Up/Down seek +60/-60 seconds. It consumes Space over action buttons so it does not activate the focused connection/attachment button and ignores held-Space repeats. Text fields and slider arrows retain their input; on a focused range slider, both Space key-down and character messages remain available for selecting the other thumb. The controller owns the playback toggle and relative-seek operations; no additional session or global keyboard hook is created.
+
+## Drag-and-Drop Script Opening
+
+MainForm and its owned MinimalForm accept one existing `.funscript` or `.json` file dropped on their surfaces or child controls. `FunscriptFileDrop` handles file-drop presentation and forwards the path to the existing MainForm script-load workflow. It does not create a session or implement a second script-loading path. Drops preserve the active window mode; a ready device uses the existing replacement-script setup workflow. Invalid contents preserve the previously loaded script. Unsupported extensions, multiple files, missing files, non-file data, and drops while closing are rejected.
 
 ## Settings and Connection Keys
 
@@ -58,5 +76,7 @@ Temporary hosting URLs are bearer capabilities. Upload completion logs only a st
 Transport/read cancellation stays a cancellation exception with safe operation text. Malformed upload or nonempty PUT responses fail explicitly rather than becoming success-shaped defaults; empty successful PUT responses remain accepted. Existing historical logs are not rewritten or rotated by this feature.
 
 ## Requirements to Preserve
+
+Polling request-failure streaks and pending display-state recovery are separate controller state. Successful reads reset consecutive failure counts even during slider adjustment; recovery from an unknown display waits until adoption is permitted in all views. An eligible unchanged read restores applied, and successful adoption/writes or client replacement clear the relevant recovery state.
 
 Retain command ordering and stop-before-dispose during service extraction. Recovery follows current mpv position without resetting video. Device controls require firmware 4+ with `fw_status` other than update-required; stroke controls are disabled when capabilities report no slider. This control-specific gate does not reject the separate HSSP connection/setup. Firmware updates are not a ScriptSyncPilot feature; users are referred to official manufacturer instructions. Never log connection/authentication credentials.

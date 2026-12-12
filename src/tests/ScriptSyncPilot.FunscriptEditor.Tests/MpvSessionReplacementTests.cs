@@ -113,35 +113,43 @@ public sealed class MpvSessionReplacementTests
         using var staleSession = new MpvSession();
         using var currentSession = new MpvSession();
         _ = form.Handle;
-        SetField(form, "_mpv", staleSession);
+        form.SessionController.Mpv = staleSession;
         SetField(form, "_mpvAttached", true);
 
         var waveform = GetField<ScriptWaveformControl>(form, "_waveform");
         var status = (Label)GetField(form, "_status");
         var initialStatus = status.Text;
 
-        InvokeTask(form, "OnMpvPositionChangedAsync", staleSession, 42d).GetAwaiter().GetResult();
-        Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
-        Invoke(form, "OnMpvSpeedChanged", staleSession);
-        Invoke(form, "OnMpvDisconnected", staleSession);
-        SetField(form, "_mpv", currentSession);
+        form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 42d).GetAwaiter().GetResult();
+        ((IHandyPlaybackHost)form).OnMpvDurationChanged(staleSession, 120d);
+        _ = form.SessionController.HandleMpvSpeedChangedAsync(form, staleSession);
+        ((IHandyPlaybackHost)form).OnMpvDisconnected(staleSession);
+        form.SessionController.Mpv = currentSession;
         PumpUiQueue();
 
-        Assert.AreSame(currentSession, GetField(form, "_mpv"));
+        Assert.AreSame(currentSession, form.SessionController.Mpv);
         Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
         Assert.AreEqual(0d, GetField<double>(waveform, "_playheadSeconds"));
         Assert.AreEqual(0d, GetField<double>(waveform, "_mediaDurationSeconds"));
         Assert.AreEqual(initialStatus, status.Text);
     }
 
-    private static object GetField(object target, string name) =>
-        target.GetType().GetField(name, PrivateInstance)!.GetValue(target)!;
+    private static object GetField(object target, string name)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) return field.GetValue(target)!;
+        return target.GetType().GetProperty(name, PrivateInstance)!.GetValue(target)!;
+    }
 
     private static T GetField<T>(object target, string name) =>
         (T)GetField(target, name);
 
-    private static void SetField(object target, string name, object? value) =>
-        target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
+    private static void SetField(object target, string name, object? value)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) { field.SetValue(target, value); return; }
+        target.GetType().GetProperty(name, PrivateInstance)?.SetValue(target, value);
+    }
 
     private static void Invoke(object target, string method, params object[] arguments) =>
         target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);

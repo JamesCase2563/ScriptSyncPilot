@@ -89,6 +89,8 @@ public sealed class AppSettings
     public int StrokeMinPercent { get; set; }
     public int StrokeMaxPercent { get; set; } = 100;
     public string LastScriptPath { get; set; } = "";
+    public int? MinimalWindowX { get; set; }
+    public int? MinimalWindowY { get; set; }
     public bool SpeedColoringEnabled { get; set; } = true;
     public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
     public double ManualSpeedMinimumPpS { get; set; }
@@ -132,6 +134,8 @@ public sealed class AppSettings
                 StrokeMinPercent = stored.StrokeMinPercent,
                 StrokeMaxPercent = stored.StrokeMaxPercent,
                 LastScriptPath = stored.LastScriptPath,
+                MinimalWindowX = stored.MinimalWindowX,
+                MinimalWindowY = stored.MinimalWindowY,
                 SpeedColoringEnabled = stored.SpeedColoringEnabled,
                 SpeedScaleMode = stored.SpeedScaleMode,
                 ManualSpeedMinimumPpS = stored.ManualSpeedMinimumPpS,
@@ -196,6 +200,8 @@ public sealed class AppSettings
                 StrokeMinPercent = StrokeMinPercent,
                 StrokeMaxPercent = StrokeMaxPercent,
                 LastScriptPath = LastScriptPath,
+                MinimalWindowX = MinimalWindowX,
+                MinimalWindowY = MinimalWindowY,
                 SpeedColoringEnabled = SpeedColoringEnabled,
                 SpeedScaleMode = SpeedScaleMode,
                 ManualSpeedMinimumPpS = ManualSpeedMinimumPpS,
@@ -219,6 +225,8 @@ public sealed class AppSettings
         public int StrokeMinPercent { get; set; }
         public int StrokeMaxPercent { get; set; } = 100;
         public string LastScriptPath { get; set; } = "";
+        public int? MinimalWindowX { get; set; }
+        public int? MinimalWindowY { get; set; }
         public bool SpeedColoringEnabled { get; set; } = true;
         public SegmentSpeedScaleMode SpeedScaleMode { get; set; } = SegmentSpeedScaleMode.FitToScript;
         public double ManualSpeedMinimumPpS { get; set; }

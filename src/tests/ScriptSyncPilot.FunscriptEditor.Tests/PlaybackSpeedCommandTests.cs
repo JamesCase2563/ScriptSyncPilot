@@ -31,17 +31,15 @@ public sealed class PlaybackSpeedCommandTests
         Assert.IsFalse(play.Enabled);
         Assert.IsFalse(pause.Enabled);
 
-        SetPrivateField(form, "_mpv", session);
+        form.SessionController.Mpv = session;
         SetPrivateField(form, "_mpvAttached", true);
-        typeof(HandyForm).GetMethod("UpdateVideoTransportButtons", PrivateInstance)!
-            .Invoke(form, [session]);
+        form.SessionController.HandleMpvPauseChangedAsync(form, session, session.IsPaused).GetAwaiter().GetResult();
         Assert.IsTrue(detach.Enabled);
         Assert.IsTrue(play.Enabled);
         Assert.IsFalse(pause.Enabled);
 
         Observe(session, "pause", "false");
-        typeof(HandyForm).GetMethod("UpdateVideoTransportButtons", PrivateInstance)!
-            .Invoke(form, [session]);
+        form.SessionController.HandleMpvPauseChangedAsync(form, session, session.IsPaused).GetAwaiter().GetResult();
         Assert.IsFalse(play.Enabled);
         Assert.IsTrue(pause.Enabled);
     }
@@ -52,11 +50,11 @@ public sealed class PlaybackSpeedCommandTests
         using var client = new HandyApiClient("test-only");
         using var anotherClient = new HandyApiClient("test-only");
 
-        Assert.IsFalse(HandyForm.ShouldStopBeforeHsspSetup(null, client));
-        Assert.IsTrue(HandyForm.ShouldStopBeforeHsspSetup(client, client));
-        Assert.IsFalse(HandyForm.ShouldStopBeforeHsspSetup(anotherClient, client));
-        Assert.IsFalse(HandyForm.ShouldStopOnDisconnect(null, client));
-        Assert.IsTrue(HandyForm.ShouldStopOnDisconnect(client, client));
+        Assert.IsFalse(HandySyncSessionController.ShouldStopDeviceOnDisconnect(null, client));
+        Assert.IsTrue(HandySyncSessionController.ShouldStopDeviceOnDisconnect(client, client));
+        Assert.IsFalse(HandySyncSessionController.ShouldStopDeviceOnDisconnect(anotherClient, client));
+        Assert.IsFalse(HandySyncSessionController.ShouldStopDeviceOnDisconnect(null, client));
+        Assert.IsTrue(HandySyncSessionController.ShouldStopDeviceOnDisconnect(client, client));
     }
 
     [STATestMethod]
@@ -71,14 +69,14 @@ public sealed class PlaybackSpeedCommandTests
         var originalHttp = (HttpClient)GetPrivateField(client, "_http")!;
         originalHttp.Dispose();
         SetPrivateField(client, "_http", http);
-        SetPrivateField(form, "_mpv", session);
-        SetPrivateField(form, "_handy", client);
+        form.SessionController.Mpv = session;
+        form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         ((DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!).SetValues(350, 0);
         _ = form.Handle;
 
         Observe(session, "pause", "false");
-        InvokeHandyTask(form, "OnMpvPauseChangedAsync", session, false).GetAwaiter().GetResult();
+        form.SessionController.HandleMpvPauseChangedAsync(form, session, false).GetAwaiter().GetResult();
         Assert.AreEqual("hssp/stop", handler.Paths.Last());
 
         foreach (var rate in new[] { "0.5", "2", "3" })
@@ -87,8 +85,8 @@ public sealed class PlaybackSpeedCommandTests
             InvokeHandySpeedUpdate(form, session);
             Assert.AreEqual("hssp/stop", handler.Paths.Last());
             var count = handler.Paths.Count;
-            InvokeHandyTask(form, "OnMpvPositionChangedAsync", session, 10.0).GetAwaiter().GetResult();
-            InvokeHandyTask(form, "OnSyncTickAsync").GetAwaiter().GetResult();
+            form.SessionController.HandleMpvPositionChangedAsync(form, session, 10.0).GetAwaiter().GetResult();
+            form.SessionController.SynchronizePlaybackAsync(form).GetAwaiter().GetResult();
             Assert.AreEqual(count, handler.Paths.Count);
         }
 
@@ -124,14 +122,14 @@ public sealed class PlaybackSpeedCommandTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid/") };
         ((HttpClient)GetPrivateField(client, "_http")!).Dispose();
         SetPrivateField(client, "_http", http);
-        SetPrivateField(form, "_mpv", session);
-        SetPrivateField(form, "_handy", client);
+        form.SessionController.Mpv = session;
+        form.SessionController.ReplaceHandyClient(client);
         SetPrivateField(form, "_hsspReady", true);
         Observe(session, "pause", "false");
         Observe(session, "speed", "1");
-        var gate = (SemaphoreSlim)GetPrivateField(form, "_deviceCommandGate")!;
+        var gate = form.SessionController.DeviceCommandGate;
         gate.Wait();
-        var seek = InvokeHandyTask(form, "OnMpvPositionChangedAsync", session, 100.0);
+        var seek = form.SessionController.HandleMpvPositionChangedAsync(form, session, 100.0);
         Assert.IsFalse(seek.IsCompleted);
         Observe(session, "speed", "0.5");
         gate.Release();
@@ -145,18 +143,23 @@ public sealed class PlaybackSpeedCommandTests
 
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    private static object? GetPrivateField(object target, string name) =>
-        target.GetType().GetField(name, PrivateInstance)!.GetValue(target);
+    private static object? GetPrivateField(object target, string name)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) return field.GetValue(target);
+        return target.GetType().GetProperty(name, PrivateInstance)?.GetValue(target);
+    }
 
-    private static void SetPrivateField(object target, string name, object? value) =>
-        target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
-
-    private static Task InvokeHandyTask(HandyForm form, string method, params object[] arguments) =>
-        (Task)typeof(HandyForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
+    private static void SetPrivateField(object target, string name, object? value)
+    {
+        var field = target.GetType().GetField(name, PrivateInstance);
+        if (field is not null) { field.SetValue(target, value); return; }
+        target.GetType().GetProperty(name, PrivateInstance)?.SetValue(target, value);
+    }
 
     private static void InvokeHandySpeedUpdate(HandyForm form, MpvSession session)
     {
-        typeof(HandyForm).GetMethod("OnMpvSpeedChanged", PrivateInstance)!.Invoke(form, new object[] { session });
+        form.SessionController.HandleMpvSpeedChangedAsync(form, session).GetAwaiter().GetResult();
         Application.DoEvents();
     }
 

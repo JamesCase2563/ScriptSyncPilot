@@ -775,7 +775,10 @@ internal sealed class HandySyncSessionController : IDisposable
 
             if (!IsClosing && !host.IsPlaybackClosing)
             {
-                SetPlaybackReady(host, stopDevice && client is not null && ReferenceEquals(Handy, client));
+                SetPlaybackReady(host, stopDevice && client is not null
+                    && ReferenceEquals(Handy, client)
+                    && ReferenceEquals(InstalledScriptClient, client)
+                    && InstalledScriptVersion == ScriptVersion);
                 host.SetPlaybackFailure(_playbackFailureStatus ?? host.ConsumePlaybackFailureStatus() ?? (host.PlaybackReady ? "Handy ready" : "Idle"));
                 _playbackFailureStatus = null;
             }

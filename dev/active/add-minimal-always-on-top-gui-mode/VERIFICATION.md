@@ -122,6 +122,20 @@ The direct-controller regression matrix now covers both seek and sync (10 cases 
 
 Full solution validation passed using the recorded build/full-suite commands: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 338/338, for 438 passed and zero failed/skipped.
 
+## PR review — detach script readiness
+
+`DetachMpvAsync` now restores playback readiness only when stopping was requested, the captured client remains current, `InstalledScriptClient` matches that client, and `InstalledScriptVersion` matches the selected `ScriptVersion`. Failed restoration of a newly selected script therefore cannot produce a false Handy-ready state or permit subsequent playback of the stale/unconfigured script.
+
+Five direct-controller cases cover actual upload/setup HTTP failures, stale installed version, a different installed client, and successful restoration. The four invalid cases reproduced false readiness before the fix; they now stay unready, avoid the Handy-ready status, and send no HSSP play on a subsequent playing session. Successful restoration installs the selected version, reports ready, and permits playback. Both command and transition gates are released.
+
+Focused verification passed 47 tests using:
+
+```text
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~MinimalFormTests" --verbosity minimal
+```
+
+Full solution validation passed using the recorded build/full-suite commands: zero build warnings/errors; Common 100/100 plus FunscriptEditor/HandySync 343/343, for 443 passed and zero failed/skipped.
+
 ## Earlier milestone evidence
 
 M1–M6 established shared state/host/view contracts, controller ownership of Handy/mpv resources, device polling and writes, connection/setup/disconnect, and coordinated shutdown. M6 passed 309 HandySync/editor tests. M7 added six compact-view integration cases and passed 315 tests plus a clean solution build on 2026-12-11. M8 extends that coverage and supersedes the earlier menu/Full view/compact-close-shutdown design.

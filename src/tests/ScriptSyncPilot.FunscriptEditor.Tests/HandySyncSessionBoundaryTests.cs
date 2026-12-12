@@ -8,6 +8,60 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class HandySyncSessionBoundaryTests
 {
     [DataTestMethod]
+    [DataRow("upload")]
+    [DataRow("setup")]
+    [DataRow("stale-version")]
+    [DataRow("wrong-client")]
+    [DataRow("success")]
+    public async Task DetachRestoresReadinessOnlyForTheInstalledSelectedScript(string scenario)
+    {
+        using var controller = CreateController();
+        var failurePath = scenario switch
+        {
+            "upload" => "/api/hosting/v2/upload",
+            "setup" => "/api/hssp/setup",
+            _ => null
+        };
+        using var device = new PlaybackRecordingHandler(failurePath);
+        using var hosting = new PlaybackRecordingHandler(failurePath);
+        using var client = new HandyApiClient("synthetic-key", device, new Uri("https://example.invalid/api/"), hosting);
+        using var otherClient = new HandyApiClient("synthetic-other-key");
+        using var session = new MpvSession();
+        var connection = new TestConnectionHost { CurrentScript = new Funscript(), CurrentScriptVersion = 2 };
+        controller.ReplaceHandyClient(client);
+        controller.Mpv = session;
+        controller.ScriptVersion = 2;
+        controller.InstalledScriptClient = scenario == "wrong-client" ? otherClient : client;
+        controller.InstalledScriptVersion = scenario == "wrong-client" ? 2 : 1;
+        var host = new TestPlaybackHost
+        {
+            Ready = true,
+            RestoreScript = scenario is "stale-version" or "wrong-client"
+                ? _ => Task.CompletedTask : candidate => controller.EnsureCurrentScriptInstalledAsync(connection, candidate)
+        };
+
+        await controller.DetachMpvAsync(host).WaitAsync(TimeSpan.FromSeconds(2));
+
+        var shouldBeReady = scenario == "success";
+        Assert.AreEqual(shouldBeReady, host.PlaybackReady,
+            "A current client alone is insufficient: its installed script version must match the selection.");
+        Assert.AreEqual(shouldBeReady ? "Handy ready" : "Idle", host.LastPlaybackStatus);
+        Assert.AreSame(client, controller.Handy);
+        Assert.IsNull(controller.Mpv);
+        Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
+        Assert.AreEqual(1, controller.SessionTransitionGate.CurrentCount);
+        if (failurePath is not null) StringAssert.Contains(host.LastLog, "Could not install the selected script after stopping");
+
+        using var nextSession = new MpvSession();
+        typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(nextSession, false);
+        typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(nextSession, 1.0);
+        controller.Mpv = nextSession;
+        await controller.HandleMpvPauseChangedAsync(host, nextSession, false);
+        Assert.AreEqual(shouldBeReady ? 1 : 0, device.Paths.Count(path => path == "/api/hssp/play"),
+            "Subsequent playback must not start a stale or unconfigured script.");
+    }
+
+    [DataTestMethod]
     [DataRow("seek", true, 1.0)]
     [DataRow("seek", false, 0.5)]
     [DataRow("seek", false, 2.0)]
@@ -56,17 +110,20 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
     }
 
-    private sealed class PlaybackRecordingHandler : System.Net.Http.HttpMessageHandler
+    private sealed class PlaybackRecordingHandler(string? failurePath = null) : System.Net.Http.HttpMessageHandler
     {
         public List<string> Paths { get; } = [];
 
         protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
             System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Paths.Add(request.RequestUri!.AbsolutePath);
-            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            var path = request.RequestUri!.AbsolutePath;
+            Paths.Add(path);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(
+                path == failurePath ? System.Net.HttpStatusCode.ServiceUnavailable : System.Net.HttpStatusCode.OK)
             {
-                Content = new System.Net.Http.StringContent("{\"result\":{}}")
+                Content = new System.Net.Http.StringContent(path == "/api/hosting/v2/upload"
+                    ? "{\"url\":\"https://example.invalid/script.csv\"}" : "{\"result\":{}}")
             });
         }
     }
@@ -371,6 +428,8 @@ public sealed class HandySyncSessionBoundaryTests
     private sealed class TestPlaybackHost : IHandyPlaybackHost
     {
         public string? LastLog { get; private set; }
+        public string? LastPlaybackStatus { get; private set; }
+        public Func<HandyApiClient, Task> RestoreScript { get; init; } = _ => Task.CompletedTask;
         public bool Ready { get; set; }
         public bool PlaybackReady => Ready;
         public string MpvPipe => "test-pipe";
@@ -387,7 +446,7 @@ public sealed class HandySyncSessionBoundaryTests
         public void OnMpvDisconnected(MpvSession session) { }
         public Task DetachMpvAsync() => Task.CompletedTask;
         public Task StopPlaybackDeviceAsync(HandyApiClient client) => Task.CompletedTask;
-        public Task RestorePlaybackScriptAsync(HandyApiClient client) => Task.CompletedTask;
+        public Task RestorePlaybackScriptAsync(HandyApiClient client) => RestoreScript(client);
         public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
         public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackReady(bool ready) => Ready = ready;
@@ -397,7 +456,7 @@ public sealed class HandySyncSessionBoundaryTests
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }
         public void SetPlaybackSpeed(double? speed) { }
-        public void SetPlaybackFailure(string status) { }
+        public void SetPlaybackFailure(string status) => LastPlaybackStatus = status;
         public void Log(string message) => LastLog = message;
     }
 }

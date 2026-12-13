@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: design and plan accepted; dependency inventory and automated baseline complete, implementation not started. Updated: 2026-12-13.
+Status: M1 complete (design, inventory, automated baseline and behavior characterization); implementation not started. Updated: 2026-12-13.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -27,7 +27,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Write the target ownership and migration design.
 - [x] Inventory all production callers and test dependencies for the host interfaces, state publishers, connection delegates and remaining form workflow methods; recorded in [INVENTORY.md](INVENTORY.md).
 - [x] Establish the pre-change build/test baseline and record actual results in [VERIFICATION.md](VERIFICATION.md): solution build passed with 0 warnings/errors; 454 tests passed, 0 failed/skipped.
-- [ ] Characterize offline slider availability, script selection/setup failures, edited connection inputs, and close/save-failure behavior before changing ownership.
+- [x] Characterize offline slider availability, script selection/setup failures, edited connection inputs, and close/save-failure behavior before changing ownership; recorded in [CHARACTERIZATION.md](CHARACTERIZATION.md), with ten new cases and 76 existing focused cases passing. Pending-disconnect view availability differs today; resolve explicitly in M2.
 
 ### M2 — Make session state authoritative
 
@@ -35,7 +35,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [ ] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle.
 - [ ] Move accepted values, status and value-health updates ahead of presentation callbacks; reconcile overlapping connection-state publication.
 - [ ] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup.
-- [ ] Convert both forms to render snapshots without publishing state or writing values back.
+- [ ] Convert both forms to render snapshots without publishing state or writing values back; explicitly resolve the pending-disconnect availability discrepancy captured in CHARACTERIZATION.md.
 - [ ] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate.
 - [ ] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes.
 

@@ -49,4 +49,31 @@ This establishes the automated pre-change baseline only. Existing tests cover ap
 
 No manual mpv playback session, physical Handy trial, full/minimal-mode trial or visual inspection was performed for this baseline. Physical stop behavior and live service/device compatibility are not verified by these results.
 
-M1 characterization of disconnected slider editing, script selection/setup failures, edited connection inputs and close/save retry remains pending. Record implementation milestone results and final integration/hardware evidence here as work proceeds; do not treat this baseline as post-change verification.
+M1 characterization is recorded below. Record implementation milestone results and final integration/hardware evidence here as work proceeds; do not treat this baseline as post-change verification.
+
+## M1 behavior characterization — 2026-12-13
+
+Production baseline: `053a390a7d31508af1c06676c0b559886a52da4e`. Working tree was clean before this task. Production code remains unchanged; added HandySyncWorkflowCharacterizationTests and documentation only. Same Windows/SDK environment as the baseline above.
+
+Findings and case-by-case evidence: [CHARACTERIZATION.md](CHARACTERIZATION.md). Notable existing inconsistency: during pending disconnect the main sliders are enabled while snapshot availability disables compact sliders; both recover after teardown. This is recorded for an explicit M2 decision, not fixed here.
+
+| Run | Result | VSTest duration |
+| --- | --- | --- |
+| Initial new characterization fixture | 9 passed, 0 failed/skipped | 552 ms |
+| Existing focused regression selection | 76 passed, 0 failed/skipped | 10 s |
+| Final new fixture after adding pending-disconnect case | 10 passed, 0 failed/skipped | 787 ms |
+
+The final coverage is **86 distinct passing cases** (76 existing + 10 new), not the sum of the initial and final fixture runs. The second fixture run expanded coverage; it was not a failure retry. The test build succeeded without compiler diagnostics. No production changes were made to satisfy assertions.
+
+Commands executed from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncWorkflowCharacterizationTests --logger "trx;LogFileName=workflow-characterization.trx" --results-directory artifacts/issue-86-characterization
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~FirstKeyConnectionTests|FullyQualifiedName~HandySyncErrorReportingTests|FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~FunscriptFileDropTests|FullyQualifiedName~DisconnectClearsDeviceSpecificStrokeDetails|FullyQualifiedName~UploadTimeout_DoesNotSendHsspSetupOrPlay|FullyQualifiedName~FirmwareReadTimeout_AbortsConnect" --logger "trx;LogFileName=existing-workflow-characterization.trx" --results-directory artifacts/issue-86-characterization
+```
+
+The first command ran twice: before and after adding the pending-disconnect case. Its local TRX now contains the final ten-case result; VSTest reported the expected report overwrite warning. Reports are retained under Git-ignored `artifacts/issue-86-characterization/`.
+
+New cases exercise offline keyboard edits in each view, missing/empty/malformed script rejection, clearing a saved key, upload/setup replacement failures, pending-disconnect availability/recovery, and save failure with a connected client followed by successful close. Existing selected cases cover device adoption and disconnect reset, key/header/persistence semantics, setup ordering, failure diagnostics, compact transitions and close/settings behavior.
+
+No hardware, remote service or manual player/GUI trial was performed. Source-only observations are identified in CHARACTERIZATION.md. The complete solution/test baseline above remains the pre-change full-suite evidence; this task ran focused application tests for characterization rather than rerunning unrelated tests.

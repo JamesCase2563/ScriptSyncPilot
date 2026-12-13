@@ -1,0 +1,149 @@
+# Complete HandySync session extraction
+
+Status: proposed design; implementation has not started. Updated: 2026-12-13.
+
+Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
+
+Implementation sequence and task status belong in [PLAN.md](PLAN.md). This design follows the [UI/application boundaries](../../README.md#ui-and-application-logic-boundaries) and preserves the contracts in the [current architecture](../../HandySync/ARCHITECTURE.md).
+
+## Goal and scope
+
+Make the session layer the authority for HandySync application state and workflows. MainForm and MinimalForm should render the same state and translate input into the same commands. Hiding either form must not change session behavior or prevent state updates.
+
+This is an ownership refactoring. Preserve current connection, script replacement, playback, device controls, persistence, and window behavior. GUI rearrangement, new recovery/retry behavior, editor extraction, additional backends, and a new Common/controller project are outside scope.
+
+## Current baseline
+
+The controller already owns mpv attachment/detachment, playback events, play/pause and relative seek, synchronization, the playback-command generation, device operations, timers, cancellation, gates, and bounded/deferred teardown. The old MainForm playback implementations and separate generation counter have already been removed. They are not work to repeat.
+
+The remaining boundary problems are:
+
+| Current production path | Remaining responsibility to extract |
+| --- | --- |
+| MainForm.LoadScript / ReSetupScriptAsync | Selected script/path, revision, parsing outcome, replacement/setup and resume orchestration |
+| MainForm.ConnectHandyAsync | Connection orchestration, readiness, failure/disconnect decisions |
+| MainForm.PublishSessionState | State assembled from form fields, enabled controls, slider values, and status text |
+| IHandyPlaybackHost implementation | Readiness, stop/restore operations, time helpers, mpv callback forwarding, absolute seek |
+| Connection, polling, disconnect and session host callbacks | Application state updates mixed with control rendering and settings mutation |
+| MainForm closing handler | Settings collection, save/retry decisions, shutdown admission, and resource orchestration mixed with window closing |
+| Controller connection delegates | Commands route back into MainForm to perform the workflow |
+
+Several controller operations currently update accepted values through UI callbacks. State must instead commit before any notification to a view. Merely moving existing host implementations into another class would leave these ownership problems unresolved.
+
+## Target ownership
+
+Keep these components in ScriptSyncPilot.HandySync. Names below describe proposed boundaries; avoid adding abstractions that do not remove a production dependency or make a meaningful test possible.
+
+| Component | Owns |
+| --- | --- |
+| HandySyncSessionController | Public application commands; canonical session state; command admission; playback coordination; existing client/session identities, gates, timers, cancellation and teardown |
+| Focused script workflow | File parsing/validation and selection/replacement orchestration, using controller-owned installation operations |
+| Focused connection workflow | Connection preparation and failure/resume orchestration, using controller-owned device operations |
+| Settings persistence adapter | Building/saving a settings candidate from session values and explicit UI preferences; existing load-error and save-failure policy |
+| MainForm / MinimalForm | Layout, dialogs, input translation, rendering, UI dispatch, window transitions, geometry, hover opacity and tooltips |
+| Composition root | Constructing one session and its dependencies, wiring views, and arranging final disposal |
+
+The controller remains the single owner of clients, gates, timers and teardown. Workflow collaborators do not create parallel resources or dispose resources they borrow. Split orchestration into focused collaborators as it moves; do not replace a large form with an equally entangled controller.
+
+```mermaid
+flowchart TD
+    Main[MainForm] -->|commands and explicit inputs| Session[Session controller]
+    Minimal[MinimalForm] -->|same commands| Session
+    Session --> Script[Script workflow]
+    Session --> Connection[Connection workflow]
+    Session --> Settings[Settings persistence]
+    Session --> Resources[Existing mpv / Handy operations and resource lifetime]
+    Session -->|immutable snapshots and log notifications| Main
+    Session -->|same snapshots and log notifications| Minimal
+```
+
+## Commands and state
+
+Expose explicit commands for loading a script, connecting/disconnecting, attaching/detaching, play/pause, absolute and relative seek, offset/stroke changes, refresh, and application close. Reuse existing controller commands where they already provide the behavior. Buttons, shortcuts, startup loading, waveform seeking, and file drops must converge on these commands.
+
+Connection key and pipe name are explicit inputs captured when admitting a command. Workers must not read textboxes. Retain the existing rule that connection uses the current edited key, including an intentionally blank value. Keep credentials out of published state and diagnostics.
+
+Keep selected script/path/revision, device connection phase, attachment, readiness, playback observations, accepted control values, capabilities, value health, temperature, and status in session-owned state. Connection and attachment are independent. Connected does not imply that the selected script is installed or that playback is eligible.
+
+Readiness requires the current client and selected script revision to match the installed client/revision, with setup and teardown constraints satisfied. Device playback additionally requires a current attached mpv session, an unpaused player, and confirmed speed exactly 1x. Revalidate these conditions after gate waits; a snapshot's command availability is never sufficient authorization for queued work.
+
+Extend the immutable HandySyncSessionViewState rather than retaining independent form state. It should carry:
+
+- Connection/attachment/playback state and explicit command availability.
+- Selected script identity/path and a read-only waveform data snapshot, position and duration.
+- Accepted offset/stroke values, capabilities, semantic value states such as applied/unknown, physical range, and temperature information.
+- User-facing status and closing/pending teardown state.
+
+Derive availability from session facts, never control Enabled properties. Use one projection for both views and reconcile or remove overlapping connection-state publication. Renderers choose layout, formatting, colors and tooltips from these facts. Rendering must not republish state, schedule writes, or mutate settings.
+
+Treat the selected Funscript as session-owned. Prepare read-only waveform data once per successful selection, not once per playback tick; views must not receive a mutable script that can change installation state behind the controller.
+
+## Dispatch and view lifetime
+
+Use an explicit session dispatch dependency to serialize state changes and notification ordering. Its production implementation can use the application UI synchronization context; it must not depend on MainForm.BeginInvoke, a particular form handle, or window visibility. Tests supply a controllable dispatcher. This does not require replacing the existing WinForms timers or making the application platform independent.
+
+After asynchronous work, return to the session dispatcher to validate captured identities/revisions and commit state. Publish a snapshot only after the commit. Give snapshots a monotonically increasing revision so queued rendering cannot replace newer state. Views marshal delivery as necessary and ignore delivery after their registration has ended.
+
+Do not hold a state lock while awaiting device or mpv work. Keep transport work asynchronous. Resource retention and deferred cleanup must continue even if all views are detached or the application message loop has ended; cleanup must not await a view notification.
+
+Each view registration reports offset/stroke adjustment activity through explicit input notifications. Suppress polling adoption while any registered view is adjusting that value, as today. End adjustment on release, capture loss, hiding or unregistering the view so stale interaction flags cannot block adoption indefinitely. This replaces polling view/control getters without moving drag geometry into the session.
+
+## Script and connection workflows
+
+### Script selection and replacement
+
+1. Parse and validate the candidate file without mutating the active selection. Reject empty actions and preserve the current script/path on invalid input.
+2. Commit a successful selection and increment its revision together. If parsing becomes asynchronous, reject an older load completion after a newer selection request.
+3. If connected, clear readiness before scheduling installation. Reuse the version-aware upload/setup loop and the existing device gate. Never install or resume from a stale captured script/client.
+4. Restore readiness only when the installed client/revision matches the current selection. Resume through the existing controller playback handler and its generation policy.
+5. Preserve existing safe failure reporting and disconnect behavior when device replacement setup fails. Distinguish this from a file validation failure, which retains the previous selection.
+
+Do not roll back a successfully selected new script merely to make the old installed script appear ready. A failed install must not enable playback of the wrong script.
+
+### Connection and disconnection
+
+Move the complete MainForm connection orchestration into the session workflow: input validation, command admission, client creation, connectivity/firmware checks, HSSP mode, clock sampling, capability/value reads, script installation, readiness, and optional resume. Reuse existing implementations for these operations rather than creating a second connection path.
+
+Preserve the distinction between device-control capabilities and HSSP eligibility. Adopt values read on connection without writing them back. Guard every continuation against replacement, disconnect and close. Resume after connection uses the same playback generation as every other producer.
+
+Disconnect continues to suspend admission, cancel pending writes/in-flight work, drain the gate, stop, and retain resources until pending transport settles. Publish pending/completed state from the session instead of calling CompleteDisconnectUiState to establish application facts. Reconnect stays unavailable while deferred teardown owns the previous client.
+
+## Playback, polling and ordering
+
+Move the remaining absolute-seek adapter, device-stop/script-restore callbacks, readiness access and time calculations into session code. Wire mpv duration/disconnection callbacks directly to session-owned handlers. Remove IHandyPlaybackHost when its last non-presentation responsibility has migrated; do not reintroduce removed fallback implementations.
+
+Preserve the existing session-transition and device-command gates and their acquisition order. Installation, normal detach restoration, and shutdown must not reacquire a gate already held by their caller. Document acquisition boundaries while migrating each operation. Workflow collaborators invoke controller operations rather than owning their own gates.
+
+Retain these regression-sensitive contracts:
+
+- Playback, seek and synchronization recheck identity, pause and confirmed 1x speed after waiting for the device gate.
+- Late failures cannot clear readiness or suppress a newer playback command.
+- Normal detach restores readiness only for the installed current client/script revision.
+- Debounced offset/stroke writes retain latest-value ordering and are cancelled during disconnect/close.
+- Poll failure counts and pending display recovery remain separate. An unchanged successful read during adjustment must not lose the pending recovery; adopt/recover only when permitted.
+- Accepted values and value-health transitions commit in session state even when a view is hidden. View rendering must not cause write-back loops.
+- Keep timeout, caller cancellation and lifecycle cancellation behavior distinct, including safe logging and stop-failure guidance.
+
+Characterize existing disconnected slider-edit behavior before replacing Enabled-derived availability. Preserve it explicitly rather than accidentally disabling offline value editing.
+
+## Settings and shutdown
+
+Forms supply an explicit preferences snapshot for UI-owned values such as window positions and waveform color choices. Session values supply selected path and accepted device values. Editable connection/pipe inputs are passed explicitly. A persistence adapter prepares/saves settings without inspecting controls; preserve the current settings format and credential protection.
+
+Keep window-close mechanics in MainForm, but move close admission, save/retry policy and shutdown orchestration behind one session close command:
+
+1. Reserve the close attempt and publish closing availability without cancelling the session lifetime yet. Reject duplicate close attempts.
+2. Save the combined settings candidate using the existing save policy. When startup used fallback settings after a load error, preserve the existing protection against overwriting the unreadable file.
+3. If saving fails, return an explicit result for the form's error dialog, restore command admission, and permit retry. Do not stop timers, cancel the lifetime, disconnect, or dispose on this path.
+4. After save succeeds or the existing skip-save policy applies, invoke the existing idempotent bounded shutdown. Keep stop-before-dispose and deferred resource retention intact.
+5. Return the close result so MainForm can permit its final Close. MinimalForm X still returns to MainForm and never invokes application shutdown.
+
+Composition arranges one final disposal path. Repeated close/dispose calls may be idempotent, but must not create independent owners of the same timers, clients or cancellation sources. Use the existing injectable settings/client factories during migration; do not break testability to move construction into Program.
+
+## Validation and completion boundary
+
+Controller/service tests should construct a session without MainForm and control transport completion, dispatch and ticks where needed. Preserve existing ordering/timeout tests and migrate assertions to session facts rather than private form fields. Add tests for extracted decisions, not wrappers that only forward a call.
+
+Keep a smaller form integration suite for wiring, rendering without feedback, shortcuts/range-slider Space, file drops, mode transitions, geometry, tooltip state, and close/save-failure presentation. Existing behavior, including 30% resting/70% hover opacity and compact X returning to full mode, remains unchanged.
+
+The final ownership audit must find no application workflows behind form host callbacks, no session facts derived from controls, no duplicate resource owner, and no legacy path kept solely for old tests. Update permanent architecture only once the new production paths exist. Record actual build/test results and manual hardware/mpv limitations in VERIFICATION.md during implementation.

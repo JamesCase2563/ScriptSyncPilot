@@ -1,0 +1,107 @@
+# Complete HandySync session extraction
+
+Status: proposed plan; design prepared, implementation not started. Updated: 2026-12-13.
+
+Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
+
+Branch: `issue/86-complete-handysync-session-extraction`.
+
+Design: [DESIGN.md](DESIGN.md). Follow the [development conventions](../../README.md).
+
+## Scope
+
+Finish moving HandySync application state and orchestration out of forms. Both views use the same session commands and published state; forms retain presentation, dialogs, input translation and window behavior.
+
+Affected projects: ScriptSyncPilot.HandySync and its tests in ScriptSyncPilot.FunscriptEditor.Tests. Run Common tests as part of final solution verification; no Common implementation change or new project is planned.
+
+Preserve existing playback/device behavior, cancellation and ordering, settings-save retry, bounded/deferred teardown, and minimal-mode behavior. GUI redesign, new features/recovery policies, and ScriptEditor extraction are excluded. The completed playback-handler extraction is baseline, not unfinished work.
+
+## Milestones and tasks
+
+Each implementation milestone must put its extracted boundary into production, migrate the relevant tests, and remove its superseded path. Keep compatibility adapters only while a later milestone still has a real caller.
+
+### M1 — Design and baseline inventory
+
+- [x] Read #86, current MainForm/controller contracts and permanent architecture.
+- [x] Identify already completed playback extraction and remaining form workflows.
+- [x] Write the target ownership and migration design.
+- [ ] Inventory all production callers and test dependencies for the host interfaces, state publishers, connection delegates and remaining form workflow methods.
+- [ ] Establish the pre-change build/test baseline and record actual results in VERIFICATION.md.
+- [ ] Characterize offline slider availability, script selection/setup failures, edited connection inputs, and close/save-failure behavior before changing ownership.
+
+### M2 — Make session state authoritative
+
+- [ ] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability.
+- [ ] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle.
+- [ ] Move accepted values, status and value-health updates ahead of presentation callbacks; reconcile overlapping connection-state publication.
+- [ ] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup.
+- [ ] Convert both forms to render snapshots without publishing state or writing values back.
+- [ ] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate.
+- [ ] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes.
+
+### M3 — Extract script selection and replacement
+
+- [ ] Add one session load-script command for browse, startup and drops from either form.
+- [ ] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow.
+- [ ] Publish read-only waveform data once per selected script; keep drawing in the view.
+- [ ] Preserve version-aware installation, stale-client rejection and shared-generation resume; prevent readiness after failed/current-version-mismatched setup.
+- [ ] Remove MainForm.LoadScript/ReSetupScriptAsync and script-related host dependencies once migrated.
+- [ ] Verify invalid/empty input retention, replacement during upload/setup, disconnect during replacement, setup failure and late failed resume after a newer command.
+
+### M4 — Extract connection orchestration
+
+- [ ] Accept current key/pipe inputs explicitly; retain blank-input validation and safe diagnostics.
+- [ ] Move the complete connection workflow and failure/disconnect decisions into session code and a focused connection workflow.
+- [ ] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner.
+- [ ] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts.
+- [ ] Remove MainForm.ConnectHandyAsync, connection/disconnect workflow delegates and superseded host callbacks.
+- [ ] Verify attach/connect independence, no-slider/unsupported control cases, adoption without writes, stale connection completion, disconnect while connecting and deferred teardown blocking reconnect.
+
+### M5 — Finish playback and device presentation boundaries
+
+- [ ] Move absolute seek, stop/restore callbacks, time calculations and remaining mpv event forwarding into the session layer.
+- [ ] Replace polling/write host mutations with session state commits and snapshot rendering.
+- [ ] Remove migrated host interfaces and compatibility members; retain no second playback implementation or command counter.
+- [ ] Audit transition/device gate acquisition and cleanup ownership after the move.
+- [ ] Verify queued seek/sync pause/rate rechecks, detach installation readiness, stale callbacks/failures, write debounce/cancellation and pending poll display recovery.
+
+### M6 — Complete settings, close and composition ownership
+
+- [ ] Gather UI preferences explicitly and combine them with session values through the settings persistence adapter.
+- [ ] Move save/retry and close admission into one session command; keep dialogs and final window Close in MainForm.
+- [ ] Preserve unreadable-settings overwrite protection and save failure leaving the session alive and retryable.
+- [ ] Arrange construction and final disposal through one composition path while retaining injectable dependencies.
+- [ ] Remove remaining form workflow host contracts and obsolete tests/helpers after all callers migrate.
+- [ ] Verify duplicate close requests, save failure then retry, close during attachment/setup/write, bounded stop, cancellation-ignoring transport and stop-before-dispose.
+
+### M7 — Integrate and verify
+
+- [ ] Audit both forms against the target ownership table; document every remaining nontrivial form responsibility.
+- [ ] Confirm command availability never reads Enabled/text/slider properties as session facts, and no core operation routes through a form callback.
+- [ ] Run the full solution build and both test projects; record results, failures and any environment limitations.
+- [ ] Manually trial full/minimal transitions during playback and connection, script drops/replacement, sliders and external changes, shortcuts, geometry, tooltips and opacity.
+- [ ] Confirm compact X returns to MainForm, main close shuts down once, and settings save/retry works.
+- [ ] Update permanent HandySync architecture to describe the implemented ownership and remaining form responsibilities.
+- [ ] Record PR/outcome and archive this work folder when complete, following dev/README.md.
+
+## Verification approach
+
+During each milestone run the focused tests covering the changed behavior. Prefer session/service tests without MainForm; keep form tests for presentation and wiring. Preserve the existing delayed-transport tests rather than replacing them with success-only mocks.
+
+Final commands from the repository root:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal
+git diff --check
+```
+
+Create VERIFICATION.md when baseline/implementation verification begins. Record automated evidence separately from manual mpv/device trials; do not imply physical stopping or hardware behavior was verified by mocks.
+
+## Decisions to resolve during implementation
+
+- Use the existing WinForms application synchronization context behind an injectable session dispatcher; choose the smallest construction/lifetime mechanism that also supports no-form tests and cleanup after message-loop exit.
+- Start by extending the existing view-state contract. Introduce focused nested records only where they clarify ownership or prevent repeated waveform allocation.
+- Preserve existing disconnected editing semantics after characterization; any behavior change requires a separate explicit decision.
+- Keep workflows app-local and share the existing resource owner. Extract collaborators around actual orchestration, rather than adding a second controller or a general-purpose framework.

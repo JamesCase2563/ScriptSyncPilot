@@ -1,10 +1,10 @@
 # Complete HandySync session extraction
 
-Status: proposed design; implementation has not started. Updated: 2026-12-13.
+Status: accepted design; implementation has not started. Updated: 2026-12-13.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
-Implementation sequence and task status belong in [PLAN.md](PLAN.md). This design follows the [UI/application boundaries](../../README.md#ui-and-application-logic-boundaries) and preserves the contracts in the [current architecture](../../HandySync/ARCHITECTURE.md).
+Implementation sequence and task status belong in [PLAN.md](PLAN.md). Baseline callers and test dependencies are recorded in [INVENTORY.md](INVENTORY.md). This design follows the [UI/application boundaries](../../README.md#ui-and-application-logic-boundaries) and preserves the contracts in the [current architecture](../../HandySync/ARCHITECTURE.md).
 
 ## Goal and scope
 

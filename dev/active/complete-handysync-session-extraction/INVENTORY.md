@@ -1,0 +1,196 @@
+# HandySync extraction dependency inventory
+
+Recorded: 2026-12-13. Source baseline: `53500f7`, branch `issue/86-complete-handysync-session-extraction`.
+
+Scope: repository-wide C# reference searches, followed by inspection of the HandySync production paths and affected test fixtures. This records static dependencies, not a build/test result or completed behavior characterization. Implementation milestones remain in [PLAN.md](PLAN.md).
+
+Source roots used below:
+
+- [HandySync production](../../../src/ScriptSyncPilot.HandySync/)
+- [Application test project](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/)
+
+Line numbers describe this baseline and will move during implementation. No production code is changed by this inventory.
+
+## Summary of ownership and construction
+
+MainForm is the only production implementation of all six host interfaces: IHandySyncSessionHost, IHandyConnectionHost, IHandyPlaybackHost, IHandyDevicePollHost, IHandyDisconnectHost and IHandyShutdownHost. MinimalForm implements only IHandySyncSessionView. Both forms implement that view interface.
+
+Program.Main constructs MainForm with loaded/fallback settings and a client factory. MainForm constructs the sole production HandySyncSessionController (lines 415–421), passes itself as the session host, registers itself as a view, and attaches itself as the playback host. MinimalForm receives that existing controller and registers itself; it creates no controller/client/timer of its own.
+
+Tests have one no-MainForm controller factory in HandySyncSessionBoundaryTests.CreateController (line 376). It supplies TestHost and no-op connection delegates. TestConnectionHost and TestPlaybackHost are separate fakes in that file. TestView there and AdjustingPollView in DeviceControlPollingTests are the other view implementations. There are no separate polling, disconnect or shutdown host fakes: those tests currently use MainForm.
+
+## Host interface consumers
+
+### IHandySyncSessionHost
+
+Definition: [IHandySyncSessionHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandySyncSessionHost.cs). MainForm implementation: lines 78–112. The controller retains this interface as Host from construction.
+
+| Member(s) | Production consumer and effect |
+| --- | --- |
+| Log | Controller relative-seek failure, disconnect drain reporting, offset/stroke writes; MainForm persists through AppLog and appends visible log text |
+| ApplyAcceptedOffset | Controller.SetOffset and ReadAndAdoptDeviceControlsAsync; synchronously changes MainForm slider/settings/label and republishes state |
+| ApplyAcceptedStrokeRange | Controller.SetStrokeRange, ReadAndAdoptDeviceControlsAsync and successful debounced stroke write; changes MainForm slider/settings/label and republishes state |
+| SetOffsetState / SetStrokeState | Controller initial reads, capability failures and debounced write outcomes; directly change form labels, without publishing those semantic states |
+| Post | MainForm calls its own explicit host implementation from OnMpvDisconnected, UpdatePlaybackView and cross-thread CompleteDisconnectUiState. The controller does not call Host.Post. It depends on a live form handle and drops work while closing/disposed |
+| Settings / Script / IsClosing / LifetimeCancellation / SetStatus / SetPlaybackControls | No production invocation through this interface. MainForm still implements them; tests read Script and the boundary fake implements the entire contract. SetPlaybackControls here is the older three-argument signature, distinct from the active four-argument playback-host method |
+
+The accepted-value callbacks are synchronous calls into the form, not queued through Host.Post. Their state authority still resides in form controls/settings; replacing the callback must preserve update ordering and non-notifying slider rendering.
+
+### IHandyConnectionHost
+
+Definition: [IHandyConnectionHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyConnectionHost.cs). MainForm implementation: lines 189–220.
+
+| Member(s) | Production consumer and effect |
+| --- | --- |
+| ConnectionKey / IsClosing / Script / CreateHandyClient | Controller.TryCreateHandyClient validates prerequisites, then constructs using the trimmed current textbox key |
+| Script / ScriptVersion | EnsureCurrentScriptInstalledAsync, IsCurrentScript and ShouldContinueScriptSetup capture/revalidate selection across upload/setup |
+| SetConnectionStatus | TryCreateHandyClient, PrepareDeviceAsync and EnsureCurrentScriptInstalledAsync; MainForm.SetStatus queues text/state publication |
+| SetDeviceControlsSupported | PrepareDeviceAsync / ReadFirmwareGateAsync clear or establish capability UI state; MainForm disables sliders and publishes |
+| ReportConnectionFailure / Log | ReportConnectionFailure and preparation/firmware/clock/setup diagnostics; form renders status and persists logs |
+| Settings / LifetimeCancellation | No production reads through this interface; controller operations use their own lifetime and explicit linked cancellation |
+| SetConnectionControls / SetHandyReady | No production callers. Connection orchestration instead mutates the buttons and _hsspReady directly. Boundary tests call fake methods explicitly |
+
+Entry paths to these consumers: MainForm.ConnectHandyAsync → TryCreateHandyClient / PrepareDeviceAsync; MainForm.ReSetupScriptAsync and playback-host RestorePlaybackScriptAsync → EnsureCurrentScriptInstalledAsync. PrepareDeviceAsync also calls clock sampling, firmware gating, control adoption and script installation internally. ValidateFirmwareAndGateAsync is a test-facing wrapper around ReadFirmwareGateAsync; production preparation calls the private method directly.
+
+### IHandyPlaybackHost
+
+Definition: [IHandyPlaybackHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyPlaybackHost.cs). MainForm implementation: lines 242–301.
+
+| Member(s) | Production consumer and effect |
+| --- | --- |
+| HasScript / MpvPipe / IsPlaybackClosing | Controller.AttachMpvAsync admission/attachment and lifecycle checks; detach also checks closing |
+| SetMpvSessionAttached / SetMpvSessionDisconnected | Attach/detach/failure/shutdown paths; update MainForm._mpvAttached and presentation/publication |
+| OnMpvDurationChanged / OnMpvDisconnected | Closures registered by AttachMpvAsync on the captured MpvSession; MainForm checks identity and forwards duration rendering or queues controller.DetachMpvAsync |
+| PlaybackReady / SetPlaybackReady | Playback context/admission, failure policy, detach restoration and shutdown; authority remains MainForm._hsspReady |
+| SetPlaybackControls | Attach, video transport, pause observations and detach; updates button Enabled state then publishes the snapshot |
+| SetPlaybackPosition / SetPlaybackDuration | Position observation, duration callback, detach/shutdown; MainForm.UpdatePlaybackView posts identity-checked waveform rendering |
+| SetPlaybackFailure / Log | Playback status and safe diagnostics; MainForm.SetPlaybackStatus retains session identity across queued UI delivery |
+| DeviceTimeMs / EstimatedServerTimeMs | Seek resync, periodic synchronization and resume; form computes position milliseconds and UTC plus controller.ClockOffsetMs |
+| StopPlaybackDeviceAsync | DetachMpvAsync → MainForm.StopPlaybackDeviceAsync → device gate/current-client check/HsspStopAsync/release |
+| RestorePlaybackScriptAsync | DetachMpvAsync → MainForm callback → controller.EnsureCurrentScriptInstalledAsync(this, client) |
+| SetPlaybackSpeed | No production caller; rate handling goes through HandleMpvSpeedChangedAsync and the existing pause/failure/status path |
+
+AttachPlaybackHost stores MainForm and hooks SyncTimer.Tick once. Controller no-host AttachMpvAsync/DetachMpvAsync/SetVideoPausedAsync use this stored host; the full form also calls explicit-host overloads. MainForm connection and replacement resumes call HandleMpvPauseChangedAsync(this, session, false). There is one playback-command generation; no obsolete MainForm playback handler implementation remains to migrate.
+
+### IHandyDevicePollHost
+
+Definition: [IHandyDevicePollHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDevicePollHost.cs). MainForm implementation: lines 132–187.
+
+| Member(s) | Production consumer and effect |
+| --- | --- |
+| EnableDeviceControls / ShowSliderSettings | ReadAndAdoptDeviceControlsAsync; form enables controls and updates physical-range presentation/tooltips |
+| CapturePollSnapshot | PollDeviceValuesAsync reads main slider adjustment flags; combines these with every registered view's IsAdjustingOffset/Stroke |
+| AdoptOffset / AdoptStroke | PollDeviceValuesAsync updates main controls/settings/labels and publishes accepted values without writes |
+| MarkOffsetApplied / MarkStrokeApplied | Poll recovery after successful eligible reads, including unchanged values |
+| MarkOffsetUnknown / MarkStrokeUnknown | Endpoint-specific polling failure thresholds |
+| UpdateTemperature | Temperature refresh and failure clearing; form formats text/colors |
+| ReportPollFailure / Log | Poll failures, connection-time reads, capability and temperature diagnostics |
+
+All members have active production callers in the controller. MainForm subscribes DevicePollTimer.Tick and Activated to PollDeviceValuesAsync(this). Preparation passes MainForm as the control host for ReadAndAdoptDeviceControlsAsync. Thus timer ownership is already in the controller but tick wiring still lives in the form.
+
+### IHandyDisconnectHost and IHandyShutdownHost
+
+Definitions: [IHandyDisconnectHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDisconnectHost.cs), [IHandyShutdownHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyShutdownHost.cs). MainForm implementations: lines 222–240.
+
+| Contract/member | Production consumers |
+| --- | --- |
+| Disconnect.SetDisconnectingState | DisconnectDeviceCoreAsync clears readiness and button admission through MainForm, then publishes |
+| Disconnect.SetDisconnectPendingState | Drain/stop deadline and retained-transport paths call CompleteDisconnectUiState(true) |
+| Disconnect.SetDisconnectCompletedState | CompleteDisconnect publishes through the synchronization context captured by BeginDisconnect, then calls CompleteDisconnectUiState(false) when not closing. Its supplied status argument is ignored by MainForm |
+| Disconnect.ReportDisconnectFailure | Stop, deferred observer and disposal failures → MainForm.LogStopFailure |
+| Shutdown.SetShutdownStartedState | ShutdownCoreAsync sets closing and publishes through MainForm |
+| Shutdown.SetShutdownPendingState / ReportShutdownFailure / SetShutdownCompletedState | ShutdownCoreAsync bounded transition/teardown paths; MainForm logs pending/failure, completion callback is empty |
+| Shutdown.IsShutdownRequested | No production read; MainForm closing admission and controller shutdown-task sharing use their existing state directly |
+
+MainForm.DisconnectHandyAsync supplies its disconnect host and existing drain/stop budgets. MainForm.FormClosing supplies all three shutdown/playback/disconnect hosts to ShutdownAsync. Shutdown can also call controller detach/disconnect operations directly rather than using the connection delegates. Deferred client retention and cleanup are controller-owned and must remain independent of form rendering.
+
+## State publishers, subscribers and unused scaffolding
+
+| Surface | Producers | Consumers/dependencies |
+| --- | --- | --- |
+| HandySyncSessionState.Publish | Sole production caller: MainForm.PublishSessionState (line 669) | State.Changed → controller.OnStateChanged → registered views; AttachView immediately delivers Current; equality deduplicates snapshots |
+| MainForm.PublishSessionState | Accepted offset/stroke callbacks; EnableDeviceControls; poll adoption; connection control/readiness/capability callbacks; disconnect-start and shutdown-start; playback disconnect/control/status callbacks; EnterMinimalMode; settings-save failure; constructor completion; SetStatus's queued callback | Reads _mpvAttached, _status.Text, slider values/Enabled, button Enabled and controller resources/flags; this is the active authority problem |
+| MainForm view subscription | Controller.AttachView(this) in constructor; DetachView on Dispose | OnSessionStateChanged only queues status text. Other full-view rendering happens through host callbacks, so MainForm is not yet a complete snapshot renderer |
+| MinimalForm view subscription | AttachView in constructor; DetachView on Dispose | Current snapshot seeds local state; rendering sets sliders, button states and tooltips; queued delivery reads controller.State.Current. Adjustment flags remain view getters |
+| HandyConnectionState / PublishConnectionState | No production publisher; boundary test publishes newer/stale generations | No ConnectionStateChanged subscribers anywhere; ConnectionState read by its boundary test. This is unused runtime scaffolding, not a second live workflow to preserve |
+| controller.PublishLog | No production or test call sites | Would fan out to views; MainForm view callback calls Log and MinimalForm ignores messages. Actual controller logs go through host.Log, MainForm writes AppLog directly |
+| MainForm.SessionState accessor | No callers | Controller.State is the active view/test access path |
+
+The publication trigger list includes methods with no active caller (for example connection SetHandyReady). Retaining their implementation is not evidence that production uses them. Snapshot fields currently omit script/waveform data, readiness, temperature, capabilities and semantic applied/unknown states; those remain in separate fields/control callbacks.
+
+## Connection delegates and input routes
+
+MainForm passes two constructor delegates into the controller:
+
+```text
+Main/Minimal connection button
+  → controller.ConnectHandyAsync → _connectHandy
+  → MainForm.ConnectHandyAsync
+  → controller preparation/installation/playback operations
+
+Main/Minimal disconnect button
+  → controller.DisconnectHandyAsync → _disconnectHandy
+  → MainForm.DisconnectHandyAsync → controller.DisconnectDeviceAsync
+```
+
+The connect lambda returns whether controller.Handy is non-null after the form workflow; that is not a readiness result. MainForm internal failure paths call its private disconnect wrapper directly. The boundary-test factory supplies no-op delegates; FirstKeyConnectionTests, HandySyncErrorReportingTests and HandyApiTimeoutTests bypass the public command and reflect the private form connect method. HandyScriptSetupOrderingTests and compact integration exercise the public command path.
+
+Other production routes to retain:
+
+- Main attach/detach/play/pause buttons call explicit-host controller methods. Minimal status buttons call no-host methods using the stored playback host.
+- HandyPlaybackShortcuts in both forms calls ToggleVideoPausedAsync and SeekVideoRelativeAsync. It retains text/slider exclusions and range-slider Space handling.
+- Main slider ValuesChanged updates settings/labels and calls SetOffset/SetStrokeRange; Minimal slider events call those controller commands directly. Controller accepted-value callbacks still target MainForm.
+- Main constructor's saved-file startup and Browse dialog call LoadScript. Main and Minimal file-drop handlers both target MainForm.OpenDroppedScript → LoadScript; Minimal still holds MainForm for window operations and this file route.
+- Waveform.SeekRequested → MainForm.OnWaveformSeekRequested → private SeekMpvAsync → current mpv SeekAsync. This absolute-seek path has not been extracted.
+
+## Remaining MainForm methods and lifecycle dependencies
+
+| Method/path (baseline line) | Direct production callers | Dependencies and migration boundary |
+| --- | --- | --- |
+| LoadScript (701) | Constructor saved path, Browse handler, OpenDroppedScript | Funscript.Load, empty validation, _script, controller.ScriptVersion, path textbox, waveform, Log, readiness-based replacement scheduling → M3 |
+| ReSetupScriptAsync (726) | LoadScript when _hsspReady | Captured client, readiness clear/restore, installation, shared playback resume, safe failure/disconnect → M3/M4 |
+| ConnectHandyAsync (749) | Controller's _connectHandy lambda | Key/script validation, preparation, _disconnectCompletionStatus, readiness/buttons/status, shared playback resume, failure/disconnect → M4 |
+| DisconnectHandyAsync (792) | Controller delegate, connection/replacement failure paths | Supplies host and budgets to DisconnectDeviceAsync → M4 |
+| CompleteDisconnectUiState (803) | Disconnect completed/pending callbacks; recursive posted invocation | Offline editing, resets physical/temperature presentation, pending admission, failure-status retention → state decisions M4; rendering remains view |
+| StopPlaybackDeviceAsync (268) | Playback-host callback from controller detach | Gate, lifetime, current-client check, stop/release → M5 |
+| OnMpvDurationChanged / OnMpvDisconnected (281/286) | Captured controller mpv event closures | Identity checks, UI Post, duration rendering and detach request → M5 |
+| OnWaveformSeekRequested / SeekMpvAsync (831/837) | Waveform event / adapter | Absolute seek, lifetime and safe failure message → M5; waveform event translation remains view |
+| DeviceTimeMs / EstimatedServerTimeMs (851/849) | Playback-host methods | Time conversion and controller clock offset → M5 |
+| UpdateView / UpdatePlaybackView / SetPlaybackStatus (303/315/324) | Playback-host rendering callbacks | UI dispatch/disposal and captured mpv identity, status publication → dispatch/state M2/M5; UI marshaling remains view |
+| SetStatus / Log / LogStopFailure (652/611/795) | Host callbacks, connection/script/seek/close/settings paths | Status authority and logging policy move to session/services; controls and safe message presentation stay in views |
+| FormClosing handler (552) | Windows close, MainForm.Close including compact non-user close forwarding | _allowClose/_isClosing forwarding, settings collection/save/load-error protection, save-failure retry, ShutdownAsync budgets, final Close → M6 |
+| FormClosed handler / Dispose (603/394) | Window lifetime / using and application cleanup | Both call controller.Dispose; Dispose also disposes MinimalForm and detaches MainForm. Controller disposal is idempotent; consolidate composition ownership without losing deferred cleanup → M6 |
+
+EnterMinimalMode/ExitMinimalMode, RestoreWindowSnapshot, ShowSpeedColorPreferences, label formatting, inline error presentation and shortcut overrides remain presentation responsibilities. Extract their reads of selected script/session data and preference persistence where required; do not move window geometry, drawing or opacity into the session.
+
+## Test dependency and migration map
+
+Paths below are relative to src/tests/ScriptSyncPilot.FunscriptEditor.Tests. These are all fixtures found using the forms/hosts/controller in this boundary. Some files also contain unrelated editor/client/control tests; migrate only the HandySync ownership-dependent cases.
+
+| Fixture | Current coupling and behavior protected | Migration destination |
+| --- | --- | --- |
+| HandySyncSessionBoundaryTests.cs | No-MainForm controller factory plus TestHost/TestConnectionHost/TestPlaybackHost/TestView; fake stop/restore/ready state; direct State.Publish; direct PublishConnectionState; script identity/setup helpers, firmware late completion, disconnect preparation/drain and queued playback pause/speed checks | Keep session invariants without forms. Replace host-contract-only assertions and unused publisher test with production command/state tests; do not keep dead interfaces to satisfy fakes |
+| HandyScriptSetupOrderingTests.cs | Reflects LoadScript/ReSetupScriptAsync, writes _hsspReady, reads PlaybackReady; injects client/mpv and installed versions. FailedWorkflowResumeDoesNotInvalidateNewerControllerSync covers both connect/replacement; other tests change selection during upload/setup | M3/M4 session workflows with controlled transports; retain shared-generation ordering assertions |
+| FirstKeyConnectionTests.cs | Injected MainForm client/save dependencies, _connectionKeyBox/_script/_connectButton reflection, private ConnectHandyAsync invocation; first/promoted/edited/manual/removed key cases | Input collection/save wiring stays form integration; command input and validation move to M4/M6 session tests |
+| HandySyncErrorReportingTests.cs | Reflects ConnectHandyAsync/LoadScript/SeekMpvAsync and fields _script/_mpvAttached/_status/_log/buttons; invokes OnShown/OnFormClosing; also uses controller attach/transport commands | Workflow failure/status/privacy decisions M3–M6; retain small inline presentation/startup dialog and close wiring coverage |
+| HandyApiTimeoutTests.cs | Direct API tests plus MainForm workflow harness: private connect, _script/_hsspReady/_disconnectCompletionStatus/buttons/status/log; direct playback methods, controller gate/generation, DisposalCompleted, timers, mpv/client replacement | Keep direct API budgets; move workflow timeout/readiness/gate retention and stale failure cases to session tests. Preserve NonCooperativePlayTimeout_DrainsAndReleasesGateAfterUiDisposalWithoutPumping |
+| DeviceControlPollingTests.cs | MainForm supplies poll/disconnect/playback/shutdown hosts. Reflects _script/_hsspReady/_isClosing, sliders/_dragging, labels/settings/tooltips/temperature and OnFormClosing; direct controller mutable flags/gates/ticks/versions/baselines/requests. AdjustingPollView supplies the second-view drag flag | M2/M4–M6 session tests for adoption/recovery, latest writes, stale sessions, hard deadlines, stop retention and shutdown. Keep presentation colors/labels and input lifecycle in targeted form tests; replace drag getter fake with explicit registration input |
+| DeviceSliderControlTests.cs | Mixed pure conversion/firmware/control tests and MainForm initial adoption/write tests; reflects sliders/settings and pumps timers; directly calls ReadAndAdoptDeviceControlsAsync/ScheduleStrokeWrite | Keep control keyboard/mouse/render tests. Move capability/adoption/debounce and offline values into M2/M4/M5 session tests |
+| PlaybackSpeedCommandTests.cs | HandySync cases construct form, reflect _hsspReady/_mpvAttached/buttons/status and drive controller playback methods/gate with fake client/mpv; also contains editor-only speed input cases | M5 session rate/gate invariants; retain button wiring; editor cases unchanged |
+| MpvSessionReplacementTests.cs | HandySync_DropsQueuedNotificationsAfterSessionReplacement invokes playback-host duration/disconnect callbacks and controller position/rate callbacks; inspects waveform/status/_mpvAttached after queued delivery. Other tests are editor-specific | M2/M5 captured-session delivery tests plus waveform rendering integration; leave editor cases intact |
+| ScriptDiagnosticsTests.cs | Mixed API diagnostics and MainForm firmware/install/replacement tests; _script/_log reflection, ReSetupScriptAsync invocation, controller versions and client injection; verifies visible and persistent logs exclude secrets/hosting URLs | Keep API tests. Move session diagnostic policy/workflows to M3/M4/M5; retain one log presentation integration |
+| FunscriptFileDropTests.cs | Main/minimal drops use OpenDroppedScript; reads IHandySyncSessionHost.Script and controller.ScriptVersion/IsClosing; verifies invalid/multiple/unsupported input and preserved selection | Keep drag/drop routing tests; assert selected-script snapshot/command result rather than obsolete host.Script |
+| MinimalFormTests.cs | Injects State.Publish for indicators/tooltips; calls poll-host EnableDeviceControls/AdoptOffset; reflects _script and compact controls/timer. Tests commands, one shared device/mpv, shutdown/save retry, X behavior, bounds, opacity and shortcuts | Keep UI-only tests and thin shared-session integration. Move core workflows out of form harness; replace direct host mutations with commands/session fixtures and snapshot renderer inputs |
+| SettingsFailurePreservationTests.cs | Storage failure tests plus FormSaveFailure_CancelsClosingAndAllowsRetryWithoutStartingShutdown: invokes OnFormClosing, injects save/report callbacks, asserts IsClosing/LifetimeCts remain usable | Keep storage tests. M6 session close result/retry test plus form presentation/final-close wiring |
+
+Shared test infrastructure to preserve: STA/message-loop pumping (Application.DoEvents), controllable HttpMessageHandler implementations, delayed/non-cooperative transport completion sources, synthetic mpv state/private property setup, temporary scripts/settings and safe-log capture. Session tests should replace form pumping with controlled dispatch where possible, while real WinForms integration still requires it. Do not replace delayed transport assertions with immediate-success fakes.
+
+Adjacent regression fixtures without a host/form workflow dependency include HandyApiDeviceControlTests, HandyScriptTransferCharacterizationTests, HandySettingsCharacterizationTests, ProtectedSettingsTests, ProtectedConnectionKeyTests, ConnectionKeyCollectionTests, ConnectionKeyProtectorTests and HandySyncWaveformColorTests. Their API/storage/render contracts remain regression coverage; they do not justify keeping form workflow methods or host adapters. Common script parsing tests are also unchanged.
+
+## Removal and preservation decisions from the inventory
+
+- Remove or replace unused connection-state publication, PublishLog and unused host members during the relevant implementation milestone. Their declaration or fake-only tests do not establish an active production requirement.
+- Replace active form state/host callbacks with session facts and commands before removing them. Preserve identity, generation, gate and cancellation checks at their current asynchronous boundaries.
+- Retain semantic assertions when migrating tests. Remove assertions that merely prove a fake host setter or unused publisher works; replace them with the corresponding production command/state behavior.
+- Characterization still needs to run: disconnected editing, status/readiness timing during setup/failure, and save retry. Static inspection shows both sliders are re-enabled by disconnect presentation, but this inventory is not runtime evidence for every transition.
+- The build/test baseline and VERIFICATION.md remain separate pending M1 work. No tests, hardware trials or player trials were run for this documentation-only inventory.

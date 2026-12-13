@@ -1,12 +1,12 @@
 # Complete HandySync session extraction
 
-Status: proposed plan; design prepared, implementation not started. Updated: 2026-12-13.
+Status: design and plan accepted; dependency inventory complete, implementation not started. Updated: 2026-12-13.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
 Branch: `issue/86-complete-handysync-session-extraction`.
 
-Design: [DESIGN.md](DESIGN.md). Follow the [development conventions](../../README.md).
+Design: [DESIGN.md](DESIGN.md). Baseline dependencies: [INVENTORY.md](INVENTORY.md). Follow the [development conventions](../../README.md).
 
 ## Scope
 
@@ -25,7 +25,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Read #86, current MainForm/controller contracts and permanent architecture.
 - [x] Identify already completed playback extraction and remaining form workflows.
 - [x] Write the target ownership and migration design.
-- [ ] Inventory all production callers and test dependencies for the host interfaces, state publishers, connection delegates and remaining form workflow methods.
+- [x] Inventory all production callers and test dependencies for the host interfaces, state publishers, connection delegates and remaining form workflow methods; recorded in [INVENTORY.md](INVENTORY.md).
 - [ ] Establish the pre-change build/test baseline and record actual results in VERIFICATION.md.
 - [ ] Characterize offline slider availability, script selection/setup failures, edited connection inputs, and close/save-failure behavior before changing ownership.
 

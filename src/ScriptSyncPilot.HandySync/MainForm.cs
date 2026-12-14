@@ -64,6 +64,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private HandySyncSessionController? _sessionController;
     private readonly IHandySyncSessionDispatcher? _ownedSessionDispatcher;
     private long _renderedRevision = -1;
+    private readonly HandySyncSliderInputs? _sliderInputs;
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
 
@@ -115,12 +116,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
-    bool IHandySyncSessionView.IsAdjustingOffset => _offsetSlider.IsBeingAdjusted;
-    bool IHandySyncSessionView.IsAdjustingStroke => _strokeSlider.IsBeingAdjusted;
-
-    DevicePollSnapshot IHandyDevicePollHost.CapturePollSnapshot() =>
-        new(_offsetSlider.IsBeingAdjusted, _strokeSlider.IsBeingAdjusted);
-
     void IHandyDevicePollHost.ReportPollFailure(string endpoint, Exception error, int failureCount)
     {
         if (failureCount == 1) Log($"Device value polling failed: {endpoint}: {error.Message}");
@@ -255,7 +250,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (disposing)
         {
             _minimalForm?.Dispose();
-            _sessionController?.DetachView(this);
+            _sliderInputs?.Dispose();
             _sessionController?.Dispose();
             _ownedSessionDispatcher?.Dispose();
         }
@@ -281,7 +276,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             DisconnectHandyAsync, dispatcher);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
-        _sessionController.AttachView(this);
+        _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
         _sessionController.AttachPlaybackHost((IHandyPlaybackHost)this);
         _waveform.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,

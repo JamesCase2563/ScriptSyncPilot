@@ -92,11 +92,14 @@ public sealed class HandySyncValueHealthTests
             ? controller.State.Current.OffsetHealth : controller.State.Current.StrokeHealth;
         Assert.AreEqual(HandySyncValueHealth.Unknown, Health());
         failing = false;
-        host.Adjusting = new(true, true);
+        using var adjustment = controller.AttachView(new View());
+        adjustment.SetAdjusting(HandySyncSlider.Offset, true);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, true);
         for (var attempt = 0; attempt < 2; attempt++) await controller.PollDeviceValuesAsync(host);
         Assert.AreEqual(HandySyncValueHealth.Unknown, Health());
         Assert.IsFalse(controller.PollFailureCounts.ContainsKey(failingEndpoint));
-        host.Adjusting = new(false, false);
+        adjustment.SetAdjusting(HandySyncSlider.Offset, false);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, false);
         await controller.PollDeviceValuesAsync(host);
         Assert.AreEqual(HandySyncValueHealth.Applied, Health());
         Assert.AreEqual(250, controller.State.Current.OffsetMilliseconds);
@@ -171,18 +174,28 @@ public sealed class HandySyncValueHealthTests
     }
 
     [TestMethod]
-    public async Task PollRechecksClientAtTheCommitBoundaryAfterCapturingAdjustmentState()
+    public async Task PollRejectsReadFromAClientReplacedWhileTheRequestIsPending()
     {
         var host = new Host();
         using var controller = Create(host);
-        using var handler = new Handler((request, _) => Task.FromResult(DeviceResponse(request)));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new Handler(async (request, _) =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return DeviceResponse(request);
+        });
         using var first = Client(handler);
         using var replacement = Client(new Handler((request, _) => Task.FromResult(DeviceResponse(request))));
         controller.ReplaceHandyClient(first);
         controller.DeviceControlsSupported = true;
         controller.AcceptOffset(125);
-        host.OnCapture = () => controller.ReplaceHandyClient(replacement);
-        await controller.PollDeviceValuesAsync(host);
+        var poll = controller.PollDeviceValuesAsync(host);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        controller.ReplaceHandyClient(replacement);
+        release.SetResult();
+        await poll.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.AreSame(replacement, controller.Handy);
         Assert.AreEqual(125, controller.State.Current.OffsetMilliseconds);
         Assert.AreEqual(125, host.Settings.DeviceOffsetMs);
@@ -211,6 +224,11 @@ public sealed class HandySyncValueHealthTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request, cancellationToken);
     }
+    private sealed class View : IHandySyncSessionView
+    {
+        public void OnSessionStateChanged(HandySyncSessionViewState state) { }
+        public void OnSessionLogMessage(string message) { }
+    }
     private sealed class Host : IHandySyncSessionHost, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost
     {
         public HandySyncSessionController Controller { get; set; } = null!;
@@ -220,12 +238,9 @@ public sealed class HandySyncValueHealthTests
         public string ConnectionKey => "synthetic-key";
         public bool IsClosing => Controller.IsClosing;
         public CancellationToken LifetimeCancellation => Controller.LifetimeCts.Token;
-        public DevicePollSnapshot Adjusting { get; set; }
         public Action<string>? OnLog { get; set; }
-        public Action? OnCapture { get; set; }
         public void Post(Action callback) => throw new AssertFailedException("No form dispatch expected.");
         public void Log(string message) => OnLog?.Invoke(message);
-        public DevicePollSnapshot CapturePollSnapshot() { OnCapture?.Invoke(); return Adjusting; }
         public void ReportPollFailure(string endpoint, Exception error, int failureCount) { }
         public void ReportDisconnectFailure(Exception error) => Assert.Fail(error.Message);
         public HandyApiClient CreateHandyClient(string connectionKey) => throw new AssertFailedException("No connection workflow expected.");

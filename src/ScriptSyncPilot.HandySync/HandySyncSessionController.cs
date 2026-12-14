@@ -58,11 +58,28 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly IHandySyncSessionDispatcher _dispatcher;
     private readonly bool _ownsDispatcher;
     private readonly List<ViewRegistration> _views = [];
-    private sealed class ViewRegistration(IHandySyncSessionView view)
+    private sealed class ViewRegistration(HandySyncSessionController owner, IHandySyncSessionView view, bool visible) : IHandySyncViewRegistration
     {
         public IHandySyncSessionView View { get; } = view;
         public bool Active { get; set; } = true;
         public long DeliveredRevision { get; set; } = -1;
+        public bool Visible { get; set; } = visible;
+        public bool OffsetAdjusting { get; set; }
+        public bool StrokeAdjusting { get; set; }
+        public void ClearAdjustments() => OffsetAdjusting = StrokeAdjusting = false;
+        public void SetAdjusting(HandySyncSlider slider, bool adjusting) => owner.UpdateRegistration(this, () =>
+        {
+            if (!Visible) return;
+            if (slider == HandySyncSlider.Offset) OffsetAdjusting = adjusting;
+            else if (slider == HandySyncSlider.Stroke) StrokeAdjusting = adjusting;
+            else throw new ArgumentOutOfRangeException(nameof(slider));
+        });
+        public void SetVisible(bool visible) => owner.UpdateRegistration(this, () =>
+        {
+            Visible = visible;
+            if (!visible) ClearAdjustments();
+        });
+        public void Dispose() => owner.RemoveRegistration(this);
     }
     private readonly HashSet<HandyApiClient> _teardownClients = [];
     private readonly object _teardownGate = new();
@@ -480,22 +497,39 @@ internal sealed class HandySyncSessionController : IDisposable
         return System.Text.Json.JsonSerializer.Serialize(bounded);
     }
 
-    public void AttachView(IHandySyncSessionView view) => _dispatcher.Invoke(() =>
+    public IHandySyncViewRegistration AttachView(IHandySyncSessionView view, bool visible = true) => _dispatcher.Invoke(() =>
     {
         ArgumentNullException.ThrowIfNull(view);
-        if (_disposed != 0 || _views.Any(registration => ReferenceEquals(registration.View, view))) return;
-        var registration = new ViewRegistration(view);
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+        var existing = _views.Find(item => ReferenceEquals(item.View, view));
+        if (existing is not null) return existing;
+        var registration = new ViewRegistration(this, view, visible);
         _views.Add(registration);
         QueueSnapshot(registration, State.Current);
+        return (IHandySyncViewRegistration)registration;
     });
 
     public void DetachView(IHandySyncSessionView view) => _dispatcher.Invoke(() =>
     {
         var registration = _views.Find(item => ReferenceEquals(item.View, view));
-        if (registration is null) return;
+        if (registration is not null) RemoveRegistration(registration);
+    });
+
+    private void RemoveRegistration(ViewRegistration registration) => _dispatcher.Invoke(() =>
+    {
         registration.Active = false;
+        registration.ClearAdjustments();
         _views.Remove(registration);
     });
+
+    private void UpdateRegistration(ViewRegistration registration, Action update) => _dispatcher.Invoke(() =>
+    {
+        if (_disposed == 0 && registration.Active) update();
+    });
+
+    // Only called inside a state commit: input cannot change between this decision and adoption.
+    private bool IsAdjusting(HandySyncSlider slider) => _views.Any(registration => registration.Active && registration.Visible
+        && (slider == HandySyncSlider.Offset ? registration.OffsetAdjusting : registration.StrokeAdjusting));
 
     public void PublishLog(string message) => _dispatcher.Invoke(() =>
     {
@@ -518,8 +552,6 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         foreach (var registration in _views.ToArray()) QueueSnapshot(registration, state);
     }
-
-    private IHandySyncSessionView[] CaptureViews() => _dispatcher.Invoke(() => _views.Select(item => item.View).ToArray());
 
     public void PostToView(IHandySyncSessionView view, Action callback)
     {
@@ -1228,12 +1260,11 @@ internal sealed class HandySyncSessionController : IDisposable
         {
             var offset = await client.GetOffsetAsync(LifetimeCts.Token);
             if (!IsCurrentPollClient(client)) return;
-            var offsetAdjusting = host.CapturePollSnapshot().OffsetBeingAdjusted || CaptureViews().Any(view => view.IsAdjustingOffset);
             if (!CommitDeviceState(client, () =>
             {
                 PollFailureCounts.Remove(endpoint);
                 var mayApply = DeviceControlLogic.ShouldApplyPolledValue(offsetVersion, OffsetEditVersion,
-                    OffsetWriteCts is not null || OffsetWriteFailed, OffsetWriteInFlight, offsetAdjusting);
+                    OffsetWriteCts is not null || OffsetWriteFailed, OffsetWriteInFlight, IsAdjusting(HandySyncSlider.Offset));
                 var canAdopt = mayApply && (!OffsetInitialReadFailed || offsetVersion == OffsetInitialReadEditVersion);
                 if (canAdopt && LastDeviceOffset != offset)
                 {
@@ -1255,13 +1286,11 @@ internal sealed class HandySyncSessionController : IDisposable
                 endpoint = "slider/stroke";
                 var stroke = await client.GetStrokeAsync(LifetimeCts.Token);
                 if (!IsCurrentPollClient(client)) return;
-                var adjusting = host.CapturePollSnapshot();
-                var strokeAdjusting = adjusting.StrokeBeingAdjusted || CaptureViews().Any(view => view.IsAdjustingStroke);
                 if (!CommitDeviceState(client, () =>
                 {
                     PollFailureCounts.Remove(endpoint);
                     var mayApply = DeviceControlLogic.ShouldApplyPolledValue(strokeVersion, StrokeEditVersion,
-                        StrokeWriteCts is not null || StrokeWriteFailed, StrokeWriteInFlight, strokeAdjusting);
+                        StrokeWriteCts is not null || StrokeWriteFailed, StrokeWriteInFlight, IsAdjusting(HandySyncSlider.Stroke));
                     var canAdopt = mayApply && (!StrokeInitialReadFailed || strokeVersion == StrokeInitialReadEditVersion);
                     if (!canAdopt) return;
                     var changed = LastDeviceStroke is { } previous && (previous.Min != stroke.Min || previous.Max != stroke.Max);
@@ -1530,7 +1559,11 @@ internal sealed class HandySyncSessionController : IDisposable
         _dispatcher.Invoke(() =>
         {
             State.Changed -= OnStateChanged;
-            foreach (var registration in _views) registration.Active = false;
+            foreach (var registration in _views)
+            {
+                registration.Active = false;
+                registration.ClearAdjustments();
+            }
             _views.Clear();
         });
         if (_ownsDispatcher) _dispatcher.Dispose();

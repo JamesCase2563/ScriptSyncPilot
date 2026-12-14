@@ -891,8 +891,9 @@ public sealed class DeviceControlPollingTests
         form.SessionController.StrokeMinAbsolute = 25d;
         form.SessionController.StrokeMaxAbsolute = 85d;
         form.SessionController.PublishViewState();
-        SetPrivateField(offset, "_dragging", true);
-        SetPrivateField(stroke, "_dragging", true);
+        using var adjustment = form.SessionController.AttachView(new AdjustingPollView());
+        adjustment.SetAdjusting(HandySyncSlider.Offset, true);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, true);
 
         form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
 
@@ -905,8 +906,8 @@ public sealed class DeviceControlPollingTests
         Assert.AreEqual(25d, form.SessionController.StrokeMinAbsolute);
         Assert.IsTrue(((Label)GetPrivateField(form, "_strokeValue")!).Text.Contains("25.0-85.0 mm"));
 
-        SetPrivateField(offset, "_dragging", false);
-        SetPrivateField(stroke, "_dragging", false);
+        adjustment.SetAdjusting(HandySyncSlider.Offset, false);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, false);
         form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
 
         Assert.AreEqual(250, offset.LowerValue);
@@ -1063,18 +1064,14 @@ public sealed class DeviceControlPollingTests
         form.SessionController.AcceptOffset(125, HandySyncValueHealth.Applied);
         form.SessionController.AcceptStroke(25, 75, HandySyncValueHealth.Applied);
         var affectedState = failingEndpoint == "hstp/offset" ? offsetState : strokeState;
-        var affectedSlider = failingEndpoint == "hstp/offset" ? offset : stroke;
         var view = new AdjustingPollView();
-        form.SessionController.AttachView(view);
+        using var firstView = form.SessionController.AttachView(new AdjustingPollView());
+        using var secondView = form.SessionController.AttachView(view);
+        var adjustment = otherView ? secondView : firstView;
         for (var attempt = 0; attempt < 3; attempt++) Poll();
         Assert.AreEqual("device values unknown", affectedState.Text);
 
-        if (otherView)
-        {
-            view.IsAdjustingOffset = failingEndpoint == "hstp/offset";
-            view.IsAdjustingStroke = failingEndpoint == "slider/stroke";
-        }
-        else SetPrivateField(affectedSlider, "_dragging", true);
+        adjustment.SetAdjusting(failingEndpoint == "hstp/offset" ? HandySyncSlider.Offset : HandySyncSlider.Stroke, true);
 
         returnFailure = false;
         Poll();
@@ -1088,8 +1085,8 @@ public sealed class DeviceControlPollingTests
         Poll();
         Assert.AreEqual("device values unknown", affectedState.Text);
 
-        view.IsAdjustingOffset = view.IsAdjustingStroke = false;
-        SetPrivateField(affectedSlider, "_dragging", false);
+        adjustment.SetAdjusting(HandySyncSlider.Offset, false);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, false);
         Poll();
         Assert.AreEqual("applied", offsetState.Text);
         Assert.AreEqual("applied", strokeState.Text);
@@ -1108,8 +1105,6 @@ public sealed class DeviceControlPollingTests
 
     private sealed class AdjustingPollView : IHandySyncSessionView
     {
-        public bool IsAdjustingOffset { get; set; }
-        public bool IsAdjustingStroke { get; set; }
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
         public void OnSessionLogMessage(string message) { }
     }

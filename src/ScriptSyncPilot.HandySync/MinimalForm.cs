@@ -27,6 +27,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     private HandySyncSessionViewState _state;
     private long _renderedRevision = -1;
     private bool _commandPending;
+    private readonly HandySyncSliderInputs? _sliderInputs;
 
     public MinimalForm(MainForm mainForm, HandySyncSessionController controller)
     {
@@ -105,10 +106,9 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
             else
                 mainForm.Close();
         };
-        controller.AttachView(this);
+        _sliderInputs = new HandySyncSliderInputs(this, _offset, _stroke, controller.AttachView(this, Visible));
     }
 
-    bool IHandySyncSessionView.IsAdjustingOffset => _offset.IsBeingAdjusted;
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
         HandyPlaybackShortcuts.TryHandle(this, _controller, ref msg, keyData) || base.ProcessCmdKey(ref msg, keyData);
 
@@ -116,7 +116,6 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         HandyPlaybackShortcuts.TryHandle(this, _controller, ref m, (Keys)(int)m.WParam | ModifierKeys)
         || base.ProcessKeyPreview(ref m);
 
-    bool IHandySyncSessionView.IsAdjustingStroke => _stroke.IsBeingAdjusted;
     void IHandySyncSessionView.OnSessionLogMessage(string message) { }
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
@@ -209,7 +208,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         {
             _hoverTimer.Dispose();
             _toolTip.Dispose();
-            _controller.DetachView(this);
+            _sliderInputs?.Dispose();
         }
         base.Dispose(disposing);
     }

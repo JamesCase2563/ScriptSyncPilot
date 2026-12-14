@@ -23,6 +23,25 @@ public sealed class DeviceSliderControl : Control
     }
 
     public event EventHandler? ValuesChanged;
+    public event EventHandler<AdjustmentChangedEventArgs>? AdjustmentChanged;
+
+    public sealed class AdjustmentChangedEventArgs(bool isAdjusting) : EventArgs
+    {
+        public bool IsAdjusting { get; } = isAdjusting;
+    }
+
+    private void SetAdjusting(bool adjusting)
+    {
+        if (_dragging == adjusting) return;
+        _dragging = adjusting;
+        AdjustmentChanged?.Invoke(this, new(adjusting));
+    }
+
+    public void CancelAdjustment()
+    {
+        SetAdjusting(false);
+        if (IsHandleCreated && Capture) Capture = false;
+    }
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int Minimum
@@ -117,8 +136,8 @@ public sealed class DeviceSliderControl : Control
         var previousThumb = _activeThumb;
         _activeThumb = IsRange && Distance(point, ValueToPoint(_upperValue)) < Distance(point, ValueToPoint(_lowerValue)) ? 1 : 0;
         if (previousThumb != _activeThumb) NotifyAccessibleValueChanged();
-        _dragging = true;
         Capture = true;
+        SetAdjusting(true);
         SetActiveValue(PointToValue(point));
     }
 
@@ -132,16 +151,39 @@ public sealed class DeviceSliderControl : Control
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
-        _dragging = false;
-        Capture = false;
+        CancelAdjustment();
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
         if (Capture || !_dragging) return;
-        _dragging = false;
+        SetAdjusting(false);
         Invalidate();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) CancelAdjustment();
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        if (!Enabled) CancelAdjustment();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        CancelAdjustment();
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) CancelAdjustment();
+        base.Dispose(disposing);
     }
 
     protected override bool IsInputKey(Keys keyData)

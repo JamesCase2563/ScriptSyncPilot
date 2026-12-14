@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1 complete; M2 session facts and view-state projection implemented, remaining M2 boundaries pending. Updated: 2026-12-13.
+Status: M1 complete; M2 session facts, projection and dispatch/delivery boundary implemented; value-health, interaction and host cleanup remain pending. Updated: 2026-12-14.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -32,7 +32,7 @@ Each implementation milestone must put its extracted boundary into production, m
 ### M2 — Make session state authoritative
 
 - [x] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability. Removed the unused connection-state publisher; readiness requires the installed current client/script revision.
-- [ ] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle.
+- [x] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle. Projected state commits and registration changes serialize through an injected dispatcher; application-context delivery uses increasing revisions and registration guards. Teardown commits do not wait for presentation. See [VERIFICATION.md](VERIFICATION.md).
 - [ ] Move accepted values, status and value-health updates ahead of presentation callbacks; reconcile overlapping connection-state publication.
 - [ ] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup.
 - [ ] Convert both forms to render snapshots without publishing state or writing values back; explicitly resolve the pending-disconnect availability discrepancy captured in CHARACTERIZATION.md.

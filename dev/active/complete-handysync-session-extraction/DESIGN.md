@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: accepted design; M2 session facts/projection implemented, further extraction pending. Updated: 2026-12-13.
+Status: accepted design; M2 session facts/projection and dispatch/delivery boundary implemented, further extraction pending. Updated: 2026-12-14.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -79,6 +79,12 @@ Derive availability from session facts, never control Enabled properties. Use on
 Treat the selected Funscript as session-owned. Prepare read-only waveform data once per successful selection, not once per playback tick; views must not receive a mutable script that can change installation state behind the controller.
 
 ## Dispatch and view lifetime
+
+Implementation decision (2026-12-14): HandySyncSessionDispatcher serializes short synchronous projected-state commits on the calling thread. It delivers queued notifications in order on an injected application synchronization context. This keeps commits and deferred resource cleanup independent of UI message pumping. Program supplies the production WindowsFormsSynchronizationContext dispatcher; standalone form construction owns a fallback application dispatcher, and controller-only tests can use a context-free dispatcher or a controlled context. The dispatcher owns no form handle and performs no synchronous cross-thread UI send.
+
+HandySyncSessionState assigns increasing revisions only when snapshot facts change. Each view registration tracks its last delivered revision and becomes inactive on detach/dispose; reattaching the same view creates a new registration. Both renderers also reject older revisions. Delivery is serialized with registration changes, and reentrant state changes queue their notifications behind the current delivery. Renderer callbacks stay synchronous and nonblocking; transport awaits remain outside short commits.
+
+Queued waveform/view work uses the same application context with a captured registration, while mpv-disconnect work uses a session callback with a captured session identity. Disconnect completion commits status, admission and cleared failure state before queuing legacy presentation. Late completion presentation rejects replacement generations. Stopping delivery invalidates queued callbacks while leaving short commits usable for retained-resource cleanup. Remaining host workflows, value-health callbacks and adjustment getters retain their existing boundaries until the later tasks below are implemented.
 
 Use an explicit session dispatch dependency to serialize state changes and notification ordering. Its production implementation can use the application UI synchronization context; it must not depend on MainForm.BeginInvoke, a particular form handle, or window visibility. Tests supply a controllable dispatcher. This does not require replacing the existing WinForms timers or making the application platform independent.
 

@@ -9,6 +9,7 @@ internal sealed record HandySyncSessionViewState(
     bool IsClosing,
     string Status)
 {
+    public long Revision { get; init; }
     public HandySyncConnectionPhase ConnectionPhase { get; init; }
     public bool IsReady { get; init; }
     public bool HasScript { get; init; }
@@ -34,15 +35,22 @@ internal sealed record HandySyncSessionViewState(
 internal sealed class HandySyncSessionState
 {
     private HandySyncSessionViewState _current = new(false, false, false, false, "Idle");
+    private IHandySyncSessionDispatcher _dispatcher = new HandySyncSessionDispatcher();
 
-    public HandySyncSessionViewState Current => _current;
+    internal void BindDispatcher(IHandySyncSessionDispatcher dispatcher) => _dispatcher = dispatcher;
+
+    public HandySyncSessionViewState Current => Volatile.Read(ref _current);
     public event Action<HandySyncSessionViewState>? Changed;
 
     public void Publish(HandySyncSessionViewState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (state == _current) return;
-        _current = state;
-        Changed?.Invoke(state);
+        _dispatcher.Invoke(() =>
+        {
+            if ((state with { Revision = 0 }) == (_current with { Revision = 0 })) return;
+            var next = state with { Revision = _current.Revision + 1 };
+            Volatile.Write(ref _current, next);
+            Changed?.Invoke(next);
+        });
     }
 }

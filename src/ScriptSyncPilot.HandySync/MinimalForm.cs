@@ -25,6 +25,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
     private HandySyncSessionViewState _state;
+    private long _renderedRevision = -1;
     private bool _commandPending;
 
     public MinimalForm(MainForm mainForm, HandySyncSessionController controller)
@@ -120,13 +121,8 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
     {
-        if (IsDisposed || Disposing) return;
-        if (IsHandleCreated && InvokeRequired)
-        {
-            try { BeginInvoke(() => ((IHandySyncSessionView)this).OnSessionStateChanged(_controller.State.Current)); }
-            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
-            return;
-        }
+        if (IsDisposed || Disposing || state.Revision < _renderedRevision) return;
+        _renderedRevision = state.Revision;
         _state = state;
         RenderState();
     }

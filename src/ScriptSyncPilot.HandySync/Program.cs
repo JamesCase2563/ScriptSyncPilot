@@ -22,6 +22,7 @@ public static class Program
             settingsLoadError = ex.Message;
         }
 
-        Application.Run(new MainForm(settings, key => new HandyApiClient(key), settingsLoadError: settingsLoadError));
+        using var dispatcher = HandySyncSessionDispatcher.ForApplicationThread();
+        Application.Run(new MainForm(settings, key => new HandyApiClient(key), settingsLoadError: settingsLoadError, dispatcher: dispatcher));
     }
 }

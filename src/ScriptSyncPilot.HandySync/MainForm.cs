@@ -62,6 +62,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private MinimalForm? _minimalForm;
     private readonly HandySyncSessionState _sessionState = new();
     private HandySyncSessionController? _sessionController;
+    private readonly IHandySyncSessionDispatcher? _ownedSessionDispatcher;
+    private long _renderedRevision = -1;
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
 
@@ -75,12 +77,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     Funscript? IHandySyncSessionHost.Script => SessionController.SelectedScript;
     bool IHandySyncSessionHost.IsClosing => _isClosing;
     CancellationToken IHandySyncSessionHost.LifetimeCancellation => _lifetimeCts.Token;
-    void IHandySyncSessionHost.Post(Action callback)
-    {
-        if (_isClosing || IsDisposed || !IsHandleCreated) return;
-        try { BeginInvoke(callback); }
-        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
-    }
+    void IHandySyncSessionHost.Post(Action callback) => SessionController.PostToView(this, callback);
     void IHandySyncSessionHost.SetStatus(string text) => SetStatus(text);
     void IHandySyncSessionHost.Log(string message) => Log(message);
     void IHandySyncSessionHost.SetOffsetState(string text) => _offsetState.Text = text;
@@ -89,37 +86,26 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         SessionController.PublishViewState();
     void IHandySyncSessionHost.ApplyAcceptedOffset(int milliseconds)
     {
-        SessionController.AcceptOffset(milliseconds);
-        _offsetSlider.SetValues(milliseconds, 0);
-        _settings.DeviceOffsetMs = milliseconds;
-        UpdateOffsetLabel();
-        SessionController.PublishViewState();
+        var state = SessionController.State.Current;
+        _settings.DeviceOffsetMs = state.OffsetMilliseconds;
+        RenderSessionState(state);
     }
     void IHandySyncSessionHost.ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke)
     {
-        SessionController.AcceptStroke(DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max));
-        _strokeSlider.SetValues(DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max));
-        _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-        _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
+        var state = SessionController.State.Current;
+        _settings.StrokeMinPercent = state.StrokeMinimumPercent;
+        _settings.StrokeMaxPercent = state.StrokeMaximumPercent;
+        RenderSessionState(state);
         UpdateStrokeLabel();
         SessionController.PublishViewState();
     }
 
-    void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
-    {
-        if (IsDisposed || Disposing) return;
-        if (IsHandleCreated && InvokeRequired)
-        {
-            try { BeginInvoke(() => RenderSessionState(SessionController.State.Current)); }
-            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
-            return;
-        }
-        RenderSessionState(state);
-    }
+    void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state) => RenderSessionState(state);
 
     private void RenderSessionState(HandySyncSessionViewState state)
     {
-        if (IsDisposed || Disposing) return;
+        if (IsDisposed || Disposing || state.Revision < _renderedRevision) return;
+        _renderedRevision = state.Revision;
         _status.Text = state.Status;
         _connectButton.Enabled = state.CanConnect;
         _disconnectButton.Enabled = state.CanDisconnect;
@@ -155,20 +141,19 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     void IHandyDevicePollHost.AdoptOffset(int value, bool changedExternally)
     {
-        SessionController.AcceptOffset(value);
-        _offsetSlider.SetValues(value, 0);
-        UpdateOffsetLabel();
-        _settings.DeviceOffsetMs = value;
+        var state = SessionController.State.Current;
+        _settings.DeviceOffsetMs = state.OffsetMilliseconds;
+        RenderSessionState(state);
         _offsetState.Text = changedExternally ? "changed by another app" : "applied";
         SessionController.PublishViewState();
     }
 
     void IHandyDevicePollHost.AdoptStroke(HandyApiClient.SliderStroke value, bool changedExternally)
     {
-        SessionController.AcceptStroke(DeviceControlLogic.FromRelativeStroke(value.Min), DeviceControlLogic.FromRelativeStroke(value.Max));
-        _strokeSlider.SetValues(DeviceControlLogic.FromRelativeStroke(value.Min), DeviceControlLogic.FromRelativeStroke(value.Max));
-        _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-        _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
+        var state = SessionController.State.Current;
+        _settings.StrokeMinPercent = state.StrokeMinimumPercent;
+        _settings.StrokeMaxPercent = state.StrokeMaximumPercent;
+        RenderSessionState(state);
         _strokeState.Text = changedExternally ? "changed by another app" : "applied";
         UpdateStrokeLabel();
         SessionController.PublishViewState();
@@ -284,25 +269,10 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (ReferenceEquals(SessionController.Mpv, session))
             ((IHandyPlaybackHost)this).SetPlaybackDuration(seconds);
     }
-    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => ((IHandySyncSessionHost)this).Post(() =>
-    {
-        if (ReferenceEquals(SessionController.Mpv, session)) _ = SessionController.DetachMpvAsync();
-    });
+    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => SessionController.OnMpvDisconnected(session);
     void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause) =>
         SessionController.PublishViewState();
     void IHandyPlaybackHost.Log(string message) => Log(message);
-
-    private void UpdateView(Action update)
-    {
-        if (IsDisposed || Disposing) return;
-        if (InvokeRequired)
-        {
-            try { BeginInvoke(() => UpdateView(update)); }
-            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
-            return;
-        }
-        update();
-    }
 
     private void UpdatePlaybackView(Action update)
     {
@@ -386,13 +356,15 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _minimalForm?.Dispose();
             _sessionController?.DetachView(this);
             _sessionController?.Dispose();
+            _ownedSessionDispatcher?.Dispose();
         }
         base.Dispose(disposing);
     }
 
     internal MainForm(AppSettings settings, Func<string, HandyApiClient> createHandyClient,
         Action<AppSettings>? saveSettings = null, Action<string>? reportSettingsError = null,
-        TimeSpan? disconnectDrainTimeout = null, string? settingsLoadError = null)
+        TimeSpan? disconnectDrainTimeout = null, string? settingsLoadError = null,
+        IHandySyncSessionDispatcher? dispatcher = null)
     {
         _settings = settings;
         _createHandyClient = createHandyClient;
@@ -400,11 +372,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _reportSettingsError = reportSettingsError ?? (message => ReportSettingsErrorInline(message));
         _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
         _settingsLoadError = settingsLoadError;
+        if (dispatcher is null) dispatcher = _ownedSessionDispatcher = HandySyncSessionDispatcher.ForApplicationThread();
         _sessionController = new HandySyncSessionController(
             this,
             _sessionState,
             async () => { await ConnectHandyAsync(); return SessionController.Handy is not null; },
-            DisconnectHandyAsync);
+            DisconnectHandyAsync, dispatcher);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
         _sessionController.AttachView(this);
@@ -759,6 +732,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private void CompleteDisconnectUiState(bool teardownPending)
     {
         if (IsDisposed || _isClosing) return;
+        if (teardownPending && !SessionController.HandyDisconnecting) return;
         if (InvokeRequired)
         {
             ((IHandySyncSessionHost)this).Post(() => CompleteDisconnectUiState(teardownPending));
@@ -777,9 +751,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             SetStatus(SessionController.DisconnectCompletionStatus ?? "Disconnect pending; waiting for in-flight request");
             return;
         }
-        var completionStatus = SessionController.DisconnectCompletionStatus;
-        SessionController.DisconnectCompletionStatus = null;
-        SetStatus(completionStatus ?? (SessionController.Mpv is null ? "Idle" : "Playing (no Handy)"));
+        RenderSessionState(SessionController.State.Current);
     }
 
     private void OnWaveformSeekRequested(double seconds)

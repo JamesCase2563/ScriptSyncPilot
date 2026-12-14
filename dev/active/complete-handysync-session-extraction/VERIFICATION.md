@@ -1,6 +1,6 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-13. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-14. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
 ## Pre-change baseline
 
@@ -114,3 +114,41 @@ git diff --check
 During implementation, an initial application run had 14 failures from old field/control-based fixture setup, fixtures treating a replaced/uninstalled client as ready, the pending-disconnect expectation, and the former queued status expectation. These were migrated while retaining stale-target, installation-order and failure-diagnostic assertions. Subsequent full application runs passed 365, then 367, then 368 cases as additional boundary tests were added. Two development builds caught a removed method reference and a test resolving the editor's MainForm rather than HandySync's; both were corrected before the final clean build. Intermediate TRX reports and final reports remain local under Git-ignored `artifacts/issue-86-projection/`.
 
 The Common run preceded the final transport-availability notifications/test addition; Common code and tests did not change. The final application run used the last full solution build including those changes. No manual player/device trial was performed. Serialized session dispatch, snapshot revision ordering and explicit adjustment-input lifetime remain pending M2 work; this result does not claim that those boundaries have been implemented.
+
+## M2 — Session dispatch and ordered delivery (2026-12-14)
+
+Starting commit: `7ecad802f89f8edce736bb3c04de7104da4a08f6`. Working tree was clean at task start. Implemented an injectable session dispatcher, serialized projected-state commits/registration changes, and ordered application-context notification delivery. State publication assigns monotonically increasing revisions, deduplicating unchanged facts independently of the input revision. Registrations cancel queued work on detach/dispose; renderers reject older frames. Program owns the production application-context dispatcher, with a standalone-form fallback and a context-free default for no-form controller tests.
+
+State commits and retained-client cleanup complete without pumping UI messages or awaiting notification delivery. Disconnect completion now commits its final status and clears retained failure state before presentation; stale completion presentation cannot overwrite a replacement connection. MainForm's handle-based session Post implementation and its unused UpdateView helper were removed. Queued mpv disconnect uses captured session identity; queued view/waveform work uses captured registration plus the existing session checks. Accepted-value presentation reads committed state instead of recommitting an older callback argument.
+
+Eleven new HandySyncDispatchTests cases cover:
+
+- Worker commits without pumping and FIFO snapshot/revision delivery on the controlled context.
+- Equal-state deduplication and 100 concurrent script selections with coherent metadata/revisions.
+- Detach/reattach registration invalidation for both snapshots and posted callbacks.
+- Reentrant observers preserving delivery order across views.
+- Disposal/ended-context suppression of queued work without blocking state commits or cleanup.
+- Commit and rendering without creating MainForm's handle; both renderers rejecting older snapshots.
+- Disconnect completion/status preservation without UI delivery and rejection of stale completion presentation after client replacement.
+
+| Check | Actual result |
+| --- | --- |
+| Final full solution build | Passed; 0 warnings, 0 errors; 0.66 s |
+| Complete application test suite | 379 passed; 0 failed/skipped; 18 s |
+| Complete Common test suite | 100 passed; 0 failed/skipped; 5 s |
+| Combined automated coverage | **479 passed; 0 failed; 0 skipped** |
+| git diff --check | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncDispatchTests --logger "trx;LogFileName=dispatch-boundary.trx" --results-directory artifacts/issue-86-dispatch
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --logger "trx;LogFileName=dispatch-integrated.trx" --results-directory artifacts/issue-86-dispatch
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-dispatch
+git diff --check
+```
+
+The focused command initially passed eight dispatch cases. Three additional renderer/disconnect cases were then added, and the full application suite passed all 379 cases on the final source. Before that, an initial integration run had 366 passes and two failures: UI assertions assumed that completed transport cleanup also meant presentation had rendered. Those tests now explicitly pump until the relevant presentation is delivered. Canonical completion status was moved before delivery, preserving failed-connect status even without a running message loop. No failures remain. Local TRX reports, including `dispatch-first.trx`, remain under Git-ignored `artifacts/issue-86-dispatch/`.
+
+No physical Handy, external service or manual mpv trial was used. Existing non-cooperative transport/disposal, gate ordering, stale playback callback, polling recovery and save/retry tests passed as part of the full application suite. Explicit adjustment-input registration and semantic value-health/remaining host-workflow migration are still pending; this completes the dispatch/delivery task, not all of M2.

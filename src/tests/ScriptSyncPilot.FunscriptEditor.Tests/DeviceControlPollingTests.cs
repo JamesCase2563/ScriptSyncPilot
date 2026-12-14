@@ -477,7 +477,8 @@ public sealed class DeviceControlPollingTests
 
         var teardownTimer = Stopwatch.StartNew();
         var disconnect = form.SessionController.DisconnectHandyAsync();
-        PumpUntil(() => disconnect.IsCompleted && !form.SessionController.HandyDisconnecting,
+        PumpUntil(() => disconnect.IsCompleted && !form.SessionController.HandyDisconnecting
+            && ((Label)GetPrivateField(form, "_status")!).Text == "Idle",
             TimeSpan.FromSeconds(3));
         disconnect.GetAwaiter().GetResult();
 

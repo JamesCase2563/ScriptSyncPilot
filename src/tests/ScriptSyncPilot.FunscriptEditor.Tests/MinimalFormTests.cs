@@ -358,7 +358,7 @@ public sealed class MinimalFormTests
         controller.SetStrokeRange(35, 65);
         Assert.AreEqual(35, stroke.LowerValue);
         Assert.AreEqual(65, stroke.UpperValue);
-        ((IHandyDevicePollHost)main).AdoptOffset(90, true);
+        controller.AcceptOffset(90);
         Assert.AreEqual(90, offset.LowerValue);
     }
 

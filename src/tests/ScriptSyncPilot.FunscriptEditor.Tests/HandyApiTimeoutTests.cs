@@ -242,7 +242,8 @@ public sealed class HandyApiTimeoutTests
         {
             handler.Release.TrySetResult();
             var stopwatch = Stopwatch.StartNew();
-            while ((!handler.Disposed.Task.IsCompleted || form.SessionController.HandyDisconnecting)
+            while ((!handler.Disposed.Task.IsCompleted || form.SessionController.HandyDisconnecting
+                    || !GetField<Button>(form, "_connectButton").Enabled)
                    && stopwatch.Elapsed < TimeSpan.FromSeconds(2))
             {
                 Application.DoEvents();

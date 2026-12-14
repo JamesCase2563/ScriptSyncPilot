@@ -4,6 +4,8 @@ Recorded: 2026-12-13, against production code at `053a390a7d31508af1c06676c0b559
 
 Purpose: establish the observable behavior that extraction must preserve, and identify existing inconsistencies that need an explicit migration decision. Production code is unchanged. Evidence combines source inspection, existing tests and ten new regression cases in [HandySyncWorkflowCharacterizationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncWorkflowCharacterizationTests.cs).
 
+This is the M1 historical baseline. The subsequent M2 session projection intentionally corrects the pending-disconnect discrepancy described below: both views now disable editing until teardown completes. Its regression test is renamed PendingDisconnectDisablesBothViewsUntilTeardownCompletes. Test setup now supplies session values and installed-script facts instead of removed MainForm fields; the original observations here remain the comparison point.
+
 Execution evidence and commands are in [VERIFICATION.md](VERIFICATION.md). The cases below are automated with local controls, temporary files and fake HTTP transports; no physical device or external service was used.
 
 ## Offline slider availability and values

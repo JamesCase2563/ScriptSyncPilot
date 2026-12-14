@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1 complete (design, inventory, automated baseline and behavior characterization); implementation not started. Updated: 2026-12-13.
+Status: M1 complete; M2 session facts and view-state projection implemented, remaining M2 boundaries pending. Updated: 2026-12-13.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -31,12 +31,12 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M2 — Make session state authoritative
 
-- [ ] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability.
+- [x] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability. Removed the unused connection-state publisher; readiness requires the installed current client/script revision.
 - [ ] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle.
 - [ ] Move accepted values, status and value-health updates ahead of presentation callbacks; reconcile overlapping connection-state publication.
 - [ ] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup.
 - [ ] Convert both forms to render snapshots without publishing state or writing values back; explicitly resolve the pending-disconnect availability discrepancy captured in CHARACTERIZATION.md.
-- [ ] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate.
+- [x] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate. Script/path/revision, attachment, readiness, status, connection completion status and accepted slider values now belong to the session; form workflow orchestration remains for M3–M6.
 - [ ] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes.
 
 ### M3 — Extract script selection and replacement

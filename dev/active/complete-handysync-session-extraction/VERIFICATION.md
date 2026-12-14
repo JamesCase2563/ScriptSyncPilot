@@ -77,3 +77,40 @@ The first command ran twice: before and after adding the pending-disconnect case
 New cases exercise offline keyboard edits in each view, missing/empty/malformed script rejection, clearing a saved key, upload/setup replacement failures, pending-disconnect availability/recovery, and save failure with a connected client followed by successful close. Existing selected cases cover device adoption and disconnect reset, key/header/persistence semantics, setup ordering, failure diagnostics, compact transitions and close/settings behavior.
 
 No hardware, remote service or manual player/GUI trial was performed. Source-only observations are identified in CHARACTERIZATION.md. The complete solution/test baseline above remains the pre-change full-suite evidence; this task ran focused application tests for characterization rather than rerunning unrelated tests.
+
+## M2 — Session facts and immutable projection
+
+Production starting commit: `f114a473c3d67904e0b594eb614dc821bf50b654`. Implemented the session-facts/projection task and removed MainForm's state publisher/owned script, readiness and attachment fields. Remaining M2 dispatch, adjustment registration and semantic value-health work is not marked complete.
+
+The controller now owns selection/path/revision, readiness, preparation/connection admission, attachment observations, status, disconnect completion status and accepted offset/stroke values. One HandySyncSessionViewState projection publishes connection phase, script metadata, readiness and explicit connect/disconnect/attach/detach/play/pause/edit availability. Readiness requires the installed current client and selected script revision. Client replacement clears preparation/readiness; connection remains distinct from readiness when a selected script needs setup.
+
+Both forms render availability from that projection. Rendering does not establish application facts. MainForm.PublishSessionState and the unused HandyConnectionState publisher/record were removed. Accepted command/poll values commit before presentation callbacks; status no longer waits for a form handle to exist. The remaining host callbacks still handle settings/labels/workflows and are deferred to later tasks.
+
+Intentional baseline corrections:
+
+- Pending disconnect disables sliders in both views and rejects slider commands; completed teardown restores offline editing. The characterization regression now asserts this shared rule.
+- Replacement client fixtures must explicitly model their own selected/installed script before asserting readiness; inheriting the previous client's ready flag is no longer valid.
+- Current-session status commits immediately. Replacement tests assert that work arriving/completing after replacement cannot change the state already committed before replacement; queued waveform/duration delivery still rejects replaced sessions.
+
+New/updated boundary tests cover immutable prior snapshots, readiness/version mismatch, no-view accepted values/status, closing command rejection, duplicate connection admission while preparation is pending, controls being unable to overwrite session facts, and transport availability while detach waits on the transition gate. Existing playback ordering, timeout/deferred teardown, polling recovery, settings-save retry and minimal-mode integration tests remain in the full application suite.
+
+| Final check | Actual result |
+| --- | --- |
+| Full solution build | Passed; 0 warnings, 0 errors; 3.53 s |
+| Common tests | 100 passed; 0 failed/skipped; 5 s |
+| Application tests on final code | 368 passed; 0 failed/skipped; 17 s |
+| Combined automated coverage | **468 passed, 0 failed, 0 skipped** |
+| git diff --check | Passed |
+
+Commands for final evidence, from repository root:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-projection
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=applications-verified.trx" --results-directory artifacts/issue-86-projection
+git diff --check
+```
+
+During implementation, an initial application run had 14 failures from old field/control-based fixture setup, fixtures treating a replaced/uninstalled client as ready, the pending-disconnect expectation, and the former queued status expectation. These were migrated while retaining stale-target, installation-order and failure-diagnostic assertions. Subsequent full application runs passed 365, then 367, then 368 cases as additional boundary tests were added. Two development builds caught a removed method reference and a test resolving the editor's MainForm rather than HandySync's; both were corrected before the final clean build. Intermediate TRX reports and final reports remain local under Git-ignored `artifacts/issue-86-projection/`.
+
+The Common run preceded the final transport-availability notifications/test addition; Common code and tests did not change. The final application run used the last full solution build including those changes. No manual player/device trial was performed. Serialized session dispatch, snapshot revision ordering and explicit adjustment-input lifetime remain pending M2 work; this result does not claim that those boundaries have been implemented.

@@ -242,12 +242,11 @@ public sealed class ScriptDiagnosticsTests
             _ = form.Handle;
             form.SessionController.ReplaceHandyClient(client);
             var script = new Funscript();
-            SetField(form, "_script", script);
+            form.SessionController.SelectScript(script, "");
             Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(form, client));
             Assert.IsTrue(ReferenceEquals(client, form.SessionController.InstalledScriptClient));
 
-            SetField(form, "_script", new Funscript());
-            form.SessionController.ScriptVersion = 1L;
+            form.SessionController.SelectScript(new Funscript(), "");
             replacing = true;
             var replacement = (Task)form.GetType().GetMethod("ReSetupScriptAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null)!;

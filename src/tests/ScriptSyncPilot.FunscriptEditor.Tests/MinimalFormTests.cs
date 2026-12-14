@@ -216,7 +216,7 @@ public sealed class MinimalFormTests
             return new HandyApiClient(key, handler, new Uri("https://example.invalid/api/"), hosting);
         }, _ => saves++, _ => { });
         var script = new ScriptSyncPilot.Common.Funscript();
-        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(main, script);
+        main.SessionController.SelectScript(script, "");
         main.Show();
         var controller = main.SessionController;
         var pollTimer = controller.DevicePollTimer;
@@ -495,8 +495,7 @@ public sealed class MinimalFormTests
         });
         using var main = new HandyForm(new AppSettings { MpvIpcPipe = pipeName },
             _ => throw new InvalidOperationException("Unexpected Handy connection"), _ => { }, _ => { });
-        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(main, new ScriptSyncPilot.Common.Funscript());
+        main.SessionController.SelectScript(new ScriptSyncPilot.Common.Funscript(), "");
         main.Show();
         main.EnterMinimalMode();
         var buttons = Descendants(main.MinimalView!).OfType<StateCircleButton>().ToArray();

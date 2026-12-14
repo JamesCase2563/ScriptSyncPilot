@@ -62,7 +62,7 @@ public sealed class HandyScriptSetupOrderingTests
                 form.SessionController.ReplaceHandyClient(client);
                 form.SessionController.InstalledScriptClient = client;
                 form.SessionController.InstalledScriptVersion = 0;
-                SetField(form, "_hsspReady", true);
+                HandySyncTestSession.Ready(form.SessionController);
             }
             form.SessionController.SyncTimer.Start();
             var resume = workflow == "script-replacement"
@@ -141,7 +141,7 @@ public sealed class HandyScriptSetupOrderingTests
             CollectionAssert.AreEqual(new[] { "https://example.test/script-2.csv" }, setups.ToArray());
             Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
             Assert.AreSame(client, form.SessionController.InstalledScriptClient);
-            Assert.IsTrue(GetField<bool>(form, "_hsspReady"));
+            Assert.IsTrue(form.SessionController.PlaybackReady);
             CollectionAssert.AreEqual(new[] { "stop", "upload", "stop", "upload", "setup:https://example.test/script-2.csv" }, trace.ToArray());
         }
         finally
@@ -212,7 +212,7 @@ public sealed class HandyScriptSetupOrderingTests
                 setups.ToArray());
             Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
             Assert.AreSame(client, form.SessionController.InstalledScriptClient);
-            Assert.IsTrue(GetField<bool>(form, "_hsspReady"));
+            Assert.IsTrue(form.SessionController.PlaybackReady);
             CollectionAssert.AreEqual(new[]
             {
                 "stop", "upload", "setup:https://example.test/script-1.csv",
@@ -233,10 +233,10 @@ public sealed class HandyScriptSetupOrderingTests
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.InstalledScriptClient = client;
         form.SessionController.InstalledScriptVersion = 0L;
-        SetField(form, "_hsspReady", false);
+        form.SessionController.SetPlaybackReady(false);
         Invoke(form, "LoadScript", firstScriptPath);
         Assert.AreEqual(1L, form.SessionController.ScriptVersion);
-        SetField(form, "_hsspReady", true);
+        form.SessionController.SetPlaybackReady(true);
         return form;
     }
 

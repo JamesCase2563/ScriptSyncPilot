@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: accepted design; implementation has not started. Updated: 2026-12-13.
+Status: accepted design; M2 session facts/projection implemented, further extraction pending. Updated: 2026-12-13.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 

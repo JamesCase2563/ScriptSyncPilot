@@ -114,7 +114,7 @@ public sealed class MpvSessionReplacementTests
         using var currentSession = new MpvSession();
         _ = form.Handle;
         form.SessionController.Mpv = staleSession;
-        SetField(form, "_mpvAttached", true);
+        form.SessionController.SetAttachmentObserved(true);
 
         var waveform = GetField<ScriptWaveformControl>(form, "_waveform");
         var status = (Label)GetField(form, "_status");
@@ -124,11 +124,14 @@ public sealed class MpvSessionReplacementTests
         ((IHandyPlaybackHost)form).OnMpvDurationChanged(staleSession, 120d);
         _ = form.SessionController.HandleMpvSpeedChangedAsync(form, staleSession);
         ((IHandyPlaybackHost)form).OnMpvDisconnected(staleSession);
+        // State commits before presentation; only work arriving after replacement is stale.
+        initialStatus = status.Text;
         form.SessionController.Mpv = currentSession;
+        _ = form.SessionController.HandleMpvSpeedChangedAsync(form, staleSession);
         PumpUiQueue();
 
         Assert.AreSame(currentSession, form.SessionController.Mpv);
-        Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
+        Assert.IsTrue(form.SessionController.State.Current.IsAttached);
         Assert.AreEqual(0d, GetField<double>(waveform, "_playheadSeconds"));
         Assert.AreEqual(0d, GetField<double>(waveform, "_mediaDurationSeconds"));
         Assert.AreEqual(initialStatus, status.Text);

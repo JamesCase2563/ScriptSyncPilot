@@ -32,7 +32,7 @@ public sealed class PlaybackSpeedCommandTests
         Assert.IsFalse(pause.Enabled);
 
         form.SessionController.Mpv = session;
-        SetPrivateField(form, "_mpvAttached", true);
+        form.SessionController.SetAttachmentObserved(true);
         form.SessionController.HandleMpvPauseChangedAsync(form, session, session.IsPaused).GetAwaiter().GetResult();
         Assert.IsTrue(detach.Enabled);
         Assert.IsTrue(play.Enabled);
@@ -71,7 +71,7 @@ public sealed class PlaybackSpeedCommandTests
         SetPrivateField(client, "_http", http);
         form.SessionController.Mpv = session;
         form.SessionController.ReplaceHandyClient(client);
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         ((DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!).SetValues(350, 0);
         _ = form.Handle;
 
@@ -124,7 +124,7 @@ public sealed class PlaybackSpeedCommandTests
         SetPrivateField(client, "_http", http);
         form.SessionController.Mpv = session;
         form.SessionController.ReplaceHandyClient(client);
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         Observe(session, "pause", "false");
         Observe(session, "speed", "1");
         var gate = form.SessionController.DeviceCommandGate;

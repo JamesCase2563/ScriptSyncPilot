@@ -4,12 +4,16 @@
 
 HandySync follows an external mpv player and controls the Handy using REST API v3/HSSP. mpv attachment and device connection are independent: waveform/playhead tracking works without a device, and a Handy can join an existing session.
 
-- `HandySyncSessionController` owns mpv attachment/detachment, playback/seek/rate observations, play/pause and relative-seek commands, synchronization, and the single playback-command generation/failure policy, alongside shared session resources and device operations.
-- `MainForm` owns script selection, connection/script workflow inputs and orchestration, readiness supplied through the host contract, UI state, dialogs/settings, and presentation. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
+- `HandySyncSessionController` owns mpv attachment/detachment, playback/seek/rate observations, play/pause and relative-seek commands, synchronization, and the single playback-command generation/failure policy, alongside shared session resources and device operations. It owns selected script/path/revision, readiness, observed attachment, connection preparation/admission, status and accepted slider values. A single immutable view-state projection derives command availability from these facts, without inspecting controls.
+- `MainForm` owns script parsing/selection input and connection/script workflow orchestration, dialogs/settings, and presentation. It commits successful selection to the session; readiness callbacks delegate to session state. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
 - `MinimalForm` renders the same session and issues the same commands; view callbacks marshal to the UI thread and reject queued updates for replaced mpv sessions.
 - `HandyApiClient` owns device/hosting HTTP clients.
 - `ScriptWaveformControl` renders actions and raises video seek requests.
 - Common supplies script parsing/CSV, mpv IPC, and logging.
+
+Both forms render command availability and slider values from HandySyncSessionViewState. The session tracks connecting/prepared/disconnecting separately from installed-script readiness; readiness requires the current Handy client and selected revision to match installation. Client replacement clears preparation/readiness. Pending teardown disables edits in both views, then completed disconnect restores offline editing. This corrects the former full/compact availability discrepancy without sending offline values to the device. No separate HandyConnectionState publisher remains.
+
+Further #86 work includes serialized session dispatch, ordered snapshot delivery, adjustment input registration, semantic value-health publication, and removal of remaining workflow/persistence host callbacks. Poll value adoption and command values commit before presentation; labels, temperature formatting and settings updates still use host callbacks. This state projection step does not complete session extraction.
 
 ## Movement-Speed Coloring {#movement-speed-coloring}
 

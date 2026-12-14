@@ -154,16 +154,123 @@ public sealed class HandySyncSessionBoundaryTests
     }
 
     [TestMethod]
-    public void ConnectionStateIgnoresStaleGeneration()
+    public void SessionProjectionRequiresTheInstalledSelectedScriptForReadiness()
     {
         using var controller = CreateController();
-        var latest = new HandyConnectionState(2, false, true, true, true, 4, "Ready", null);
-        var stale = new HandyConnectionState(1, false, false, false, true, -1, "Disconnected", "late callback");
+        using var client = new HandyApiClient("synthetic-key");
+        controller.SelectScript(new Funscript(), "first.funscript");
+        controller.ReplaceHandyClient(client);
+        controller.SetPlaybackReady(true);
+        Assert.IsFalse(controller.State.Current.IsReady);
+        controller.InstalledScriptClient = client;
+        controller.InstalledScriptVersion = controller.ScriptVersion;
+        controller.CompleteDevicePreparation();
+        var ready = controller.State.Current;
+        Assert.IsTrue(ready.IsReady);
+        Assert.IsTrue(ready.IsConnected);
+        Assert.IsTrue(ready.CanDisconnect);
+        Assert.IsFalse(ready.CanConnect);
+        controller.InstalledScriptVersion--;
+        Assert.IsFalse(controller.State.Current.IsReady);
+        controller.InstalledScriptVersion = controller.ScriptVersion;
+        Assert.IsTrue(controller.State.Current.IsReady);
 
-        controller.PublishConnectionState(latest);
-        controller.PublishConnectionState(stale);
+        controller.SelectScript(new Funscript(), "second.funscript");
+        Assert.IsFalse(controller.State.Current.IsReady);
+        Assert.IsTrue(controller.State.Current.IsConnected, "Connection is independent of installed-script readiness.");
+        Assert.AreEqual("second.funscript", controller.State.Current.ScriptPath);
+        Assert.AreEqual(ready.ScriptVersion + 1, controller.State.Current.ScriptVersion);
+        Assert.AreEqual("first.funscript", ready.ScriptPath, "An already delivered immutable snapshot must retain its facts.");
+        Assert.IsTrue(ready.IsReady);
+    }
 
-        Assert.AreSame(latest, controller.ConnectionState);
+    [TestMethod]
+    public void SessionProjectionRemainsAuthoritativeWithoutAnyRegisteredView()
+    {
+        using var controller = CreateController();
+        controller.SetStatus("Offline editing");
+        controller.SetOffset(230);
+        controller.SetStrokeRange(25, 75);
+        var state = controller.State.Current;
+        Assert.AreEqual("Offline editing", state.Status);
+        Assert.AreEqual(230, state.OffsetMilliseconds);
+        Assert.AreEqual(25, state.StrokeMinimumPercent);
+        Assert.AreEqual(75, state.StrokeMaximumPercent);
+        Assert.IsTrue(state.CanEditOffset);
+        Assert.IsTrue(state.CanEditStroke);
+        controller.HandyDisconnecting = true;
+        Assert.AreEqual(HandySyncConnectionPhase.Disconnecting, controller.State.Current.ConnectionPhase);
+        Assert.IsFalse(controller.State.Current.CanEditOffset);
+        Assert.IsFalse(controller.State.Current.CanToggleConnection);
+        controller.HandyDisconnecting = false;
+        Assert.IsTrue(controller.State.Current.CanEditOffset);
+        controller.IsClosing = true;
+        state = controller.State.Current;
+        Assert.IsFalse(state.CanConnect || state.CanDisconnect || state.CanAttach || state.CanDetach || state.CanPlay || state.CanPause);
+        Assert.IsFalse(state.CanEditOffset || state.CanEditStroke);
+        controller.SetOffset(999);
+        controller.SetStrokeRange(0, 100);
+        Assert.AreEqual(230, controller.State.Current.OffsetMilliseconds, "Closing rejects edits, independently of view availability.");
+        Assert.AreEqual(25, controller.State.Current.StrokeMinimumPercent);
+    }
+
+    [TestMethod]
+    public async Task ConnectionAdmissionAndPhaseAreSessionOwnedWhilePreparationIsPending()
+    {
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        using var controller = new HandySyncSessionController(new TestHost(), new HandySyncSessionState(),
+            () => { attempts++; return pending.Task; }, () => Task.CompletedTask);
+        var connect = controller.ConnectHandyAsync();
+        var state = controller.State.Current;
+        Assert.AreEqual(HandySyncConnectionPhase.Connecting, state.ConnectionPhase);
+        Assert.IsFalse(state.CanConnect || state.CanDisconnect);
+        Assert.IsFalse(await controller.ConnectHandyAsync());
+        Assert.AreEqual(1, attempts);
+        pending.SetResult(false);
+        Assert.IsFalse(await connect);
+        Assert.AreEqual(HandySyncConnectionPhase.Disconnected, controller.State.Current.ConnectionPhase);
+        Assert.IsTrue(controller.State.Current.CanConnect);
+    }
+
+    [STATestMethod]
+    public void FormControlPropertiesCannotOverwriteSessionFacts()
+    {
+        using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { DeviceOffsetMs = 140 },
+            _ => throw new AssertFailedException("No client expected."), _ => { });
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var type = typeof(ScriptSyncPilot.HandySync.MainForm);
+        ((Button)type.GetField("_connectButton", flags)!.GetValue(form)!).Enabled = false;
+        ((Button)type.GetField("_disconnectButton", flags)!.GetValue(form)!).Enabled = true;
+        ((Label)type.GetField("_status", flags)!.GetValue(form)!).Text = "presentation only";
+        ((DeviceSliderControl)type.GetField("_offsetSlider", flags)!.GetValue(form)!).SetValues(999, 0);
+        form.SessionController.PublishViewState();
+        var state = form.SessionController.State.Current;
+        Assert.IsTrue(state.CanConnect);
+        Assert.IsFalse(state.CanDisconnect || state.IsConnected);
+        Assert.AreEqual("Idle", state.Status);
+        Assert.AreEqual(140, state.OffsetMilliseconds);
+    }
+
+    [TestMethod]
+    public async Task QueuedDetachPublishesUnavailableTransportBeforeTheTransitionGateOpens()
+    {
+        using var controller = CreateController();
+        controller.Mpv = new MpvSession();
+        controller.SetAttachmentObserved(true);
+        await controller.SessionTransitionGate.WaitAsync();
+        Task detach;
+        try
+        {
+            detach = controller.DetachMpvAsync(new TestPlaybackHost(), stopDevice: false);
+            Assert.IsFalse(detach.IsCompleted);
+            var state = controller.State.Current;
+            Assert.IsFalse(state.CanAttach || state.CanDetach || state.CanPlay || state.CanPause);
+        }
+        finally { controller.SessionTransitionGate.Release(); }
+        await detach;
+        Assert.IsTrue(controller.State.Current.CanAttach);
+        Assert.IsFalse(controller.State.Current.CanDetach);
     }
 
     [TestMethod]

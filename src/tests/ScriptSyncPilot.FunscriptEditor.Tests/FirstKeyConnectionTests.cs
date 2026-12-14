@@ -80,10 +80,8 @@ public sealed class FirstKeyConnectionTests
         var input = GetField<TextBox>(form, "_connectionKeyBox");
         Assert.AreEqual(initialKey, input.Text);
         if (editedInput is not null) input.Text = editedInput;
-        typeof(ScriptSyncPilot.HandySync.MainForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(form, new Funscript());
-        var connection = (Task)typeof(ScriptSyncPilot.HandySync.MainForm)
-            .GetMethod("ConnectHandyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null)!;
+        form.SessionController.SelectScript(new Funscript(), "");
+        var connection = form.SessionController.ConnectHandyAsync();
         var wait = Stopwatch.StartNew();
         while (!connection.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(5))
         {

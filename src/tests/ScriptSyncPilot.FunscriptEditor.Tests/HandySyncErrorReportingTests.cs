@@ -40,7 +40,7 @@ public sealed class HandySyncErrorReportingTests
         using var handler = new ServiceUnavailableHandler();
         using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.test/api/"));
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { ConnectionKey = "synthetic-key" }, _ => client);
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
         InvokeAndPump(form, "ConnectHandyAsync");
@@ -59,13 +59,13 @@ public sealed class HandySyncErrorReportingTests
         {
             using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(), _ => throw new AssertFailedException("No client expected."));
             var currentScript = new Funscript();
-            SetField(form, "_script", currentScript);
+            form.SessionController.SelectScript(currentScript, "");
             _ = form.Handle;
 
             typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("LoadScript", PrivateInstance)!.Invoke(form, [path]);
             Application.DoEvents();
 
-            Assert.AreSame(currentScript, GetField<Funscript>(form, "_script"));
+            Assert.AreSame(currentScript, form.SessionController.SelectedScript);
             var log = GetField<TextBox>(form, "_log").Text;
             StringAssert.Contains(log, "Could not load script. Check that the file is accessible and contains valid funscript data.");
             Assert.IsFalse(log.Contains(path, StringComparison.Ordinal));
@@ -80,7 +80,7 @@ public sealed class HandySyncErrorReportingTests
     public void FailedMpvAttachLeavesActionableStatusAfterCleanup()
     {
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = "" }, _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
         PumpTask(form.SessionController.AttachMpvAsync(form));
@@ -151,7 +151,7 @@ public sealed class HandySyncErrorReportingTests
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
         form.SessionController.Mpv = session;
-        SetField(form, "_mpvAttached", true);
+        form.SessionController.SetAttachmentObserved(true);
         _ = form.Handle;
         if (server is not null) server.Dispose();
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
@@ -193,12 +193,12 @@ public sealed class HandySyncErrorReportingTests
         });
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
         PumpTask(form.SessionController.AttachMpvAsync(form));
         connection.GetAwaiter().GetResult();
-        Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
+        Assert.IsTrue(form.SessionController.State.Current.IsAttached);
 
         var transitionGate = form.SessionController.SessionTransitionGate;
         Assert.IsTrue(transitionGate.Wait(TimeSpan.FromSeconds(1)));
@@ -269,7 +269,9 @@ public sealed class HandySyncErrorReportingTests
 
     private static void InvokeAndPump(Form form, string method, params object?[] arguments)
     {
-        var task = (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
+        var task = method == "ConnectHandyAsync"
+            ? ((ScriptSyncPilot.HandySync.MainForm)form).SessionController.ConnectHandyAsync()
+            : (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
         PumpTask(task);
     }
 

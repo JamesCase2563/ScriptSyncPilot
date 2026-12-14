@@ -47,7 +47,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
     }
 
     [STATestMethod]
-    public void PendingDisconnectReenablesMainSlidersButPublishedAvailabilityDisablesMinimalSliders()
+    public void PendingDisconnectDisablesBothViewsUntilTeardownCompletes()
     {
         using var device = new ProbeHandler(_ => Json("{\"result\":{}}"));
         using var client = new HandyApiClient("synthetic-key", device, new Uri("https://example.invalid/api/"));
@@ -66,8 +66,8 @@ public sealed class HandySyncWorkflowCharacterizationTests
             Application.DoEvents();
 
             Assert.IsTrue(form.SessionController.HandyDisconnecting);
-            Assert.IsTrue(Field<DeviceSliderControl>(form, "_offsetSlider").Enabled);
-            Assert.IsTrue(Field<DeviceSliderControl>(form, "_strokeSlider").Enabled);
+            Assert.IsFalse(Field<DeviceSliderControl>(form, "_offsetSlider").Enabled);
+            Assert.IsFalse(Field<DeviceSliderControl>(form, "_strokeSlider").Enabled);
             Assert.IsFalse(form.SessionController.State.Current.CanEditOffset);
             Assert.IsFalse(form.SessionController.State.Current.CanEditStroke);
             Assert.IsFalse(form.SessionController.State.Current.CanToggleConnection);
@@ -156,7 +156,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
             form.SessionController.ReplaceHandyClient(client);
             form.SessionController.InstalledScriptClient = client;
             form.SessionController.InstalledScriptVersion = form.SessionController.ScriptVersion;
-            SetField(form, "_hsspReady", true);
+            HandySyncTestSession.Ready(form.SessionController);
 
             form.OpenDroppedScript(candidate);
             PumpUntil(() => form.SessionController.Handy is null && !form.SessionController.HandyDisconnecting);
@@ -189,7 +189,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
         form.Show();
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.InstalledScriptClient = client;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.SyncTimer.Start();
         form.SessionController.DevicePollTimer.Start();
         Field<TextBox>(form, "_connectionKeyBox").Text = "  synthetic-edited  ";

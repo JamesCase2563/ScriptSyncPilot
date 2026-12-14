@@ -230,7 +230,7 @@ public sealed class HandyApiTimeoutTests
             InvokeAndPumpConnect(form);
             Assert.IsTrue(stopwatch.Elapsed < TimeSpan.FromSeconds(2));
             Assert.IsFalse(hostingHandler.RequestStarted);
-            Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+            Assert.IsFalse(form.SessionController.PlaybackReady);
             Assert.IsTrue(form.SessionController.HandyDisconnecting);
             Assert.IsFalse(GetField<Button>(form, "_connectButton").Enabled);
             Assert.AreEqual(0, gate.CurrentCount);
@@ -255,7 +255,7 @@ public sealed class HandyApiTimeoutTests
         Assert.IsTrue(GetField<Button>(form, "_connectButton").Enabled);
         Assert.AreEqual("Handy error; see log", GetField<Label>(form, "_status").Text,
             "Completing deferred teardown must keep the connect-failure status instead of reporting Idle.");
-        Assert.IsNull(GetField<string?>(form, "_disconnectCompletionStatus"));
+        Assert.IsNull(form.SessionController.DisconnectCompletionStatus);
     }
 
     [STATestMethod]
@@ -269,7 +269,7 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         var gate = form.SessionController.DeviceCommandGate;
         try
         {
@@ -282,7 +282,7 @@ public sealed class HandyApiTimeoutTests
             }
             Assert.IsTrue(operation.IsCompleted);
             operation.GetAwaiter().GetResult();
-            Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+            Assert.IsFalse(form.SessionController.PlaybackReady);
             Assert.AreEqual(0, gate.CurrentCount);
             form.Dispose();
             client.Dispose();
@@ -313,7 +313,7 @@ public sealed class HandyApiTimeoutTests
 
         CollectionAssert.AreEqual(new[] { "/api/connected", "/api/info" }, deviceHandler.Paths.ToArray());
         Assert.IsFalse(hostingHandler.RequestStarted);
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.AreEqual("Firmware unverified; Handy disconnected", GetField<Label>(form, "_status").Text);
         Assert.IsTrue(GetField<TextBox>(form, "_log").Text.Contains("info: request timed out.", StringComparison.Ordinal));
     }
@@ -337,9 +337,9 @@ public sealed class HandyApiTimeoutTests
 
         CollectionAssert.AreEqual(new[] { "/api/connected", "/api/info" }, deviceHandler.Paths.ToArray());
         Assert.IsFalse(hostingHandler.RequestStarted, "Unsupported firmware must not trigger a script upload.");
-        Assert.IsNotNull(GetField<Funscript>(form, "_script"), "The locally loaded script remains available after device gating.");
+        Assert.IsNotNull(form.SessionController.SelectedScript, "The locally loaded script remains available after device gating.");
         Assert.IsNull(form.SessionController.Handy);
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.AreEqual(expectedStatus, GetField<Label>(form, "_status").Text);
         Assert.IsTrue(GetField<TextBox>(form, "_log").Text.Contains("connection stopped before API v3 setup", StringComparison.Ordinal));
     }
@@ -358,7 +358,7 @@ public sealed class HandyApiTimeoutTests
         Assert.IsTrue(hostingHandler.Started.Task.IsCompleted);
         Assert.IsFalse(deviceHandler.Paths.Any(path => path.EndsWith("/hssp/setup", StringComparison.Ordinal)));
         Assert.IsFalse(deviceHandler.Paths.Any(path => path.EndsWith("/hssp/play", StringComparison.Ordinal)));
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.IsTrue(GetField<TextBox>(form, "_log").Text.Contains("script upload: request timed out.", StringComparison.Ordinal));
     }
 
@@ -374,7 +374,7 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.SyncTimer.Start();
 
         var operation = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
@@ -389,7 +389,7 @@ public sealed class HandyApiTimeoutTests
         Application.DoEvents();
 
         Assert.IsTrue(handler.Started.Task.IsCompleted);
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.IsFalse(form.SessionController.SyncTimer.Enabled);
         Assert.IsTrue(GetField<Label>(form, "_status").Text.Contains("device state is unknown", StringComparison.Ordinal));
         Assert.IsTrue(GetField<TextBox>(form, "_log").Text.Contains("hssp/play: request timed out.", StringComparison.Ordinal));
@@ -408,7 +408,7 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.SyncTimer.Start();
 
         var operation = form.SessionController.SynchronizePlaybackAsync(form);
@@ -423,7 +423,7 @@ public sealed class HandyApiTimeoutTests
         Application.DoEvents();
 
         Assert.IsTrue(handler.Started.Task.IsCompleted);
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.IsFalse(form.SessionController.SyncTimer.Enabled);
         Assert.IsTrue(GetField<Label>(form, "_status").Text.Contains("device state is unknown", StringComparison.Ordinal));
         Assert.IsTrue(GetField<TextBox>(form, "_log").Text.Contains("hssp/synctime: request timed out.", StringComparison.Ordinal));
@@ -439,7 +439,7 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         _ = form.Handle;
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
@@ -453,7 +453,7 @@ public sealed class HandyApiTimeoutTests
 
         ReportPlaybackFailure(form, session, client, error);
 
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.IsFalse(syncTimer.Enabled);
         Application.DoEvents();
         Assert.AreEqual("Handy command canceled; device state is unknown", GetField<Label>(form, "_status").Text);
@@ -469,7 +469,7 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         _ = form.Handle;
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
@@ -485,7 +485,7 @@ public sealed class HandyApiTimeoutTests
 
         ReportPlaybackFailure(form, session, client, error);
 
-        Assert.IsTrue(GetField<bool>(form, "_hsspReady"));
+        Assert.IsTrue(form.SessionController.PlaybackReady);
         Assert.IsTrue(syncTimer.Enabled);
         Assert.AreEqual(statusBefore, GetField<Label>(form, "_status").Text);
         Assert.AreEqual(logBefore, GetField<TextBox>(form, "_log").Text);
@@ -500,14 +500,14 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
         var error = new HandyApiException("hssp/play: HTTP 503.");
 
         ReportPlaybackFailure(form, session, client, error);
 
-        Assert.IsFalse(GetField<bool>(form, "_hsspReady"));
+        Assert.IsFalse(form.SessionController.PlaybackReady);
         Assert.IsFalse(syncTimer.Enabled);
         Application.DoEvents();
         Assert.AreEqual("Handy command failed; device state is unknown", GetField<Label>(form, "_status").Text);
@@ -541,20 +541,24 @@ public sealed class HandyApiTimeoutTests
         using var form = CreateConnectForm(client);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.Mpv = session;
-        SetField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
 
         var operation = run(form, session);
         PumpUntil(() => handler.Started.Task.IsCompleted, TimeSpan.FromSeconds(2));
-        if (replaceClient) form.SessionController.ReplaceHandyClient(replacementClient);
+        if (replaceClient)
+        {
+            form.SessionController.ReplaceHandyClient(replacementClient);
+            HandySyncTestSession.Ready(form.SessionController);
+        }
         else form.SessionController.Mpv = replacementSession;
         var statusBefore = GetField<Label>(form, "_status").Text;
         PumpUntil(() => operation.IsCompleted, TimeSpan.FromSeconds(3));
         operation.GetAwaiter().GetResult();
         Application.DoEvents();
 
-        Assert.IsTrue(GetField<bool>(form, "_hsspReady"), "A stale timeout must not clear readiness for the current target.");
+        Assert.IsTrue(form.SessionController.PlaybackReady, "A stale timeout must not clear readiness for the current target.");
         Assert.IsTrue(syncTimer.Enabled, "A stale timeout must not stop periodic sync for the current target.");
         Assert.AreEqual(statusBefore, GetField<Label>(form, "_status").Text);
         Assert.IsFalse(GetField<TextBox>(form, "_log").Text.Contains("timed out", StringComparison.Ordinal),
@@ -586,8 +590,7 @@ public sealed class HandyApiTimeoutTests
         var form = new ScriptSyncPilot.HandySync.MainForm(
             new AppSettings { ConnectionKey = "synthetic-connection-key" }, _ => client, _ => { }, _ => { }, drainTimeout);
         _ = form.Handle;
-        typeof(ScriptSyncPilot.HandySync.MainForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(form, new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         return form;
     }
 
@@ -599,8 +602,7 @@ public sealed class HandyApiTimeoutTests
 
     private static void InvokeAndPumpConnect(ScriptSyncPilot.HandySync.MainForm form)
     {
-        var connect = (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("ConnectHandyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(form, null)!;
+        var connect = form.SessionController.ConnectHandyAsync();
         var timer = Stopwatch.StartNew();
         while (!connect.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(5))
         {

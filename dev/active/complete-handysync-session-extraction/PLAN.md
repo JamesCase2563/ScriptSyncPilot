@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1 complete; M2 facts, dispatch, accepted values/status/value health and snapshot rendering implemented; interaction registration and final M2 verification remain pending. Updated: 2026-12-14.
+Status: M1 and M2 complete; workflow extraction in M3–M6 remains pending. Updated: 2026-12-14.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -34,10 +34,10 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability. Removed the unused connection-state publisher; readiness requires the installed current client/script revision.
 - [x] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle. Projected state commits and registration changes serialize through an injected dispatcher; application-context delivery uses increasing revisions and registration guards. Teardown commits do not wait for presentation. See [VERIFICATION.md](VERIFICATION.md).
 - [x] Move accepted values, status and value-health updates ahead of presentation callbacks; reconcile overlapping connection-state publication. Values, device preferences, typed health, temperature and physical metadata commit before snapshots/diagnostics. Removed state-setting host callbacks and the redundant disconnect presentation path; readiness/status now have one session authority.
-- [ ] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup.
+- [x] Replace slider-adjustment getters with registered-view input notifications, including hide/capture-loss/unregister cleanup. Registration-scoped tokens store independent offset/stroke activity and visibility; both forms use the same slider event binding. Polling checks registered inputs inside its adoption commit and never queries a view/control.
 - [x] Convert both forms to render snapshots without publishing state or writing values back; explicitly resolve the pending-disconnect availability discrepancy captured in CHARACTERIZATION.md. Both render availability, values and health from the snapshot; numeric input handlers only translate commands. Workflow/settings-save and waveform ownership continue in M3–M6.
 - [x] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate. Script/path/revision, attachment, readiness, status, connection completion status and accepted slider values now belong to the session; form workflow orchestration remains for M3–M6.
-- [ ] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes.
+- [x] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes. Full application/Common suites pass (513 cases); 25 new adjustment cases cover registration lifetime, in-flight reads, native control events and both forms. Evidence and manual-trial limits are in [VERIFICATION.md](VERIFICATION.md).
 
 ### M3 — Extract script selection and replacement
 

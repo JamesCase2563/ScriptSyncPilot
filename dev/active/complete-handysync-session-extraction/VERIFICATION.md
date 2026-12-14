@@ -196,3 +196,45 @@ git diff --check
 The focused run initially passed eight cases. The ninth poll-commit race case was added before the final full build/application run. Earlier integration runs exposed 27 obsolete fixture/presentation assumptions, then one asynchronous-render wait; those were migrated. Subsequent complete application runs passed 387 cases, then the final 388. A cleanup build caught one remaining call to the removed private disconnect-completion argument; it was corrected before the final clean build. Local TRX reports preserve these runs under Git-ignored `artifacts/issue-86-value-health/`.
 
 The Common run preceded the last HandySync poll-commit regression test/guard; Common source and tests did not change. The final application run used the last complete solution build. No manual hardware/player trial was performed; existing gate ordering, deferred transport teardown, script setup ordering, stale playback, save/retry and compact-mode tests all passed. Remaining workflow/settings-save ownership and registered adjustment inputs are outside this completed step.
+
+## M2 — Registered slider-adjustment inputs (2026-12-14)
+
+Starting commit: `2d85476e17d66a70e5e9a941ffe3074dc14c38ee`. Working tree was clean at task start. Completed the registered-input task and final automated M2 checks. M3–M6 workflow extraction remains pending.
+
+Removed IsAdjustingOffset/Stroke from the view contract and removed DevicePollSnapshot/CapturePollSnapshot from the polling host. The session no longer enumerates views to query controls. AttachView returns a token with per-value adjustment flags and explicit visibility; input updates, registration cleanup and polling-adoption decisions serialize through the dispatcher. Hidden registrations clear their inputs and ignore begin notifications. Detach/dispose invalidates prior tokens, including after the same view is reattached. Session disposal clears all inputs; later notifications are harmless.
+
+Both forms use HandySyncSliderInputs, which owns the registration and translates local slider/owner events. DeviceSliderControl emits adjustment transitions separately from numeric changes. Begin precedes an actual value edit; release/capture loss ends the drag once. Hide/disable/handle destruction/disposal cancel capture and end activity. Hidden controls reject queued mouse-down events. Showing a view cannot rearm an old drag. Programmatic SetValues remains silent; keyboard and accessibility value edits continue using existing edit versions and debounce rules.
+
+Twenty-five new HandySyncAdjustmentTests cases cover:
+
+- Independent offset/stroke activity across views and two views adjusting the same value.
+- Hide/unregister/token disposal cleanup, idempotent attach, and stale token notifications after reattachment/session disposal.
+- A begin notification arriving while a polling read is awaiting its response.
+- Begin/value/end event ordering, silent rendering, and end-once control lifecycle cleanup.
+- Real WinForms capture/visibility events in both forms, stationary drags without value changes, release/capture loss/hide/mode switches, stroke input routing, and no stale rearming after show.
+- Polling after cleanup adopts remote values using GET requests only; interaction cleanup does not schedule device writes.
+
+Existing poll/health recovery tests now use registration notifications rather than private _dragging fields or fake adjustment getters. The former getter-capture replacement test now changes the client while its response is pending, retaining stale-client coverage without a getter hook. The full suite also retains absent-view state, stale snapshot delivery, unknown-health recovery, settings retry, compact geometry/opacity, shortcuts and teardown/gate checks.
+
+| Final check | Actual result |
+| --- | --- |
+| Full solution build | Passed; 0 warnings, 0 errors; 8.23 s |
+| Complete application suite | 413 passed; 0 failed/skipped; 19 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Combined automated coverage | **513 passed; 0 failed; 0 skipped** |
+| git diff --check / local documentation links | Passed |
+| Source search for removed getters/snapshot/capture helper | No C# references remain |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncAdjustmentTests --logger "trx;LogFileName=adjustment-boundary.trx" --results-directory artifacts/issue-86-adjustment
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-adjustment
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-adjustment
+git diff --check
+```
+
+The initial full application run passed all 388 existing cases after migration. The focused new fixture passed 25 cases. The final complete build and both test suites include the hidden-input guard and the fixture cleanup that gives each fake client one active session owner. No failed test runs or failure retries occurred during this task. Reports remain local under Git-ignored `artifacts/issue-86-adjustment/`.
+
+No physical Handy, remote service or manual mpv/player trial was performed. The UI tests drive WinForms events and native capture using fake HTTP responses. These complete the automated M2 acceptance checks; later milestone integration/manual hardware evidence remains M7 work.

@@ -171,7 +171,7 @@ public sealed class HandySyncAdjustmentTests
     [DataRow(true, true, "hide")]
     public void FormBindingsSuppressStationaryDragsAndRecoverAfterCleanup(bool minimal, bool stroke, string cleanup)
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(createController: false);
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { DeviceOffsetMs = -1000 },
             _ => throw new AssertFailedException("No connection workflow expected."), _ => { });
         form.Show();
@@ -201,6 +201,8 @@ public sealed class HandySyncAdjustmentTests
         Assert.AreEqual(stroke ? 20 : 250, stroke ? controller.State.Current.StrokeMinimumPercent : controller.State.Current.OffsetMilliseconds);
         if (cleanup == "hide")
         {
+            Mouse(slider, "OnMouseDown", stroke ? 0 : -1000);
+            Assert.IsFalse(slider.IsBeingAdjusted, "A queued input for a hidden control must not restart a drag.");
             surface.Show();
             fixture.RemoteOffset = 400;
             controller.PollDeviceValuesAsync(fixture.Host).GetAwaiter().GetResult();
@@ -221,12 +223,13 @@ public sealed class HandySyncAdjustmentTests
     private sealed class Fixture : IDisposable
     {
         public Host Host { get; } = new();
-        public HandySyncSessionController Controller { get; }
+        private readonly HandySyncSessionController? _controller;
+        public HandySyncSessionController Controller => _controller ?? throw new InvalidOperationException("The form owns this fixture's session.");
         public HandyApiClient Client { get; }
         public int RemoteOffset { get; set; } = 250;
         public Func<Task>? BeforeOffsetResponse { get; set; }
         public List<HttpMethod> Methods { get; } = [];
-        public Fixture()
+        public Fixture(bool createController = true)
         {
             Client = new HandyApiClient("synthetic-key", new Handler(async request =>
             {
@@ -242,14 +245,15 @@ public sealed class HandySyncAdjustmentTests
                 };
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
             }), new Uri("https://example.invalid/api/"));
-            Controller = new HandySyncSessionController(Host, new HandySyncSessionState(), () => Task.FromResult(false), () => Task.CompletedTask);
+            if (!createController) return;
+            _controller = new HandySyncSessionController(Host, new HandySyncSessionState(), () => Task.FromResult(false), () => Task.CompletedTask);
             Controller.ReplaceHandyClient(Client);
             Controller.DeviceControlsSupported = true;
             Controller.AcceptOffset(-1000, HandySyncValueHealth.Applied);
             Controller.AcceptStroke(0, 100, HandySyncValueHealth.Applied);
         }
         public Task Poll() => Controller.PollDeviceValuesAsync(Host);
-        public void Dispose() { Controller.Dispose(); Client.Dispose(); }
+        public void Dispose() { _controller?.Dispose(); Client.Dispose(); }
     }
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {

@@ -130,14 +130,14 @@ public sealed class DeviceSliderControl : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (!Enabled || e.Button != MouseButtons.Left) return;
+        if (!Visible || !Enabled || e.Button != MouseButtons.Left) return;
         Focus();
         var point = new Point(e.X, e.Y);
         var previousThumb = _activeThumb;
         _activeThumb = IsRange && Distance(point, ValueToPoint(_upperValue)) < Distance(point, ValueToPoint(_lowerValue)) ? 1 : 0;
         if (previousThumb != _activeThumb) NotifyAccessibleValueChanged();
         Capture = true;
-        SetAdjusting(true);
+        SetAdjusting(Capture);
         SetActiveValue(PointToValue(point));
     }
 

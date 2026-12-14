@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: accepted design; M2 facts/projection, dispatch/delivery and value-health publication implemented; interaction registration and further workflow extraction pending. Updated: 2026-12-14.
+Status: accepted design; M2 state, delivery, rendering and registered interaction boundary implemented; workflow extraction remains pending. Updated: 2026-12-14.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -84,7 +84,7 @@ Implementation decision (2026-12-14): HandySyncSessionDispatcher serializes shor
 
 HandySyncSessionState assigns increasing revisions only when snapshot facts change. Each view registration tracks its last delivered revision and becomes inactive on detach/dispose; reattaching the same view creates a new registration. Both renderers also reject older revisions. Delivery is serialized with registration changes, and reentrant state changes queue their notifications behind the current delivery. Renderer callbacks stay synchronous and nonblocking; transport awaits remain outside short commits.
 
-Queued waveform/view work uses the same application context with a captured registration, while mpv-disconnect work uses a session callback with a captured session identity. Disconnect completion commits status, admission and cleared failure state to the same snapshot channel; the former separate completion-presentation callback has been removed. Stopping delivery invalidates queued callbacks while leaving short commits usable for retained-resource cleanup. Remaining workflow inputs, stop/restore and waveform callbacks, logging and adjustment getters retain their existing boundaries until their later tasks are implemented.
+Queued waveform/view work uses the same application context with a captured registration, while mpv-disconnect work uses a session callback with a captured session identity. Disconnect completion commits status, admission and cleared failure state to the same snapshot channel; the former separate completion-presentation callback has been removed. Stopping delivery invalidates queued callbacks while leaving short commits usable for retained-resource cleanup. Remaining workflow inputs, stop/restore and waveform callbacks and logging retain their existing boundaries until their later tasks are implemented.
 
 Value publication decision (2026-12-14): the session also owns typed offset/stroke health, accepted device preferences, physical stroke measurements, a copied immutable slider-settings record, and temperature availability/band/value. Accepted numbers and health commit together before observers or diagnostic reporting. Rendering performs formatting only. Connection/playback status setters, readiness setters and value-setting callbacks were removed from host contracts; connection state uses only the session projection. Polling retains separate failure streaks and pending health recovery, and a successful unchanged read during adjustment cannot clear pending recovery. Read/write commits revalidate their captured client and write ownership where applicable; a new local write cannot be confirmed by a superseded response.
 
@@ -94,7 +94,11 @@ After asynchronous work, return to the session dispatcher to validate captured i
 
 Do not hold a state lock while awaiting device or mpv work. Keep transport work asynchronous. Resource retention and deferred cleanup must continue even if all views are detached or the application message loop has ended; cleanup must not await a view notification.
 
-Each view registration reports offset/stroke adjustment activity through explicit input notifications. Suppress polling adoption while any registered view is adjusting that value, as today. End adjustment on release, capture loss, hiding or unregistering the view so stale interaction flags cannot block adoption indefinitely. This replaces polling view/control getters without moving drag geometry into the session.
+Each view registration reports offset/stroke adjustment activity through explicit input notifications. Suppress polling adoption while any visible registered view is adjusting that value. End adjustment on release, capture loss, hiding or unregistering the view so stale interaction flags cannot block adoption indefinitely. This replaces polling view/control getters without moving drag geometry into the session.
+
+Implemented interaction boundary (2026-12-14): AttachView returns an IHandySyncViewRegistration token with SetAdjusting, SetVisible and Dispose operations. Input changes and adoption decisions share the session dispatcher. Tokens store separate offset/stroke flags; hidden tokens clear both and ignore begin notifications, and showing them does not restore old activity. Detach/disposal clears activity and invalidates the token, so stale events cannot affect a new registration for the same view.
+
+HandySyncSliderInputs is the shared view adapter. It translates DeviceSliderControl.AdjustmentChanged events and owner visibility/disposal into token notifications, cancels local capture on hide/dispose and removes its subscriptions when disposed. The control reports begin before numeric changes, emits end once on release/capture loss, and also cancels on disabling, hiding, handle destruction and disposal. Hidden controls ignore queued mouse-down input; failed capture does not leave an active adjustment. Programmatic rendering remains silent. Keyboard/accessibility value edits continue to use the existing edit-version/debounced-write rules rather than creating a persistent drag.
 
 ## Script and connection workflows
 

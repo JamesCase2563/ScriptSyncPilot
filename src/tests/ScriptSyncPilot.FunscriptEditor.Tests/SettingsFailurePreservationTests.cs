@@ -176,6 +176,8 @@ public sealed class SettingsFailurePreservationTests
             Assert.IsFalse(form.SessionController.IsClosing,
                 "Closing must be cancelled before the error dialog can pump messages.");
             Assert.IsFalse(form.SessionController.LifetimeCts.IsCancellationRequested);
+            Assert.AreEqual("Settings not saved; see log", form.SessionController.State.Current.Status,
+                "The close workflow must commit status before invoking error presentation.");
             errors.Add(message);
             Application.DoEvents();
         };

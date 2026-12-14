@@ -107,7 +107,7 @@ public sealed class MinimalFormTests
     {
         using var main = CreateMain();
         main.Show();
-        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        main.SessionController.SetControlAvailability(true, true);
         main.SessionController.SetStrokeRange(20, 80);
         if (minimalMode) main.EnterMinimalMode();
         Form view = minimalMode ? main.MinimalView! : main;
@@ -335,7 +335,7 @@ public sealed class MinimalFormTests
         using var main = CreateMain();
         main.Show();
         var controller = main.SessionController;
-        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        main.SessionController.SetControlAvailability(true, true);
         controller.SetOffset(140);
         controller.SetStrokeRange(20, 80);
         main.EnterMinimalMode();

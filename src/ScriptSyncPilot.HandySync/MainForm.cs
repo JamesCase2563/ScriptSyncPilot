@@ -78,27 +78,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     bool IHandySyncSessionHost.IsClosing => _isClosing;
     CancellationToken IHandySyncSessionHost.LifetimeCancellation => _lifetimeCts.Token;
     void IHandySyncSessionHost.Post(Action callback) => SessionController.PostToView(this, callback);
-    void IHandySyncSessionHost.SetStatus(string text) => SetStatus(text);
     void IHandySyncSessionHost.Log(string message) => Log(message);
-    void IHandySyncSessionHost.SetOffsetState(string text) => _offsetState.Text = text;
-    void IHandySyncSessionHost.SetStrokeState(string text) => _strokeState.Text = text;
-    void IHandySyncSessionHost.SetPlaybackControls(bool attached, bool canPlay, bool canPause) =>
-        SessionController.PublishViewState();
-    void IHandySyncSessionHost.ApplyAcceptedOffset(int milliseconds)
-    {
-        var state = SessionController.State.Current;
-        _settings.DeviceOffsetMs = state.OffsetMilliseconds;
-        RenderSessionState(state);
-    }
-    void IHandySyncSessionHost.ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke)
-    {
-        var state = SessionController.State.Current;
-        _settings.StrokeMinPercent = state.StrokeMinimumPercent;
-        _settings.StrokeMaxPercent = state.StrokeMaximumPercent;
-        RenderSessionState(state);
-        UpdateStrokeLabel();
-        SessionController.PublishViewState();
-    }
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state) => RenderSessionState(state);
 
@@ -118,63 +98,28 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _offsetSlider.SetValues(state.OffsetMilliseconds, 0);
         _strokeSlider.SetValues(state.StrokeMinimumPercent, state.StrokeMaximumPercent);
         UpdateOffsetLabel();
-        UpdateStrokeLabel();
+        _strokeValue.Text = FormatStrokeLabel(state);
+        _offsetState.Text = state.OffsetHealth.DisplayText();
+        _strokeState.Text = state.StrokeHealth.DisplayText();
+        _temperatureValue.Text = state.MotorTemperature is double temperature ? state.TemperatureBand switch
+        {
+            DeviceTemperatureBand.Hot => $"Motor {temperature:F1} °C (High)",
+            DeviceTemperatureBand.Warm => $"Motor {temperature:F1} °C (Warm)",
+            _ => $"Motor {temperature:F1} °C"
+        } : state.IsTemperatureUnavailable ? "Motor -- °C (unavailable)" : "Motor -- °C";
+        _temperatureValue.ForeColor = state.TemperatureBand == DeviceTemperatureBand.Warm ? Color.DarkGoldenrod : SystemColors.ControlText;
+        _temperatureValue.BackColor = state.TemperatureBand == DeviceTemperatureBand.Hot ? Color.MistyRose : SystemColors.Control;
+        _deviceToolTip.SetToolTip(_strokeSlider, state.SliderSettings is { } settings
+            ? $"Physical slider {settings.PhysicalMinimumMm:F0}-{settings.PhysicalMaximumMm:F0} mm, " +
+              $"speed {settings.MinimumSpeedMmPerSecond:F0}-{settings.MaximumSpeedMmPerSecond:F0} mm/s." : string.Empty);
     }
 
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
     bool IHandySyncSessionView.IsAdjustingOffset => _offsetSlider.IsBeingAdjusted;
     bool IHandySyncSessionView.IsAdjustingStroke => _strokeSlider.IsBeingAdjusted;
 
-    void IHandyDevicePollHost.EnableDeviceControls(bool hasSlider)
-    {
-        SessionController.SetControlAvailability(true, hasSlider);
-        SessionController.PublishViewState();
-    }
-
-    void IHandyDevicePollHost.ShowSliderSettings(HandyApiClient.SliderSettings? settings) =>
-        _deviceToolTip.SetToolTip(_strokeSlider, settings is null ? string.Empty :
-            $"Physical slider {settings.PhysicalMinMm:F0}-{settings.PhysicalMaxMm:F0} mm, " +
-            $"speed {settings.MinSpeedMmPerSecond:F0}-{settings.MaxSpeedMmPerSecond:F0} mm/s.");
-
     DevicePollSnapshot IHandyDevicePollHost.CapturePollSnapshot() =>
         new(_offsetSlider.IsBeingAdjusted, _strokeSlider.IsBeingAdjusted);
-
-    void IHandyDevicePollHost.AdoptOffset(int value, bool changedExternally)
-    {
-        var state = SessionController.State.Current;
-        _settings.DeviceOffsetMs = state.OffsetMilliseconds;
-        RenderSessionState(state);
-        _offsetState.Text = changedExternally ? "changed by another app" : "applied";
-        SessionController.PublishViewState();
-    }
-
-    void IHandyDevicePollHost.AdoptStroke(HandyApiClient.SliderStroke value, bool changedExternally)
-    {
-        var state = SessionController.State.Current;
-        _settings.StrokeMinPercent = state.StrokeMinimumPercent;
-        _settings.StrokeMaxPercent = state.StrokeMaximumPercent;
-        RenderSessionState(state);
-        _strokeState.Text = changedExternally ? "changed by another app" : "applied";
-        UpdateStrokeLabel();
-        SessionController.PublishViewState();
-    }
-
-    void IHandyDevicePollHost.MarkOffsetApplied() => _offsetState.Text = "applied";
-    void IHandyDevicePollHost.MarkStrokeApplied() => _strokeState.Text = "applied";
-    void IHandyDevicePollHost.MarkOffsetUnknown() => _offsetState.Text = "device values unknown";
-    void IHandyDevicePollHost.MarkStrokeUnknown() => _strokeState.Text = "device values unknown";
-
-    void IHandyDevicePollHost.UpdateTemperature(DeviceTemperatureBand band, double? temperature)
-    {
-        _temperatureValue.Text = temperature is null ? "Motor -- °C (unavailable)" : band switch
-        {
-            DeviceTemperatureBand.Hot => $"Motor {temperature:F1} °C (High)",
-            DeviceTemperatureBand.Warm => $"Motor {temperature:F1} °C (Warm)",
-            _ => $"Motor {temperature:F1} °C"
-        };
-        _temperatureValue.ForeColor = band == DeviceTemperatureBand.Warm ? Color.DarkGoldenrod : SystemColors.ControlText;
-        _temperatureValue.BackColor = band == DeviceTemperatureBand.Hot ? Color.MistyRose : SystemColors.Control;
-    }
 
     void IHandyDevicePollHost.ReportPollFailure(string endpoint, Exception error, int failureCount)
     {
@@ -189,34 +134,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     bool IHandyConnectionHost.IsClosing => _isClosing;
     CancellationToken IHandyConnectionHost.LifetimeCancellation => _lifetimeCts.Token;
     HandyApiClient IHandyConnectionHost.CreateHandyClient(string connectionKey) => _createHandyClient(connectionKey);
-    void IHandyConnectionHost.SetConnectionStatus(string status) => SetStatus(status);
-    void IHandyConnectionHost.SetConnectionControls(bool canConnect, bool canDisconnect) =>
-        SessionController.PublishViewState();
-    void IHandyConnectionHost.SetHandyReady(bool ready)
-    {
-        SessionController.SetPlaybackReady(ready);
-        SessionController.PublishViewState();
-    }
-    void IHandyConnectionHost.SetDeviceControlsSupported(bool supported, string stateText)
-    {
-        if (!supported)
-        {
-            SessionController.SetControlAvailability(false, false);
-            _offsetState.Text = stateText;
-            _strokeState.Text = stateText;
-        }
-        SessionController.PublishViewState();
-    }
-    void IHandyConnectionHost.ReportConnectionFailure(string status) => SetStatus(status);
     void IHandyConnectionHost.Log(string message) => Log(message);
 
-    void IHandyDisconnectHost.SetDisconnectingState()
-    {
-        SessionController.SetPlaybackReady(false);
-        SessionController.PublishViewState();
-    }
-    void IHandyDisconnectHost.SetDisconnectCompletedState(string status) => CompleteDisconnectUiState(teardownPending: false);
-    void IHandyDisconnectHost.SetDisconnectPendingState() => CompleteDisconnectUiState(teardownPending: true);
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
     bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
     void IHandyShutdownHost.SetShutdownStartedState()
@@ -231,22 +150,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
     bool IHandyPlaybackHost.HasScript => SessionController.SelectedScript is not null;
     bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
-    void IHandyPlaybackHost.SetMpvSessionAttached(bool attached, bool paused)
-    {
-        SessionController.SetAttachmentObserved(attached);
-        SetStatus(paused ? "Video attached (paused)" : SessionController.PlaybackReady ? "Playing" : "Video playing (Handy not ready)");
-    }
-    void IHandyPlaybackHost.SetMpvSessionDisconnected()
-    {
-        SessionController.SetAttachmentObserved(false);
-        SessionController.PublishViewState();
-    }
-    bool IHandyPlaybackHost.PlaybackReady => SessionController.PlaybackReady;
-    void IHandyPlaybackHost.SetPlaybackReady(bool ready) => SessionController.SetPlaybackReady(ready);
     void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdatePlaybackView(() => _waveform.SetPlayhead(seconds));
     void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdatePlaybackView(() => _waveform.SetMediaDuration(seconds));
-    void IHandyPlaybackHost.SetPlaybackSpeed(double? speed) => SetPlaybackStatus(speed is double value ? $"Playing ({value:0.##}x)" : "Player rate unknown");
-    void IHandyPlaybackHost.SetPlaybackFailure(string status) => SetPlaybackStatus(status);
     long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
     long IHandyPlaybackHost.EstimatedServerTimeMs() => EstimatedServerTimeMs();
     Task IHandyPlaybackHost.StopPlaybackDeviceAsync(HandyApiClient client) => StopPlaybackDeviceAsync(client);
@@ -270,8 +175,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             ((IHandyPlaybackHost)this).SetPlaybackDuration(seconds);
     }
     void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => SessionController.OnMpvDisconnected(session);
-    void IHandyPlaybackHost.SetPlaybackControls(bool canAttach, bool canDetach, bool canPlay, bool canPause) =>
-        SessionController.PublishViewState();
     void IHandyPlaybackHost.Log(string message) => Log(message);
 
     private void UpdatePlaybackView(Action update)
@@ -282,8 +185,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             if (ReferenceEquals(SessionController.Mpv, session)) update();
         });
     }
-
-    private void SetPlaybackStatus(string text) => SetStatus(text);
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -492,21 +393,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync();
         _disconnectButton.Click += async (_, _) => await SessionController.DisconnectHandyAsync();
         _waveform.SeekRequested += OnWaveformSeekRequested;
-        _offsetSlider.ValuesChanged += (_, _) =>
-        {
-            UpdateOffsetLabel();
-            _settings.DeviceOffsetMs = _offsetSlider.LowerValue;
-            _offsetState.Text = SessionController.Handy is null ? "not connected" : "pending";
-            SessionController.SetOffset(_offsetSlider.LowerValue);
-        };
-        _strokeSlider.ValuesChanged += (_, _) =>
-        {
-            SessionController.SetStrokeRange(_strokeSlider.LowerValue, _strokeSlider.UpperValue);
-            UpdateStrokeLabel();
-            _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-            _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
-            _strokeState.Text = SessionController.Handy is null ? "not connected" : "pending";
-        };
+        _offsetSlider.ValuesChanged += (_, _) => SessionController.SetOffset(_offsetSlider.LowerValue);
+        _strokeSlider.ValuesChanged += (_, _) => SessionController.SetStrokeRange(_strokeSlider.LowerValue, _strokeSlider.UpperValue);
         SessionController.DevicePollTimer.Tick += async (_, _) => await SessionController.PollDeviceValuesAsync(this);
         Activated += async (_, _) => await SessionController.PollDeviceValuesAsync(this);
 
@@ -520,9 +408,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _settings.ConnectionKey = _connectionKeyBox.Text;
             _settings.MpvIpcPipe = _mpvPipeBox.Text;
             _settings.LastScriptPath = _scriptPathBox.Text;
-            _settings.DeviceOffsetMs = _offsetSlider.LowerValue;
-            _settings.StrokeMinPercent = _strokeSlider.LowerValue;
-            _settings.StrokeMaxPercent = _strokeSlider.UpperValue;
+            _settings.DeviceOffsetMs = SessionController.State.Current.OffsetMilliseconds;
+            _settings.StrokeMinPercent = SessionController.State.Current.StrokeMinimumPercent;
+            _settings.StrokeMaxPercent = SessionController.State.Current.StrokeMaximumPercent;
             _settings.SpeedColoringEnabled = _waveform.SpeedColoringEnabled;
             _settings.SpeedScaleMode = _waveform.SpeedScaleMode;
             _settings.ManualSpeedMinimumPpS = _waveform.ManualSpeedRange.Minimum;
@@ -536,7 +424,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
                 catch (SettingsException ex)
                 {
                     _isClosing = false;
-                    SessionController.PublishViewState();
+                    SetStatus("Settings not saved; see log");
                     _reportSettingsError($"Settings not saved: {ex.Message}");
                     return;
                 }
@@ -620,7 +508,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private void ReportSettingsErrorInline(string message)
     {
         Log(message);
-        SetStatus("Settings not saved; see log");
     }
 
     internal void OpenDroppedScript(string path)
@@ -699,7 +586,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             if (SessionController.SelectedScript is null) return;
 
             SessionController.CompleteDevicePreparation();
-            SetStatus(SessionController.Mpv is null ? "Handy ready" : "Playing");
 
             if (SessionController.Mpv is { IsPaused: false } session)
                 await SessionController.HandleMpvPauseChangedAsync(this, session, false);
@@ -729,31 +615,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             Log("Could not stop Handy playback: request failed; device state is unknown.");
     }
 
-    private void CompleteDisconnectUiState(bool teardownPending)
-    {
-        if (IsDisposed || _isClosing) return;
-        if (teardownPending && !SessionController.HandyDisconnecting) return;
-        if (InvokeRequired)
-        {
-            ((IHandySyncSessionHost)this).Post(() => CompleteDisconnectUiState(teardownPending));
-            return;
-        }
-        _offsetState.Text = "not connected";
-        _strokeState.Text = "not connected";
-        SessionController.SetControlAvailability(true, true);
-        UpdateStrokeLabel();
-        _deviceToolTip.SetToolTip(_strokeSlider, string.Empty);
-        _temperatureValue.Text = "Motor -- °C";
-        _temperatureValue.ForeColor = SystemColors.ControlText;
-        _temperatureValue.BackColor = SystemColors.Control;
-        if (teardownPending)
-        {
-            SetStatus(SessionController.DisconnectCompletionStatus ?? "Disconnect pending; waiting for in-flight request");
-            return;
-        }
-        RenderSessionState(SessionController.State.Current);
-    }
-
     private void OnWaveformSeekRequested(double seconds)
     {
         if (SessionController.Mpv is null) return;
@@ -778,8 +639,10 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private void UpdateOffsetLabel() => _offsetValue.Text = $"{_offsetSlider.LowerValue:+#;-#;0} ms";
 
-    private void UpdateStrokeLabel() => _strokeValue.Text = SessionController.StrokeMinAbsolute is double minMm && SessionController.StrokeMaxAbsolute is double maxMm
-        ? $"{_strokeSlider.LowerValue}-{_strokeSlider.UpperValue} % ({minMm:F1}-{maxMm:F1} mm)"
-        : $"{_strokeSlider.LowerValue}-{_strokeSlider.UpperValue} %";
+    private void UpdateStrokeLabel() => _strokeValue.Text = FormatStrokeLabel(SessionController.State.Current);
 
+    private static string FormatStrokeLabel(HandySyncSessionViewState state) =>
+        state.StrokeMinimumMm is double minMm && state.StrokeMaximumMm is double maxMm
+            ? $"{state.StrokeMinimumPercent}-{state.StrokeMaximumPercent} % ({minMm:F1}-{maxMm:F1} mm)"
+            : $"{state.StrokeMinimumPercent}-{state.StrokeMaximumPercent} %";
 }

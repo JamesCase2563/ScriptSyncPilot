@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: accepted design; M2 session facts/projection and dispatch/delivery boundary implemented, further extraction pending. Updated: 2026-12-14.
+Status: accepted design; M2 facts/projection, dispatch/delivery and value-health publication implemented; interaction registration and further workflow extraction pending. Updated: 2026-12-14.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -84,7 +84,9 @@ Implementation decision (2026-12-14): HandySyncSessionDispatcher serializes shor
 
 HandySyncSessionState assigns increasing revisions only when snapshot facts change. Each view registration tracks its last delivered revision and becomes inactive on detach/dispose; reattaching the same view creates a new registration. Both renderers also reject older revisions. Delivery is serialized with registration changes, and reentrant state changes queue their notifications behind the current delivery. Renderer callbacks stay synchronous and nonblocking; transport awaits remain outside short commits.
 
-Queued waveform/view work uses the same application context with a captured registration, while mpv-disconnect work uses a session callback with a captured session identity. Disconnect completion commits status, admission and cleared failure state before queuing legacy presentation. Late completion presentation rejects replacement generations. Stopping delivery invalidates queued callbacks while leaving short commits usable for retained-resource cleanup. Remaining host workflows, value-health callbacks and adjustment getters retain their existing boundaries until the later tasks below are implemented.
+Queued waveform/view work uses the same application context with a captured registration, while mpv-disconnect work uses a session callback with a captured session identity. Disconnect completion commits status, admission and cleared failure state to the same snapshot channel; the former separate completion-presentation callback has been removed. Stopping delivery invalidates queued callbacks while leaving short commits usable for retained-resource cleanup. Remaining workflow inputs, stop/restore and waveform callbacks, logging and adjustment getters retain their existing boundaries until their later tasks are implemented.
+
+Value publication decision (2026-12-14): the session also owns typed offset/stroke health, accepted device preferences, physical stroke measurements, a copied immutable slider-settings record, and temperature availability/band/value. Accepted numbers and health commit together before observers or diagnostic reporting. Rendering performs formatting only. Connection/playback status setters, readiness setters and value-setting callbacks were removed from host contracts; connection state uses only the session projection. Polling retains separate failure streaks and pending health recovery, and a successful unchanged read during adjustment cannot clear pending recovery. Read/write commits revalidate their captured client and write ownership where applicable; a new local write cannot be confirmed by a superseded response.
 
 Use an explicit session dispatch dependency to serialize state changes and notification ordering. Its production implementation can use the application UI synchronization context; it must not depend on MainForm.BeginInvoke, a particular form handle, or window visibility. Tests supply a controllable dispatcher. This does not require replacing the existing WinForms timers or making the application platform independent.
 

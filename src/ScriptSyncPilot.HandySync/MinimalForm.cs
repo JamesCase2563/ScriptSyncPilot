@@ -146,9 +146,9 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _attached.Enabled = _state.CanToggleAttachment && !_commandPending && !_state.IsClosing;
         _connected.Enabled = _state.CanToggleConnection && !_commandPending && !_state.IsClosing;
         _playing.Enabled = _state.CanTogglePlayback && !_commandPending && !_state.IsClosing;
-        var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. "
+        var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. State: {_state.OffsetHealth.DisplayText()}. "
             + (_offset.Enabled ? "Drag to adjust; arrow keys change by 10 ms." : "Adjustment unavailable.");
-        var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. "
+        var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. State: {_state.StrokeHealth.DisplayText()}. "
             + (_stroke.Enabled ? "Drag either endpoint; Space switches endpoints; arrow keys change the selected endpoint by 1%." : "Adjustment unavailable.");
         var attached = $"mpv: {_attached.Text}. " + ActionHint(_attached.Enabled, _state.IsAttached ? "Click to detach." : "Click to attach.");
         var connected = $"Handy: {_connected.Text}. " + ActionHint(_connected.Enabled, _state.IsConnected ? "Click to disconnect." : "Click to connect.");

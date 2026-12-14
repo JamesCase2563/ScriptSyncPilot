@@ -152,3 +152,47 @@ git diff --check
 The focused command initially passed eight dispatch cases. Three additional renderer/disconnect cases were then added, and the full application suite passed all 379 cases on the final source. Before that, an initial integration run had 366 passes and two failures: UI assertions assumed that completed transport cleanup also meant presentation had rendered. Those tests now explicitly pump until the relevant presentation is delivered. Canonical completion status was moved before delivery, preserving failed-connect status even without a running message loop. No failures remain. Local TRX reports, including `dispatch-first.trx`, remain under Git-ignored `artifacts/issue-86-dispatch/`.
 
 No physical Handy, external service or manual mpv trial was used. Existing non-cooperative transport/disposal, gate ordering, stale playback callback, polling recovery and save/retry tests passed as part of the full application suite. Explicit adjustment-input registration and semantic value-health/remaining host-workflow migration are still pending; this completes the dispatch/delivery task, not all of M2.
+
+## M2 — Accepted values, status and value health (2026-12-14)
+
+Starting commit: `ce6c635d13b81e776128e033581f807bb5138a07`. Working tree was clean at task start. Completed the accepted-values/status/value-health task and snapshot rendering boundary; registered interaction inputs and the final M2 verification remain pending.
+
+The session now commits accepted offset/stroke values and their in-memory device preferences together with typed health. The snapshot also carries physical stroke bounds, a copied immutable physical-settings record, motor temperature, temperature availability and band. MainForm formats those facts; MinimalForm includes the same semantic health in slider tooltips. Rendering never writes device preferences back. Closing gathers accepted device values from the session snapshot even if presentation is queued.
+
+Removed the accepted-value/health/capability/temperature setters from session and polling host contracts. Connection hosts now supply inputs/factory/logging; playback hosts no longer own readiness, status, attachment/control setters; disconnect hosts no longer publish pending/completed state. There is one connection/health/status projection. Disconnect completion reopens admission and publishes final status through snapshots, with no separate presentation acknowledgement. Readiness/connection status commit together after preparation. Playback failure readiness/status and settings-save error status commit before reporting.
+
+Polling still separates failure streaks from pending health recovery. Successful unchanged reads during either view's adjustment leave unknown health pending; eligible adoption or a confirmed write restores health. Poll commits recheck the captured client and current edit/write state at the dispatch boundary. Write confirmation/failure rechecks client, cancellation and write ownership before publishing. Replacing a client clears old health/physical/temperature metadata. Setup installation facts and read/write diagnostics are ordered after their corresponding commits.
+
+Nine new HandySyncValueHealthTests cases exercise the boundary without MainForm:
+
+- Offline accepted values and device preferences are committed before snapshot observers.
+- Initial adoption publishes values, health, physical metadata and preferences before diagnostic callbacks; temperature is session-owned.
+- Unknown health survives successful unchanged reads during adjustment and recovers when eligible, independently for offset and stroke.
+- Successful/failed offset writes publish applied/not-confirmed state before reporting.
+- Client replacement/disconnect clear old device health and metadata with no view registered.
+- Connection failure status precedes its diagnostic callback.
+- A client replaced while adjustment state is captured rejects the old poll's commit and preserves accepted preferences.
+
+Existing fixtures now supply canonical session health/installed-script facts instead of setting form labels or fake readiness setters. Old fake-only setter assertions were replaced with production state assertions. The save-failure test additionally checks that the error callback sees the already committed status. Pending-disconnect integration waits for UI delivery explicitly after canonical completion.
+
+| Final check | Actual result |
+| --- | --- |
+| Full solution build | Passed; 0 warnings, 0 errors; 3.75 s |
+| Complete application suite | 388 passed; 0 failed/skipped; 18 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Combined automated coverage | **488 passed; 0 failed; 0 skipped** |
+| git diff --check | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncValueHealthTests --logger "trx;LogFileName=value-health-boundary.trx" --results-directory artifacts/issue-86-value-health
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=applications-verified.trx" --results-directory artifacts/issue-86-value-health
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-value-health
+git diff --check
+```
+
+The focused run initially passed eight cases. The ninth poll-commit race case was added before the final full build/application run. Earlier integration runs exposed 27 obsolete fixture/presentation assumptions, then one asynchronous-render wait; those were migrated. Subsequent complete application runs passed 387 cases, then the final 388. A cleanup build caught one remaining call to the removed private disconnect-completion argument; it was corrected before the final clean build. Local TRX reports preserve these runs under Git-ignored `artifacts/issue-86-value-health/`.
+
+The Common run preceded the last HandySync poll-commit regression test/guard; Common source and tests did not change. The final application run used the last complete solution build. No manual hardware/player trial was performed; existing gate ordering, deferred transport teardown, script setup ordering, stale playback, save/retry and compact-mode tests all passed. Remaining workflow/settings-save ownership and registered adjustment inputs are outside this completed step.

@@ -75,7 +75,7 @@ public sealed class HandyScriptSetupOrderingTests
             resume.GetAwaiter().GetResult();
             sync.GetAwaiter().GetResult();
             Application.DoEvents();
-            Assert.IsTrue(((IHandyPlaybackHost)form).PlaybackReady);
+            Assert.IsTrue(form.SessionController.PlaybackReady);
             Assert.IsTrue(form.SessionController.SyncTimer.Enabled);
             Assert.AreEqual(1, paths.Count(path => path == "/api/hssp/synctime"));
             Assert.IsFalse(GetField<TextBox>(form, "_log").Text.Contains("Play/stop failed", StringComparison.Ordinal));

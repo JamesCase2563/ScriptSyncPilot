@@ -3,9 +3,9 @@ using ScriptSyncPilot.Common;
 namespace ScriptSyncPilot.HandySync;
 
 /// <summary>
-/// UI and application services needed by the session controller. It contains
-/// no WinForms controls so MainForm, MinimalForm, or a future third view can
-/// provide an implementation without becoming the session owner.
+/// Application inputs and safe logging retained during workflow extraction.
+/// Accepted values, preferences, status and value health commit in the session;
+/// presentation receives immutable snapshots through IHandySyncSessionView.
 /// </summary>
 internal interface IHandySyncSessionHost
 {
@@ -15,11 +15,5 @@ internal interface IHandySyncSessionHost
     CancellationToken LifetimeCancellation { get; }
 
     void Post(Action callback);
-    void SetStatus(string text);
     void Log(string message);
-    void SetOffsetState(string text);
-    void SetStrokeState(string text);
-    void SetPlaybackControls(bool attached, bool canPlay, bool canPause);
-    void ApplyAcceptedOffset(int milliseconds);
-    void ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke);
 }

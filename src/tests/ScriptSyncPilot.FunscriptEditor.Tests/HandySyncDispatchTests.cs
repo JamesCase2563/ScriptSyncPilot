@@ -195,15 +195,13 @@ public sealed class HandySyncDispatchTests
         Assert.AreEqual("Handy error; see log", controller.State.Current.Status);
         Assert.IsNull(controller.DisconnectCompletionStatus);
         Assert.IsTrue(controller.State.Current.CanConnect && controller.State.Current.CanEditOffset);
-        Assert.AreEqual(0, host.Completed);
         Assert.AreEqual(0, view.States.Count);
         context.Drain();
-        Assert.AreEqual(1, host.Completed);
         Assert.AreEqual(controller.State.Current, view.States[^1]);
     }
 
     [TestMethod]
-    public async Task QueuedDisconnectPresentationCannotOverwriteAReplacementConnection()
+    public async Task QueuedDisconnectSnapshotsCannotOverwriteAReplacementConnection()
     {
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
@@ -211,14 +209,17 @@ public sealed class HandySyncDispatchTests
         using var first = new HandyApiClient("synthetic-first");
         using var replacement = new HandyApiClient("synthetic-replacement");
         var host = new DisconnectHost();
+        var view = new RecordingView();
+        controller.AttachView(view);
         controller.ReplaceHandyClient(first);
         await Task.Run(() => controller.DisconnectDeviceAsync(host, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)));
         controller.ReplaceHandyClient(replacement);
         controller.SetStatus("Replacement connection");
         context.Drain();
-        Assert.AreEqual(0, host.Completed);
         Assert.AreSame(replacement, controller.Handy);
         Assert.AreEqual("Replacement connection", controller.State.Current.Status);
+        Assert.AreEqual(controller.State.Current, view.States[^1]);
+        AssertIncreasing(view.States);
     }
 
     private static HandySyncSessionController CreateController(IHandySyncSessionDispatcher dispatcher) =>
@@ -256,10 +257,6 @@ public sealed class HandySyncDispatchTests
 
     private sealed class DisconnectHost : IHandyDisconnectHost
     {
-        public int Completed { get; private set; }
-        public void SetDisconnectingState() { }
-        public void SetDisconnectCompletedState(string status) => Completed++;
-        public void SetDisconnectPendingState() { }
         public void ReportDisconnectFailure(Exception error) => Assert.Fail(error.Message);
     }
 
@@ -270,12 +267,6 @@ public sealed class HandySyncDispatchTests
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public void Post(Action callback) => throw new AssertFailedException("Session dispatch must not call a form host.");
-        public void SetStatus(string text) { }
         public void Log(string message) { }
-        public void SetOffsetState(string text) { }
-        public void SetStrokeState(string text) { }
-        public void SetPlaybackControls(bool attached, bool canPlay, bool canPause) { }
-        public void ApplyAcceptedOffset(int milliseconds) { }
-        public void ApplyAcceptedStrokeRange(HandyApiClient.SliderStroke stroke) { }
     }
 }

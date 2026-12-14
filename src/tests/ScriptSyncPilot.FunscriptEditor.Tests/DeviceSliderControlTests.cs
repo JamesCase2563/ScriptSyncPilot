@@ -324,8 +324,7 @@ public sealed class DeviceSliderControlTests
         form.SessionController.HasDeviceSlider = true;
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offsetSlider.Enabled = false;
-        strokeSlider.Enabled = false;
+        form.SessionController.SetControlAvailability(false, false);
 
         var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client);
         var wait = Stopwatch.StartNew();

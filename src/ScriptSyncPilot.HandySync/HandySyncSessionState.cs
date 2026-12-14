@@ -24,6 +24,14 @@ internal sealed record HandySyncSessionViewState(
     public int OffsetMilliseconds { get; init; }
     public int StrokeMinimumPercent { get; init; }
     public int StrokeMaximumPercent { get; init; } = 100;
+    public HandySyncValueHealth OffsetHealth { get; init; }
+    public HandySyncValueHealth StrokeHealth { get; init; }
+    public double? StrokeMinimumMm { get; init; }
+    public double? StrokeMaximumMm { get; init; }
+    public HandySyncSliderSettings? SliderSettings { get; init; }
+    public double? MotorTemperature { get; init; }
+    public bool IsTemperatureUnavailable { get; init; }
+    public DeviceTemperatureBand TemperatureBand { get; init; }
     public bool CanEditOffset { get; init; }
     public bool CanEditStroke { get; init; }
     public bool CanToggleAttachment { get; init; }

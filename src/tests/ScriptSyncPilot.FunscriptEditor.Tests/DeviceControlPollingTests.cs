@@ -890,7 +890,7 @@ public sealed class DeviceControlPollingTests
         };
         form.SessionController.StrokeMinAbsolute = 25d;
         form.SessionController.StrokeMaxAbsolute = 85d;
-        InvokePrivate(form, "UpdateStrokeLabel");
+        form.SessionController.PublishViewState();
         SetPrivateField(offset, "_dragging", true);
         SetPrivateField(stroke, "_dragging", true);
 
@@ -1010,8 +1010,8 @@ public sealed class DeviceControlPollingTests
         form.SessionController.AcceptStroke(20, 80);
         form.SessionController.OffsetWriteFailed = true;
         form.SessionController.StrokeWriteFailed = true;
-        ((Label)GetPrivateField(form, "_offsetState")!).Text = "not applied";
-        ((Label)GetPrivateField(form, "_strokeState")!).Text = "not applied";
+        form.SessionController.AcceptOffset(200, HandySyncValueHealth.NotApplied);
+        form.SessionController.AcceptStroke(20, 80, HandySyncValueHealth.NotApplied);
 
         for (var attempt = 0; attempt < 3; attempt++)
             form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
@@ -1060,7 +1060,8 @@ public sealed class DeviceControlPollingTests
         form.SessionController.AcceptStroke(25, 75);
         var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
         var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
-        offsetState.Text = strokeState.Text = "applied";
+        form.SessionController.AcceptOffset(125, HandySyncValueHealth.Applied);
+        form.SessionController.AcceptStroke(25, 75, HandySyncValueHealth.Applied);
         var affectedState = failingEndpoint == "hstp/offset" ? offsetState : strokeState;
         var affectedSlider = failingEndpoint == "hstp/offset" ? offset : stroke;
         var view = new AdjustingPollView();
@@ -1179,8 +1180,8 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
         var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
-        offsetState.Text = "applied";
-        strokeState.Text = "applied";
+        form.SessionController.AcceptOffset(125, HandySyncValueHealth.Applied);
+        form.SessionController.AcceptStroke(25, 75, HandySyncValueHealth.Applied);
         _ = form.Handle;
 
         for (var attempt = 0; attempt < 9; attempt++)
@@ -1243,7 +1244,7 @@ public sealed class DeviceControlPollingTests
         ((Label)GetPrivateField(form, "_offsetState")!).Text = controlsSupported ? "applied" : "unsupported";
         ((Label)GetPrivateField(form, "_strokeState")!).Text = hasSlider ? "unsupported" : "no slider";
         form.SessionController.AcceptStroke(20, 80);
-        InvokePrivate(form, "UpdateStrokeLabel");
+        form.SessionController.PublishViewState();
         var toolTip = (ToolTip)GetPrivateField(form, "_deviceToolTip")!;
         toolTip.SetToolTip(stroke, "Previous device physical settings.");
         _ = form.Handle;

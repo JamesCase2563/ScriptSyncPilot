@@ -56,7 +56,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
         form.Show();
         form.EnterMinimalMode();
         form.SessionController.ReplaceHandyClient(client);
-        ((IHandyConnectionHost)form).SetDeviceControlsSupported(false, "firmware unknown");
+        form.SessionController.SetControlAvailability(false, false);
         form.SessionController.DeviceCommandGate.Wait();
         try
         {
@@ -76,7 +76,8 @@ public sealed class HandySyncWorkflowCharacterizationTests
         finally
         {
             form.SessionController.DeviceCommandGate.Release();
-            PumpUntil(() => !form.SessionController.HandyDisconnecting);
+            PumpUntil(() => !form.SessionController.HandyDisconnecting
+                && Descendants(form.MinimalView!).OfType<DeviceSliderControl>().All(slider => slider.Enabled));
         }
 
         Application.DoEvents();
@@ -165,7 +166,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
             Assert.AreNotSame(previous, ((IHandySyncSessionHost)form).Script);
             Assert.AreEqual(candidate, Field<TextBox>(form, "_scriptPathBox").Text);
             Assert.AreEqual(2L, form.SessionController.ScriptVersion);
-            Assert.IsFalse(((IHandyPlaybackHost)form).PlaybackReady);
+            Assert.IsFalse(form.SessionController.PlaybackReady);
             Assert.IsNull(form.SessionController.InstalledScriptClient);
             Assert.AreEqual(-1L, form.SessionController.InstalledScriptVersion);
             Assert.IsFalse(form.SessionController.State.Current.IsConnected);
@@ -204,7 +205,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
         Assert.IsFalse(form.SessionController.IsClosing);
         Assert.IsFalse(form.SessionController.LifetimeCts.IsCancellationRequested);
         Assert.AreSame(client, form.SessionController.Handy);
-        Assert.IsTrue(((IHandyPlaybackHost)form).PlaybackReady);
+        Assert.IsTrue(form.SessionController.PlaybackReady);
         Assert.IsTrue(form.SessionController.SyncTimer.Enabled);
         Assert.IsTrue(form.SessionController.DevicePollTimer.Enabled);
         Assert.AreEqual(0, device.Paths.Count);

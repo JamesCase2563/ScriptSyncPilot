@@ -222,3 +222,12 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - MainForm's remaining connection orchestration calls CompleteDevicePreparation with its captured client, checks readiness admission, then uses the same client/version-bound session resume helper as script replacement. It no longer independently selects a client/session for the post-setup resume.
 - Play/pause, seek and synchronization commands carry selected revision through gate waits and completion. ReportPlaybackFailure checks revision, session/client identity and shared command generation in the state commit; there is no second playback counter or failure policy.
 - Twelve new HandySyncScriptSafetyTests cases exercise selection changes during setup (success/failure), stale setup success/failure after client replacement, cancellation, stale resume admission/gate waits and late resume/seek/sync failures against newer work. Existing form connection/replacement shared-generation and detach-restoration regressions remain active.
+
+
+## M3.5 migration update — 2026-12-15
+
+- Removed IHandyPlaybackHost.RestorePlaybackScriptAsync and its MainForm implementation. The session detach path now calls its existing installation workflow directly; there is no form round trip or substitute delegate for script restoration.
+- Removed TestPlaybackHost.RestoreScript and restoration implementations from the boundary/safety fakes. The five detach readiness cases now exercise real session restoration: valid installed selection avoids re-upload; stale-version and wrong-client markers are repaired; upload/setup failures remain not ready and cannot play on subsequent attachment.
+- Three new delayed-restoration cases cover upload/setup success and setup failure after a newer client becomes ready. The final detach commit rejects the old client rather than clearing the new client's readiness/status. Both command gates are released.
+- Asynchronous headless boundary cases run on worker threads to avoid inheriting the WinForms context used by preceding UI fixtures; assertions and production dispatch semantics are unchanged.
+- MainForm.LoadScript/ReSetupScriptAsync and host-provided script/revision inputs were already removed. Device-stop and playback observation/view callbacks remain for later ownership migration; M3.6's final verification task remains open.

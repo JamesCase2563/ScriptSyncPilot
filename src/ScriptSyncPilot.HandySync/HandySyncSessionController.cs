@@ -1014,21 +1014,26 @@ internal sealed class HandySyncSessionController : IDisposable
                 catch (OperationCanceledException) when (IsClosing) { return; }
                 catch (Exception ex) { host.Log($"Could not stop Handy playback: {ex.Message}"); }
                 if (IsClosing || host.IsPlaybackClosing) return;
-                try { await host.RestorePlaybackScriptAsync(client); }
+                try { await EnsureCurrentScriptInstalledAsync(client); }
                 catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
                 {
                     if (ReferenceEquals(Handy, client)) host.Log($"Could not install the selected script after stopping: {ex.Message}");
                 }
             }
 
-            if (!IsClosing && !host.IsPlaybackClosing)
+            if (!host.IsPlaybackClosing)
             {
-                SetPlaybackReady(stopDevice && client is not null
-                    && ReferenceEquals(Handy, client)
-                    && ReferenceEquals(InstalledScriptClient, client)
-                    && InstalledScriptVersion == ScriptVersion);
-                SetStatus(_playbackFailureStatus ?? (PlaybackReady ? "Handy ready" : "Idle"));
-                _playbackFailureStatus = null;
+                CommitScriptState(() =>
+                {
+                    // A retained restoration belongs to its original client, not a later connection.
+                    if (IsClosing || !ReferenceEquals(Handy, client)) return false;
+                    _ready = stopDevice && client is not null && SelectedScript is not null
+                        && ReferenceEquals(_installedScriptClient, client)
+                        && _installedScriptVersion == ScriptVersion;
+                    _status = _playbackFailureStatus ?? (PlaybackReady ? "Handy ready" : "Idle");
+                    _playbackFailureStatus = null;
+                    return true;
+                });
             }
         }
         finally

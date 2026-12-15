@@ -271,7 +271,6 @@ public sealed class HandySyncScriptSafetyTests
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }
         public void OnMpvDisconnected(MpvSession session) { }
         public Task StopPlaybackDeviceAsync(HandyApiClient client) => throw new AssertFailedException();
-        public Task RestorePlaybackScriptAsync(HandyApiClient client) => throw new AssertFailedException();
         public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
         public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackPosition(double seconds) { }

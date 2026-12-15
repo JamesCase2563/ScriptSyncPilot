@@ -9,7 +9,6 @@ internal interface IHandyPlaybackHost
     void OnMpvDurationChanged(MpvSession session, double seconds);
     void OnMpvDisconnected(MpvSession session);
     Task StopPlaybackDeviceAsync(HandyApiClient client);
-    Task RestorePlaybackScriptAsync(HandyApiClient client);
     long DeviceTimeMs(double positionSeconds);
     long EstimatedServerTimeMs();
     void SetPlaybackPosition(double seconds);

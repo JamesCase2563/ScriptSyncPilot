@@ -148,7 +148,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
     long IHandyPlaybackHost.EstimatedServerTimeMs() => EstimatedServerTimeMs();
     Task IHandyPlaybackHost.StopPlaybackDeviceAsync(HandyApiClient client) => StopPlaybackDeviceAsync(client);
-    Task IHandyPlaybackHost.RestorePlaybackScriptAsync(HandyApiClient client) => SessionController.EnsureCurrentScriptInstalledAsync(client);
     private async Task StopPlaybackDeviceAsync(HandyApiClient client)
     {
         await SessionController.DeviceCommandGate.WaitAsync(_lifetimeCts.Token);

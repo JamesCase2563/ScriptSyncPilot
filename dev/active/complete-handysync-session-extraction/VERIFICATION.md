@@ -363,3 +363,31 @@ git diff --check
 ```
 
 All M3.4 runs passed. Two intermediate full application runs passed 442 cases before the final source audit extended the guards/tests; the last run passed all 444. Reports remain local under Git-ignored `artifacts/issue-86-script-safety/`. Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed; transport tests establish ordering/state rather than physical device behavior. This completes M3.4 only. Remaining host cleanup and the final M3 verification checklist remain open.
+
+
+## M3.5 — Remove script-related form/host dependencies (2026-12-15)
+
+Implemented on `issue/86-complete-handysync-session-extraction`, starting from `1a58307` (M3.4). Detach now calls EnsureCurrentScriptInstalledAsync directly on its owning session, reusing HandySyncScriptWorkflow and the existing client, gate and lifetime. IHandyPlaybackHost.RestorePlaybackScriptAsync, its MainForm implementation and the test fake restoration delegates are removed. MainForm.LoadScript/ReSetupScriptAsync and host-provided script/selection/revision inputs remain absent after their earlier migrations. No replacement delegate or form round trip was introduced. The separate device-stop callback remains for the later playback workflow cleanup.
+
+The five existing detach-readiness cases now invoke real session installation rather than optionally skipping it through a host fake: an installed selected script avoids upload; stale-version/wrong-client installation markers are repaired; upload/setup failures remain not ready and cannot play on the next attachment. Three new delayed-restoration cases complete upload/setup successfully or fail setup after a newer client becomes ready. They exposed the old detach finalizer clearing the newer client's readiness/status. The final readiness/status update is now a single commit guarded by its original client identity, preserving the newer installation, readiness and status and releasing both gates. Stale restoration errors remain silent for the newer connection.
+
+| Check | Actual result |
+| --- | --- |
+| Focused boundary/safety/device-polling regressions, final fixture | 100 passed; 0 failed/skipped; 8 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 1.38 s |
+| Complete application suite | 447 passed; 0 failed/skipped; 20 s |
+| Source audit | No RestorePlaybackScriptAsync/RestoreScript, ReSetupScriptAsync or private MainForm.LoadScript references in HandySync production/tests |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~DeviceControlPollingTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=restore-focused-final.trx" --results-directory artifacts/issue-86-script-host-cleanup
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-script-host-cleanup
+git diff --check
+```
+
+Intermediate result: the first combined focused run passed 73 cases before hang diagnostics aborted it in the existing queued-playback boundary test. Its continuation inherited the WinForms synchronization context from the preceding UI fixture. The six asynchronous headless boundary cases now execute on worker threads, matching the existing headless safety/workflow fixtures, without changing their assertions or production dispatch behavior. The same 100-case focused selection and then the full 447-case application suite completed normally. Reports remain local under Git-ignored `artifacts/issue-86-script-host-cleanup/`.
+
+Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed. This completes M3.5; the final M3 verification checklist remains open.

@@ -35,15 +35,28 @@ public sealed class HandySyncScriptLoadCommandTests
     }
 
     [DataTestMethod]
-    [DataRow("missing")]
-    [DataRow("empty")]
-    [DataRow("malformed")]
-    public void RejectedLoadPreservesSelectedScriptPathRevisionAndSnapshot(string failure)
+    [DataRow("missing", false)]
+    [DataRow("empty", false)]
+    [DataRow("malformed", false)]
+    [DataRow("missing", true)]
+    [DataRow("empty", true)]
+    [DataRow("malformed", true)]
+    public void RejectedLoadPreservesSelectedScriptPathRevisionAndSnapshot(string failure, bool ready)
     {
         using var files = new Scripts();
         var host = new Host();
         using var controller = Create(host);
         var first = controller.LoadScript(files.First)!;
+        using var device = new Handler(_ => throw new AssertFailedException("Rejected input cannot send device commands."));
+        using var client = new HandyApiClient("synthetic-key", device);
+        if (ready)
+        {
+            controller.ReplaceHandyClient(client);
+            controller.InstalledScriptClient = client;
+            controller.InstalledScriptVersion = first.Version;
+            Assert.IsTrue(controller.CompleteDevicePreparation(client));
+        }
+        var selected = controller.SelectedScript;
         var before = controller.State.Current;
         host.Messages.Clear();
         if (failure == "missing") File.Delete(files.Second);
@@ -51,6 +64,8 @@ public sealed class HandySyncScriptLoadCommandTests
 
         Assert.IsNull(controller.LoadScript(files.Second));
 
+        Assert.AreSame(selected, controller.SelectedScript);
+        Assert.AreEqual(ready, controller.PlaybackReady);
         Assert.AreSame(before.Waveform, controller.State.Current.Waveform);
         Assert.AreSame(before, controller.State.Current);
         Assert.AreEqual(first.Path, controller.SelectedScriptPath);

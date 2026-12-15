@@ -46,7 +46,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Publish read-only waveform data once per selected script; keep drawing in the view. HandySyncWaveformData copies action values and precomputes duration/fitted speed range outside the dispatch commit; the accepted revision publishes one instance reused across later snapshots/views. MainForm renders from snapshots, and ScriptWaveformControl retains width-dependent drawing, speed-color preferences, media axis and seeking. The old MainForm.LoadScript adapter and mutable-script load result are removed. See VERIFICATION.md.
 - [x] Preserve version-aware installation, stale-client rejection and shared-generation resume; prevent readiness after failed/current-version-mismatched setup. Setup recording rejects canceled/lifecycle-invalid results. Preparation completion validates its captured client and installed selected revision, reporting connected/not-ready on mismatch. Connection/replacement resumes retain setup client/version; playback commands recheck selected version after the gate and on completion, and failure admission checks identity/version/shared generation inside the state commit. Twelve new headless safety cases and existing ordering/detach regressions pass; see VERIFICATION.md.
 - [x] Remove MainForm.LoadScript/ReSetupScriptAsync and script-related host dependencies once migrated. Both form methods and selection/revision host inputs are removed. Detach now invokes the session installation workflow directly; RestorePlaybackScriptAsync and its MainForm/test implementations are removed. Restoration completion cannot overwrite a newer client's readiness/status. The device-stop callback remains for the later playback workflow cleanup; see VERIFICATION.md.
-- [ ] Verify invalid/empty input retention, replacement during upload/setup, disconnect during replacement, setup failure and late failed resume after a newer command.
+- [x] Verify invalid/empty input retention, replacement during upload/setup, disconnect during replacement, setup failure and late failed resume after a newer command. All 137 M3 regression cases pass. Added ready-device rejection checks and retained upload/setup disconnect cases with successful/failed late transport completion. Final solution build is clean; 454 application and 100 Common tests pass. See the M3.6 evidence matrix in [VERIFICATION.md](VERIFICATION.md). No manual device trial was performed; that remains M7 work.
 
 ### M4 — Extract connection orchestration
 
@@ -59,7 +59,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M5 — Finish playback and device presentation boundaries
 
-- [ ] Move absolute seek, stop/restore callbacks, time calculations and remaining mpv event forwarding into the session layer.
+- [ ] Move absolute seek, device-stop callbacks, time calculations and remaining mpv event forwarding into the session layer. Script restoration moved directly into the session in M3.5.
 - [ ] Replace polling/write host mutations with session state commits and snapshot rendering.
 - [ ] Remove migrated host interfaces and compatibility members; retain no second playback implementation or command counter.
 - [ ] Audit transition/device gate acquisition and cleanup ownership after the move.

@@ -2,6 +2,8 @@
 
 Updated: 2026-12-15. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
+Current milestone: M1–M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4–M7 remain pending.
+
 ## Pre-change baseline
 
 Result: full solution build passed with **0 warnings and 0 errors**; **454 tests passed, 0 failed, 0 skipped** across both test projects. All commands completed successfully on their first run. No retries, filters or production/test code changes were required.
@@ -391,3 +393,47 @@ git diff --check
 Intermediate result: the first combined focused run passed 73 cases before hang diagnostics aborted it in the existing queued-playback boundary test. Its continuation inherited the WinForms synchronization context from the preceding UI fixture. The six asynchronous headless boundary cases now execute on worker threads, matching the existing headless safety/workflow fixtures, without changing their assertions or production dispatch behavior. The same 100-case focused selection and then the full 447-case application suite completed normally. Reports remain local under Git-ignored `artifacts/issue-86-script-host-cleanup/`.
 
 Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed. This completes M3.5; the final M3 verification checklist remains open.
+
+
+## M3.6 — Final script-workflow verification (2026-12-15)
+
+Verified on `issue/86-complete-handysync-session-extraction`, starting from clean commit `771ea2f` (M3.5). No production source changes were needed. Added seven regression cases: three ready-device variants of the missing/empty/malformed file rejection tests, and four disconnect cases spanning retained upload/setup transport with successful/failed late completion. Existing assertions and regression cases remain active.
+
+### Requirement-to-test map
+
+| M3.6 requirement | Exercised tests | Evidence |
+| --- | --- | --- |
+| Invalid/empty input retention | [HandySyncScriptLoadCommandTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncScriptLoadCommandTests.cs): RejectedLoadPreservesSelectedScriptPathRevisionAndSnapshot; [HandySyncWorkflowCharacterizationTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncWorkflowCharacterizationTests.cs): RejectedSelectionPreservesScriptPathAndRevision | Missing/empty/malformed input preserves selected script identity, path, revision, waveform and snapshot. All three rejection modes now run offline and with an installed ready device; readiness is retained and no device command is allowed. Existing lifecycle rejection and form/drop wiring cases also pass. |
+| Replacement during upload | [HandyScriptSetupOrderingTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandyScriptSetupOrderingTests.cs): ScriptSelectionChangesDuringUpload_OnlySetsUpLatestSelectedScript; [HandySyncScriptWorkflowTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncScriptWorkflowTests.cs): NewSelectionDuringUploadSharesReplacementAndInstallsLatestRevisionWithoutAView | The obsolete upload never reaches setup; the loop uploads and sets up the latest CSV. Stop/upload/setup trace ordering, installed revision, readiness and shared completion are asserted. |
+| Replacement during setup | HandyScriptSetupOrderingTests: ScriptSelectionChangesDuringSetup_StopsOldSetupBeforeInstallingLatestScript; [HandySyncScriptSafetyTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncScriptSafetyTests.cs): SelectionDuringSetupCannotBecomeReadyUntilItsOwnSetupSucceeds | An old setup is followed by stop/upload/setup for the latest selection. Readiness is rejected while its installed revision is stale; latest-setup success restores readiness and failure does not. |
+| Disconnect during replacement | HandySyncScriptWorkflowTests: DisconnectRetainsReplacementTransportUntilItSettlesThenStopsBeforeDisposal; FailedOrObsoleteReplacementCannotRestoreReadinessOrDisconnectANewerClient | New four-case matrix blocks upload/setup, ignores cancellation, then returns success or fails after disconnect. Teardown reports pending, reconnect stays unavailable, the gate stays held, and clients are retained until transport settles. Exactly one deferred final stop runs before device/hosting disposal. Selection/path/revision/waveform survive, installation markers clear, readiness stays false, both gates release and reconnect becomes available. |
+| Setup failure | HandySyncWorkflowCharacterizationTests: FailedReplacementKeepsNewSelectionButDisconnectsAndClearsReadiness; HandySyncScriptSafetyTests: SelectionDuringSetupCannotBecomeReadyUntilItsOwnSetupSucceeds / CanceledSetupCannotRecordInstallationOrBePromotedToReady; [ScriptDiagnosticsTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptDiagnosticsTests.cs): ActualSetupAndReplacement_KeepVisibleAndPersistentLogsSecretFree | Upload/setup failure retains the new selection, clears readiness and follows disconnect policy. Cancellation cannot record the selected installation. Device/transport/malformed-upload errors keep both log surfaces free of credentials and temporary URLs. |
+| Late failed resume after a newer command | HandyScriptSetupOrderingTests: FailedWorkflowResumeDoesNotInvalidateNewerControllerSync (connection and replacement); HandySyncScriptSafetyTests: LateFailedReplacementResumeCannotInvalidateNewerWork | A blocked resume fails after a newer synchronization command queues. The newer command reaches the device, readiness remains true and the existing form integration verifies periodic sync stays enabled. Additional revision guards reject late play/seek/sync failures after a newer script installation. |
+
+The focused run also includes snapshot immutability/rendering, session dispatch/boundary, stale-client restoration, drop handling and error-reporting regressions. The full application suite includes timeout/shutdown, deferred teardown, gate cancellation, device polling, slider, minimal-form and remaining editor regressions.
+
+### Actual results
+
+| Check | Actual result |
+| --- | --- |
+| Load/workflow fixtures including the seven added cases | 23 passed; 0 failed/skipped; 375 ms |
+| Complete M3 regression selection (11 fixtures) | 137 passed; 0 failed/skipped; 2 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 1.36 s |
+| Complete application suite | 454 passed; 0 failed/skipped; 19 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 554 passed; 0 failed/skipped |
+| Source audit | No obsolete form LoadScript/ReSetupScriptAsync or restoration-host callback/fake delegate references in HandySync production/tests |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~HandySyncScriptWorkflowTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=script-final-gaps.trx" --results-directory artifacts/issue-86-m3-final
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncWaveformSnapshotTests|FullyQualifiedName~HandySyncWaveformColorTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~FunscriptFileDropTests|FullyQualifiedName~ScriptDiagnosticsTests|FullyQualifiedName~HandySyncErrorReportingTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m3-regressions.trx" --results-directory artifacts/issue-86-m3-final
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-m3-final
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-m3-final
+git diff --check
+```
+
+All M3.6 build/test runs passed on their first attempt, with no retries, hangs or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-m3-final/`. M3 is complete: production script selection, immutable waveform publication, version-aware installation, replacement/resume and restoration now use the session-owned workflow, and superseded form/script-host paths are removed. Connection orchestration, device-stop and playback presentation callbacks, settings/close ownership and final integration remain M4–M7 work. No manual mpv/device trial was performed; fake-transport tests establish ordering and state, not physical device behavior. Manual integration remains explicitly pending in M7.

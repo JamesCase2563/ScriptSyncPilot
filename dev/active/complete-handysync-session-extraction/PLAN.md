@@ -41,8 +41,8 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M3 — Extract script selection and replacement
 
-- [x] Add one session load-script command for browse, startup and drops from either form. LoadScript owns file validation and selection admission; the existing MainForm adapter applies the accepted result to its path/waveform and retains replacement setup until M3.2/M3.3. Verified with 43 focused cases and the 424-case complete application suite; see [VERIFICATION.md](VERIFICATION.md).
-- [ ] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow. Parsing/selection now enter through the session command; focused workflow extraction and replacement orchestration remain to complete this task.
+- [x] Add one session load-script command for browse, startup and drops from either form. LoadScript owns file validation and selection admission; the existing MainForm adapter applies the accepted result to its path/waveform; replacement moved to the focused session workflow in M3.2. Verified with 43 focused cases and the 424-case complete application suite; see [VERIFICATION.md](VERIFICATION.md).
+- [x] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow. HandySyncScriptWorkflow owns selection, version-aware installation and replacement setup/resume/failure teardown using the existing session resources. MainForm only applies the accepted path/waveform; ReSetupScriptAsync and host-provided script/revision inputs are removed. See VERIFICATION.md for evidence and remaining M3 work.
 - [ ] Publish read-only waveform data once per selected script; keep drawing in the view.
 - [ ] Preserve version-aware installation, stale-client rejection and shared-generation resume; prevent readiness after failed/current-version-mismatched setup.
 - [ ] Remove MainForm.LoadScript/ReSetupScriptAsync and script-related host dependencies once migrated.

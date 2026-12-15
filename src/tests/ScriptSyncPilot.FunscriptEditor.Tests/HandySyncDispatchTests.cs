@@ -263,7 +263,6 @@ public sealed class HandySyncDispatchTests
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => null;
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public void Post(Action callback) => throw new AssertFailedException("Session dispatch must not call a form host.");

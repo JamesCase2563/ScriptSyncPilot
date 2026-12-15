@@ -11,8 +11,6 @@ internal interface IHandyConnectionHost
 {
     string ConnectionKey { get; }
     AppSettings Settings { get; }
-    Funscript? Script { get; }
-    long ScriptVersion { get; }
     bool IsClosing { get; }
     CancellationToken LifetimeCancellation { get; }
 

@@ -255,7 +255,7 @@ public sealed class MinimalFormTests
             Assert.AreSame(minimal, main.MinimalView);
             Assert.AreSame(pollTimer, controller.DevicePollTimer);
             Assert.AreSame(syncTimer, controller.SyncTimer);
-            Assert.AreSame(script, ((IHandySyncSessionHost)main).Script);
+            Assert.AreSame(script, main.SessionController.SelectedScript);
             Assert.AreEqual("Connected", connection.Text);
         }
         Assert.AreEqual(1, creations);

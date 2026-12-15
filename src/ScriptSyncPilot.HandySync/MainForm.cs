@@ -75,7 +75,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
 
     AppSettings IHandySyncSessionHost.Settings => _settings;
-    Funscript? IHandySyncSessionHost.Script => SessionController.SelectedScript;
     bool IHandySyncSessionHost.IsClosing => _isClosing;
     CancellationToken IHandySyncSessionHost.LifetimeCancellation => _lifetimeCts.Token;
     void IHandySyncSessionHost.Post(Action callback) => SessionController.PostToView(this, callback);
@@ -124,14 +123,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     string IHandyConnectionHost.ConnectionKey => _connectionKeyBox.Text.Trim();
     AppSettings IHandyConnectionHost.Settings => _settings;
-    Funscript? IHandyConnectionHost.Script => SessionController.SelectedScript;
-    long IHandyConnectionHost.ScriptVersion => SessionController.ScriptVersion;
     bool IHandyConnectionHost.IsClosing => _isClosing;
     CancellationToken IHandyConnectionHost.LifetimeCancellation => _lifetimeCts.Token;
     HandyApiClient IHandyConnectionHost.CreateHandyClient(string connectionKey) => _createHandyClient(connectionKey);
     void IHandyConnectionHost.Log(string message) => Log(message);
 
-    void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => LogStopFailure(error);
+    void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => SessionController.ReportDeviceStopFailure(error);
     bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
     void IHandyShutdownHost.SetShutdownStartedState()
     {
@@ -143,14 +140,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyShutdownHost.SetShutdownCompletedState() { }
 
     string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
-    bool IHandyPlaybackHost.HasScript => SessionController.SelectedScript is not null;
     bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
     void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdatePlaybackView(() => _waveform.SetPlayhead(seconds));
     void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdatePlaybackView(() => _waveform.SetMediaDuration(seconds));
     long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
     long IHandyPlaybackHost.EstimatedServerTimeMs() => EstimatedServerTimeMs();
     Task IHandyPlaybackHost.StopPlaybackDeviceAsync(HandyApiClient client) => StopPlaybackDeviceAsync(client);
-    Task IHandyPlaybackHost.RestorePlaybackScriptAsync(HandyApiClient client) => SessionController.EnsureCurrentScriptInstalledAsync(this, client);
+    Task IHandyPlaybackHost.RestorePlaybackScriptAsync(HandyApiClient client) => SessionController.EnsureCurrentScriptInstalledAsync(client);
     private async Task StopPlaybackDeviceAsync(HandyApiClient client)
     {
         await SessionController.DeviceCommandGate.WaitAsync(_lifetimeCts.Token);
@@ -273,7 +269,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             this,
             _sessionState,
             async () => { await ConnectHandyAsync(); return SessionController.Handy is not null; },
-            DisconnectHandyAsync, dispatcher);
+            DisconnectHandyAsync, dispatcher, disconnectDrainTimeout: _disconnectDrainTimeout);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
         _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
@@ -514,34 +510,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private void LoadScript(string path)
     {
         var result = SessionController.LoadScript(path);
-        if (result is null) return;
+        if (result is null || result.Version != SessionController.ScriptVersion) return;
         _scriptPathBox.Text = result.Path;
         _waveform.SetScript(result.Script);
-
-        // The device keeps whatever hssp/setup last gave it, so a script swap has to be pushed or it plays the old one.
-        if (result.RequiresDeviceSetup) _ = ReSetupScriptAsync();
-    }
-
-    private async Task ReSetupScriptAsync()
-    {
-        var client = SessionController.Handy;
-        if (client is null || SessionController.SelectedScript is null) return;
-
-        SessionController.SetPlaybackReady(false);
-        try
-        {
-            await SessionController.EnsureCurrentScriptInstalledAsync(this, client);
-            if (!SessionController.IsCurrentHandyClient(client) || SessionController.SelectedScript is null) return;
-
-            SessionController.SetPlaybackReady(true);
-            if (SessionController.Mpv is { IsPaused: false } session) await SessionController.HandleMpvPauseChangedAsync(this, session, false);
-        }
-        catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
-        {
-            if (!ReferenceEquals(SessionController.Handy, client)) return;
-            Log($"Could not push new script to device: {ex.Message}");
-            await DisconnectHandyAsync();
-        }
     }
 
     /// <summary>Connects the device and prepares HSSP. Independent of whether a session is running.</summary>
@@ -587,14 +558,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private Task DisconnectHandyAsync() =>
         SessionController.DisconnectDeviceAsync(this, _disconnectDrainTimeout, DisconnectStopWaitTimeout);
-
-    private void LogStopFailure(Exception ex)
-    {
-        if (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
-            Log($"Could not stop Handy playback: {ex.Message}");
-        else
-            Log("Could not stop Handy playback: request failed; device state is unknown.");
-    }
 
     private void OnWaveformSeekRequested(double seconds)
     {

@@ -45,14 +45,19 @@ internal sealed class HandySyncSessionController : IDisposable
     public double? TemperatureHysteresis;
     public DeviceTemperatureBand TemperatureBand = DeviceTemperatureBand.Normal;
     public long ClockOffsetMs;
-    private long _scriptVersion;
-    public long ScriptVersion { get => _scriptVersion; set => CommitState(() => _scriptVersion = value); }
+    public long ScriptVersion => _scripts.Version;
     private HandyApiClient? _installedScriptClient;
     public HandyApiClient? InstalledScriptClient { get => _installedScriptClient; set => CommitState(() => _installedScriptClient = value); }
     private long _installedScriptVersion = -1;
     public long InstalledScriptVersion { get => _installedScriptVersion; set => CommitState(() => _installedScriptVersion = value); }
 
     private readonly AppSettings _settings;
+    private readonly HandySyncScriptWorkflow _scripts;
+    private readonly TimeSpan _scriptFailureDrainTimeout;
+    private sealed class ScriptDisconnectHost(HandySyncSessionController owner) : IHandyDisconnectHost
+    {
+        public void ReportDisconnectFailure(Exception error) => owner.ReportDeviceStopFailure(error);
+    }
     private readonly Func<Task<bool>> _connectHandy;
     private readonly Func<Task> _disconnectHandy;
     private readonly IHandySyncSessionDispatcher _dispatcher;
@@ -89,7 +94,9 @@ internal sealed class HandySyncSessionController : IDisposable
         HandySyncSessionState state,
         Func<Task<bool>> connectHandy,
         Func<Task> disconnectHandy,
-        IHandySyncSessionDispatcher? dispatcher = null)
+        IHandySyncSessionDispatcher? dispatcher = null,
+        Func<string, Funscript>? loadScript = null,
+        TimeSpan? disconnectDrainTimeout = null)
     {
         _dispatcher = dispatcher ?? new HandySyncSessionDispatcher();
         _ownsDispatcher = dispatcher is null;
@@ -98,6 +105,8 @@ internal sealed class HandySyncSessionController : IDisposable
         State = state ?? throw new ArgumentNullException(nameof(state));
         _connectHandy = connectHandy ?? throw new ArgumentNullException(nameof(connectHandy));
         _disconnectHandy = disconnectHandy ?? throw new ArgumentNullException(nameof(disconnectHandy));
+        _scripts = new HandySyncScriptWorkflow(this, loadScript ?? Funscript.Load);
+        _scriptFailureDrainTimeout = disconnectDrainTimeout ?? TimeSpan.FromSeconds(60);
         State.BindDispatcher(_dispatcher);
         State.Changed += OnStateChanged;
         PublishViewState();
@@ -105,8 +114,8 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public HandySyncSessionState State { get; }
     public IHandySyncSessionHost Host { get; }
-    public Funscript? SelectedScript { get; private set; }
-    public string SelectedScriptPath { get; private set; } = "";
+    public Funscript? SelectedScript => _scripts.Script;
+    public string SelectedScriptPath => _scripts.Path;
     public string? DisconnectCompletionStatus { get; set; }
     private bool _ready;
     private bool _isConnecting;
@@ -126,44 +135,29 @@ internal sealed class HandySyncSessionController : IDisposable
     public bool PlaybackReady => _ready && !IsClosing && !HandyDisconnecting && Handy is not null
         && SelectedScript is not null && ReferenceEquals(InstalledScriptClient, Handy) && InstalledScriptVersion == ScriptVersion;
 
-    public HandySyncScriptLoadResult? LoadScript(string path)
+    public HandySyncScriptLoadResult? LoadScript(string path) => _scripts.LoadScript(path);
+    public void SelectScript(Funscript script, string path) => _scripts.SelectScript(script, path);
+
+    internal bool CanLoadScript => _disposed == 0 && !IsClosing && !LifetimeCts.IsCancellationRequested;
+    internal T ReadScriptState<T>(Func<T> read) => _dispatcher.Invoke(read);
+    internal T CommitScriptState<T>(Func<T> change) => _dispatcher.Invoke(() =>
     {
-        bool CanLoad() => _disposed == 0 && !IsClosing && !LifetimeCts.IsCancellationRequested;
-        if (!_dispatcher.Invoke(CanLoad)) return null;
-
-        Funscript script;
-        try
-        {
-            // File I/O stays outside the short state commit.
-            script = Funscript.Load(path);
-            if (script.Actions.Count == 0) throw new InvalidDataException("Funscript contains no actions.");
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            if (_dispatcher.Invoke(CanLoad))
-                Host.Log("Could not load script. Check that the file is accessible and contains valid funscript data.");
-            return null;
-        }
-
-        var result = _dispatcher.Invoke(() =>
-        {
-            if (!CanLoad()) return null;
-            var requiresSetup = PlaybackReady;
-            SelectScript(script, path);
-            return new HandySyncScriptLoadResult(script, path, ScriptVersion, requiresSetup);
-        });
-        if (result is not null) Host.Log($"Loaded funscript with {script.Actions.Count} actions.");
+        var result = change();
+        PublishViewStateCore();
         return result;
-    }
-
-    public void SelectScript(Funscript script, string path) => CommitState(() =>
-    {
-        ArgumentNullException.ThrowIfNull(script);
-        SelectedScript = script;
-        SelectedScriptPath = path;
-        _scriptVersion++;
-        _ready = false;
     });
+    internal bool RecordInstalledScript(HandyApiClient client, long version) => CommitDeviceState(client, () =>
+    {
+        _installedScriptClient = client;
+        _installedScriptVersion = version;
+    });
+    internal Task ResumeAfterScriptSetupAsync() => Mpv is { IsPaused: false } session
+        ? HandleMpvPauseChangedAsync(PlaybackHost, session, false) : Task.CompletedTask;
+    internal Task DisconnectAfterScriptFailureAsync(HandyApiClient client) => IsCurrentHandyClient(client)
+        ? DisconnectDeviceAsync(new ScriptDisconnectHost(this), _scriptFailureDrainTimeout, TimeSpan.FromSeconds(2)) : Task.CompletedTask;
+    internal void ReportDeviceStopFailure(Exception error) => Host.Log(error is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException
+        ? $"Could not stop Handy playback: {error.Message}"
+        : "Could not stop Handy playback: request failed; device state is unknown.");
 
     public void SetPlaybackReady(bool ready) => CommitState(() => _ready = ready);
     public void SetAttachmentObserved(bool attached) => CommitState(() => _attached = attached);
@@ -303,7 +297,7 @@ internal sealed class HandySyncSessionController : IDisposable
             SetStatus("Connection key required");
             return false;
         }
-        if (host.Script is null)
+        if (SelectedScript is null)
         {
             host.Log("Cannot connect to Handy: load a funscript first.");
             SetStatus("Funscript required");
@@ -366,7 +360,7 @@ internal sealed class HandySyncSessionController : IDisposable
         SetStatus("Measuring clock offset…");
         if (!await EstimateClockOffsetAsync(host, client)) return null;
         await ReadAndAdoptDeviceControlsAsync(controls, client);
-        if (IsCurrentHandyClient(client)) await EnsureCurrentScriptInstalledAsync(host, client);
+        if (IsCurrentHandyClient(client)) await EnsureCurrentScriptInstalledAsync(client);
         return null;
     }
 
@@ -431,56 +425,8 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { ReleaseDeviceCommandGate(client); }
     }
 
-    public async Task EnsureCurrentScriptInstalledAsync(IHandyConnectionHost host, HandyApiClient client,
-        CancellationToken cancellationToken = default)
-    {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(LifetimeCts.Token, cancellationToken);
-        var token = linked.Token;
-        await DeviceCommandGate.WaitAsync(token);
-        try
-        {
-            while (IsCurrentHandyClient(client))
-            {
-                token.ThrowIfCancellationRequested();
-                var script = host.Script;
-                if (script is null) return;
-                var scriptVersion = host.ScriptVersion;
-                if (ReferenceEquals(InstalledScriptClient, client) && InstalledScriptVersion == scriptVersion)
-                    return;
-
-                if (ReferenceEquals(InstalledScriptClient, client))
-                    // Preserve setup ordering: stop the previous HSSP script,
-                    // upload the replacement CSV, then configure HSSP.
-                    await client.HsspStopAsync(token);
-                if (!IsCurrentHandyClient(client)) return;
-
-                SetStatus("Uploading script…");
-                var url = await client.UploadScriptCsvAsync(script.ToCsv(), token);
-                if (!IsCurrentHandyClient(client)) return;
-                host.Log("Script upload complete; configuring HSSP.");
-                if (!ShouldContinueScriptSetup(host, script, scriptVersion, token))
-                    continue;
-
-                await client.HsspSetupAsync(url, token);
-                if (!CommitDeviceState(client, () =>
-                {
-                    _installedScriptClient = client;
-                    _installedScriptVersion = scriptVersion;
-                })) return;
-                host.Log("HSSP setup complete.");
-
-                if (ShouldContinueScriptSetup(host, script, scriptVersion, token)) return;
-            }
-        }
-        finally { ReleaseDeviceCommandGate(client); }
-    }
-
-    public static bool IsCurrentScript(IHandyConnectionHost host, Funscript script, long version) =>
-        ReferenceEquals(script, host.Script) && version == host.ScriptVersion;
-
-    public static bool ShouldContinueScriptSetup(
-        IHandyConnectionHost host, Funscript script, long version, CancellationToken cancellationToken) =>
-        !cancellationToken.IsCancellationRequested && IsCurrentScript(host, script, version);
+    public Task EnsureCurrentScriptInstalledAsync(HandyApiClient client, CancellationToken cancellationToken = default) =>
+        _scripts.EnsureInstalledAsync(client, cancellationToken);
 
     public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
     {
@@ -792,7 +738,7 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         ArgumentNullException.ThrowIfNull(host);
         if (IsClosing || Mpv is not null || _mpvAttachInProgress || _mpvDetaching) return;
-        if (!host.HasScript)
+        if (SelectedScript is null)
         {
             host.Log("Cannot attach to mpv: load a funscript first.");
             SetStatus("Funscript required");

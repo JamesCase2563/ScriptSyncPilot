@@ -233,8 +233,6 @@ public sealed class HandySyncValueHealthTests
     {
         public HandySyncSessionController Controller { get; set; } = null!;
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => Controller.SelectedScript;
-        public long ScriptVersion => Controller.ScriptVersion;
         public string ConnectionKey => "synthetic-key";
         public bool IsClosing => Controller.IsClosing;
         public CancellationToken LifetimeCancellation => Controller.LifetimeCts.Token;

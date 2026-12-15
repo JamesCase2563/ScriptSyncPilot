@@ -10,7 +10,6 @@ namespace ScriptSyncPilot.HandySync;
 internal interface IHandySyncSessionHost
 {
     AppSettings Settings { get; }
-    Funscript? Script { get; }
     bool IsClosing { get; }
     CancellationToken LifetimeCancellation { get; }
 

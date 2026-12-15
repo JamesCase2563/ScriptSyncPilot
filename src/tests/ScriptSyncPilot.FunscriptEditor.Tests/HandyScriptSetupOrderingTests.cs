@@ -61,12 +61,12 @@ public sealed class HandyScriptSetupOrderingTests
             {
                 form.SessionController.ReplaceHandyClient(client);
                 form.SessionController.InstalledScriptClient = client;
-                form.SessionController.InstalledScriptVersion = 0;
+                form.SessionController.InstalledScriptVersion = form.SessionController.ScriptVersion;
                 HandySyncTestSession.Ready(form.SessionController);
             }
             form.SessionController.SyncTimer.Start();
             var resume = workflow == "script-replacement"
-                ? InvokeTask(form, "ReSetupScriptAsync") : form.SessionController.ConnectHandyAsync();
+                ? form.SessionController.LoadScript(scriptPath)!.SetupCompletion : form.SessionController.ConnectHandyAsync();
             PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
             var sync = form.SessionController.SynchronizePlaybackAsync(form);
             Assert.IsFalse(sync.IsCompleted, "The newer controller command must queue behind the workflow resume.");
@@ -128,7 +128,7 @@ public sealed class HandyScriptSetupOrderingTests
         try
         {
             using var form = CreateReadyForm(client, firstScriptPath);
-            var setup = InvokeTask(form, "ReSetupScriptAsync");
+            var setup = form.SessionController.LoadScript(firstScriptPath)!.SetupCompletion;
             PumpUntil(() => firstUploadStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
 
             Invoke(form, "LoadScript", selectedScriptPath);
@@ -139,7 +139,7 @@ public sealed class HandyScriptSetupOrderingTests
             Assert.AreEqual(2, uploads.Count);
             Assert.AreNotEqual(uploads.ElementAt(0), uploads.ElementAt(1), "The selected scripts must have distinct CSV payloads.");
             CollectionAssert.AreEqual(new[] { "https://example.test/script-2.csv" }, setups.ToArray());
-            Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
+            Assert.AreEqual(3L, form.SessionController.InstalledScriptVersion);
             Assert.AreSame(client, form.SessionController.InstalledScriptClient);
             Assert.IsTrue(form.SessionController.PlaybackReady);
             CollectionAssert.AreEqual(new[] { "stop", "upload", "stop", "upload", "setup:https://example.test/script-2.csv" }, trace.ToArray());
@@ -197,7 +197,7 @@ public sealed class HandyScriptSetupOrderingTests
         try
         {
             using var form = CreateReadyForm(client, firstScriptPath);
-            var setup = InvokeTask(form, "ReSetupScriptAsync");
+            var setup = form.SessionController.LoadScript(firstScriptPath)!.SetupCompletion;
             PumpUntil(() => firstSetupStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
 
             Invoke(form, "LoadScript", selectedScriptPath);
@@ -210,7 +210,7 @@ public sealed class HandyScriptSetupOrderingTests
             CollectionAssert.AreEqual(
                 new[] { "https://example.test/script-1.csv", "https://example.test/script-2.csv" },
                 setups.ToArray());
-            Assert.AreEqual(2L, form.SessionController.InstalledScriptVersion);
+            Assert.AreEqual(3L, form.SessionController.InstalledScriptVersion);
             Assert.AreSame(client, form.SessionController.InstalledScriptClient);
             Assert.IsTrue(form.SessionController.PlaybackReady);
             CollectionAssert.AreEqual(new[]
@@ -230,13 +230,11 @@ public sealed class HandyScriptSetupOrderingTests
     {
         var form = new HandyForm(new AppSettings(), _ => client, _ => { }, _ => { });
         _ = form.Handle;
+        Invoke(form, "LoadScript", firstScriptPath);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.InstalledScriptClient = client;
-        form.SessionController.InstalledScriptVersion = 0L;
-        form.SessionController.SetPlaybackReady(false);
-        Invoke(form, "LoadScript", firstScriptPath);
-        Assert.AreEqual(1L, form.SessionController.ScriptVersion);
-        form.SessionController.SetPlaybackReady(true);
+        form.SessionController.InstalledScriptVersion = form.SessionController.ScriptVersion;
+        form.SessionController.CompleteDevicePreparation();
         return form;
     }
 
@@ -272,9 +270,6 @@ public sealed class HandyScriptSetupOrderingTests
 
     private static void Invoke(object target, string method, params object[] arguments) =>
         target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
-
-    private static Task InvokeTask(object target, string method, params object[] arguments) =>
-        (Task)target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments)!;
 
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
     {

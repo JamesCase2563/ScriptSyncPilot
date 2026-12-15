@@ -27,17 +27,17 @@ public sealed class HandySyncSessionBoundaryTests
         using var client = new HandyApiClient("synthetic-key", device, new Uri("https://example.invalid/api/"), hosting);
         using var otherClient = new HandyApiClient("synthetic-other-key");
         using var session = new MpvSession();
-        var connection = new TestConnectionHost { CurrentScript = new Funscript(), CurrentScriptVersion = 2 };
+        var script = new Funscript();
         controller.ReplaceHandyClient(client);
         controller.Mpv = session;
-        controller.SelectScript(connection.CurrentScript!, "");
-        controller.ScriptVersion = 2;
+        controller.SelectScript(script, "");
+        controller.SelectScript(script, "");
         controller.InstalledScriptClient = scenario == "wrong-client" ? otherClient : client;
         controller.InstalledScriptVersion = scenario == "wrong-client" ? 2 : 1;
         var host = new TestPlaybackHost
         {
             RestoreScript = scenario is "stale-version" or "wrong-client"
-                ? _ => Task.CompletedTask : candidate => controller.EnsureCurrentScriptInstalledAsync(connection, candidate)
+                ? _ => Task.CompletedTask : candidate => controller.EnsureCurrentScriptInstalledAsync(candidate)
         };
 
         await controller.DetachMpvAsync(host).WaitAsync(TimeSpan.FromSeconds(2));
@@ -287,41 +287,6 @@ public sealed class HandySyncSessionBoundaryTests
     }
 
     [TestMethod]
-    public void ScriptSetupRejectsReplacedScriptOrVersion()
-    {
-        using var controller = CreateController();
-        var host = new TestConnectionHost();
-        var original = new Funscript();
-        host.CurrentScript = original;
-        host.CurrentScriptVersion = 3;
-
-        Assert.IsTrue(HandySyncSessionController.IsCurrentScript(host, original, 3));
-        host.CurrentScriptVersion = 4;
-        Assert.IsFalse(HandySyncSessionController.IsCurrentScript(host, original, 3));
-        host.CurrentScript = new Funscript();
-        Assert.IsFalse(HandySyncSessionController.IsCurrentScript(host, original, 4));
-    }
-
-    [TestMethod]
-    public void ScriptSetupContinuationRejectsCancellationAndReplacement()
-    {
-        using var controller = CreateController();
-        var host = new TestConnectionHost();
-        var original = new Funscript();
-        host.CurrentScript = original;
-        host.CurrentScriptVersion = 3;
-
-        Assert.IsTrue(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, CancellationToken.None));
-
-        using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
-        Assert.IsFalse(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, canceled.Token));
-
-        host.CurrentScript = new Funscript();
-        Assert.IsFalse(HandySyncSessionController.ShouldContinueScriptSetup(host, original, 3, CancellationToken.None));
-    }
-
-    [TestMethod]
     public void DisconnectStopsDeviceOnlyForTheClientWithInstalledScript()
     {
         var installed = new HandyApiClient("installed");
@@ -411,7 +376,8 @@ public sealed class HandySyncSessionBoundaryTests
     public void ConnectionCreationIsRejectedDuringClosingOrCancellation()
     {
         using var controller = CreateController();
-        var host = new TestConnectionHost { CurrentScript = new Funscript() };
+        var host = new TestConnectionHost();
+        controller.SelectScript(new Funscript(), "");
         controller.IsClosing = true;
         Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
 
@@ -491,7 +457,6 @@ public sealed class HandySyncSessionBoundaryTests
     private sealed class TestHost : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => null;
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public void Post(Action callback) => callback();
@@ -502,10 +467,6 @@ public sealed class HandySyncSessionBoundaryTests
     {
         public string ConnectionKey => "key";
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => CurrentScript;
-        public long ScriptVersion => CurrentScriptVersion;
-        public Funscript? CurrentScript { get; set; }
-        public long CurrentScriptVersion { get; set; } = 7;
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public string? LastLog { get; private set; }
@@ -518,7 +479,6 @@ public sealed class HandySyncSessionBoundaryTests
         public string? LastLog { get; private set; }
         public Func<HandyApiClient, Task> RestoreScript { get; init; } = _ => Task.CompletedTask;
         public string MpvPipe => "test-pipe";
-        public bool HasScript => true;
         public bool IsPlaybackClosing => false;
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }
         public void OnMpvDisconnected(MpvSession session) { }

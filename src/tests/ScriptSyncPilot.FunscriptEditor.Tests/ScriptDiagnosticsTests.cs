@@ -211,6 +211,8 @@ public sealed class ScriptDiagnosticsTests
         var oldApp = Path.GetFileName(Path.GetDirectoryName(AppLog.FilePath)!);
         AppLog.Init("ScriptSyncPilot-diagnostics-test-" + Guid.NewGuid().ToString("N"));
         var logPath = AppLog.FilePath;
+        var scriptPath = Path.GetTempFileName();
+        File.WriteAllText(scriptPath, "{\"actions\":[{\"at\":0,\"pos\":50}]}");
         try
         {
             var replacing = false;
@@ -243,13 +245,12 @@ public sealed class ScriptDiagnosticsTests
             form.SessionController.ReplaceHandyClient(client);
             var script = new Funscript();
             form.SessionController.SelectScript(script, "");
-            Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(form, client));
+            Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(client));
             Assert.IsTrue(ReferenceEquals(client, form.SessionController.InstalledScriptClient));
 
-            form.SessionController.SelectScript(new Funscript(), "");
+            form.SessionController.CompleteDevicePreparation();
             replacing = true;
-            var replacement = (Task)form.GetType().GetMethod("ReSetupScriptAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null)!;
+            var replacement = form.SessionController.LoadScript(scriptPath)!.SetupCompletion;
             Complete(replacement);
             var visible = GetField<TextBox>(form, "_log").Text;
             var persistent = File.ReadAllText(logPath);
@@ -266,6 +267,7 @@ public sealed class ScriptDiagnosticsTests
         }
         finally
         {
+            File.Delete(scriptPath);
             AppLog.Init(oldApp);
             if (File.Exists(logPath)) File.Delete(logPath);
             var directory = Path.GetDirectoryName(logPath)!;

@@ -194,3 +194,14 @@ Adjacent regression fixtures without a host/form workflow dependency include Han
 - Retain semantic assertions when migrating tests. Remove assertions that merely prove a fake host setter or unused publisher works; replace them with the corresponding production command/state behavior.
 - Characterization still needs to run: disconnected editing, status/readiness timing during setup/failure, and save retry. Static inspection shows both sliders are re-enabled by disconnect presentation, but this inventory is not runtime evidence for every transition.
 - The build/test baseline and VERIFICATION.md remain separate pending M1 work. No tests, hardware trials or player trials were run for this documentation-only inventory.
+
+
+## M3.2 migration update — 2026-12-15
+
+The tables above record the pre-change inventory. Script workflow ownership has now moved:
+
+- HandySyncScriptWorkflow owns selected script/path/revision, parsing/validation, installation and replacement. The controller forwards LoadScript and installation commands and supplies its existing dispatch, device gate, current-client checks, lifetime, shared playback handler and teardown. No second resource owner was introduced.
+- MainForm.LoadScript remains solely to apply the accepted path and waveform (M3.3); MainForm.ReSetupScriptAsync is removed. Startup, Browse and both drop surfaces still enter through this adapter and the same session command. Connection orchestration and playback stop/restore adapters remain for M4/M5.
+- IHandyConnectionHost no longer supplies Script/ScriptVersion; IHandySyncSessionHost no longer supplies Script; IHandyPlaybackHost no longer supplies HasScript. Admission/installation reads session selection directly. Tests use session selection rather than these removed host properties.
+- Setup-ordering and safe-diagnostics integration tests now await LoadScript(...).SetupCompletion instead of reflecting the removed private replacement method. The old static host-script identity/continuation tests are removed; real workflow cases cover latest-selection installation, cancellation and stale-client results.
+- Five new headless workflow cases cover out-of-order parsing, shared replacement completion/latest revision, upload failure, disconnect and client replacement during an upload that ignores cancellation. Existing late failed resume/newer synchronization coverage remains active.

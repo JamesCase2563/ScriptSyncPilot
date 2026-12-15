@@ -31,7 +31,7 @@ public sealed class FunscriptFileDropTests
             Assert.AreEqual(DragDropEffects.Copy, RaiseDrag(target, "OnDragEnter", data).Effect);
             Assert.AreEqual(DragDropEffects.Copy, RaiseDrag(target, "OnDragOver", data).Effect);
             RaiseDrag(target, "OnDragDrop", data);
-            Assert.AreEqual(2, ((IHandySyncSessionHost)main).Script!.Actions.Count);
+            Assert.AreEqual(2, main.SessionController.SelectedScript!.Actions.Count);
             Assert.AreEqual(1L, controller.ScriptVersion);
             Assert.AreSame(controller, main.SessionController);
             Assert.AreEqual(minimalMode, main.IsMinimalMode);
@@ -64,7 +64,7 @@ public sealed class FunscriptFileDropTests
                 Assert.AreEqual(DragDropEffects.None, RaiseDrag(main.MinimalView!, "OnDragEnter", data).Effect);
                 RaiseDrag(main.MinimalView!, "OnDragDrop", data);
             }
-            Assert.IsNull(((IHandySyncSessionHost)main).Script);
+            Assert.IsNull(main.SessionController.SelectedScript);
             Assert.AreEqual(0L, main.SessionController.ScriptVersion);
         }
         finally { File.Delete(path); }
@@ -82,10 +82,10 @@ public sealed class FunscriptFileDropTests
             File.WriteAllText(path, "{\"actions\":[{\"at\":0,\"pos\":50}]}");
             var data = new DataObject(DataFormats.FileDrop, new[] { path });
             RaiseDrag(main, "OnDragDrop", data);
-            var script = ((IHandySyncSessionHost)main).Script;
+            var script = main.SessionController.SelectedScript;
             File.WriteAllText(path, "not JSON");
             RaiseDrag(main, "OnDragDrop", data);
-            Assert.AreSame(script, ((IHandySyncSessionHost)main).Script);
+            Assert.AreSame(script, main.SessionController.SelectedScript);
             Assert.AreEqual(1L, main.SessionController.ScriptVersion);
             main.SessionController.IsClosing = true;
             Assert.AreEqual(DragDropEffects.None, RaiseDrag(main, "OnDragEnter", data).Effect);

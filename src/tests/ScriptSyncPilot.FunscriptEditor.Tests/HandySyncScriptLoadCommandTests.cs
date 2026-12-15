@@ -30,7 +30,7 @@ public sealed class HandySyncScriptLoadCommandTests
         Assert.AreSame(result.Script, controller.SelectedScript);
         Assert.AreEqual(files.First, result.Path);
         Assert.AreEqual(1L, result.Version);
-        Assert.IsFalse(result.RequiresDeviceSetup);
+        Assert.IsTrue(result.SetupCompletion.IsCompletedSuccessfully);
         Assert.IsTrue(reported);
     }
 
@@ -86,13 +86,15 @@ public sealed class HandySyncScriptLoadCommandTests
     [DataTestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void AcceptedReplacementReportsExistingReadyDeviceAndClearsReadiness(bool ready)
+    public void AcceptedReplacementSchedulesSetupOnlyForReadyDevice(bool ready) => Task.Run(async () =>
     {
         using var files = new Scripts();
         var host = new Host();
         using var controller = Create(host);
         var first = controller.LoadScript(files.First)!;
-        using var client = new HandyApiClient("synthetic-key");
+        using var device = new Handler(_ => "{}");
+        using var hosting = new Handler(_ => "{\"url\":\"https://example.invalid/script.csv\"}");
+        using var client = new HandyApiClient("synthetic-key", device, hostingHandler: hosting);
         controller.ReplaceHandyClient(client);
         if (ready)
         {
@@ -101,15 +103,19 @@ public sealed class HandySyncScriptLoadCommandTests
             controller.CompleteDevicePreparation();
         }
 
+        await controller.DeviceCommandGate.WaitAsync();
         var replacement = controller.LoadScript(files.Second);
 
         Assert.IsNotNull(replacement);
-        Assert.AreEqual(ready, replacement.RequiresDeviceSetup);
+        Assert.AreEqual(!ready, replacement.SetupCompletion.IsCompleted);
         Assert.AreEqual(first.Version + 1, replacement.Version);
         Assert.AreEqual(files.Second, controller.State.Current.ScriptPath);
         Assert.AreSame(client, controller.Handy);
         Assert.IsFalse(controller.PlaybackReady, "Selection cannot retain readiness for the previous installed revision.");
-    }
+        controller.DeviceCommandGate.Release();
+        await replacement.SetupCompletion.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.AreEqual(ready, controller.PlaybackReady);
+    }).GetAwaiter().GetResult();
 
     [STATestMethod]
     [DataRow("startup")]
@@ -145,10 +151,14 @@ public sealed class HandySyncScriptLoadCommandTests
         }
         public void Dispose() { File.Delete(First); File.Delete(Second); }
     }
+    private sealed class Handler(Func<HttpRequestMessage, string> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(respond(request)) });
+    }
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public Funscript? Script => null;
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public Action<string>? OnLog { get; set; }

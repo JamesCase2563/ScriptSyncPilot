@@ -265,3 +265,33 @@ git diff --check
 ```
 
 All runs passed on their first attempt; no retry or test-expectation weakening was needed. Reports remain local under Git-ignored `artifacts/issue-86-script-load/`. Common source/tests did not change and its test suite was not rerun for this subtask; the full solution build included that test project. No manual player/device trial was performed. This completes M3.1 only, not the rest of M3.
+
+
+## M3.2 — Focused script workflow and replacement ownership (2026-12-15)
+
+Implemented on `issue/86-complete-handysync-session-extraction`, starting from `e7c903d` (M3.1). HandySyncScriptWorkflow now owns file parsing/validation, selected script/path/revision, version-aware installation and replacement orchestration. It uses the existing session dispatcher, current client, device-command gate, cancellation lifetime, playback-command generation and disconnect teardown. MainForm.ReSetupScriptAsync is removed; MainForm.LoadScript only applies the accepted path/waveform and rejects an already superseded result. Script state no longer comes from connection, playback or session host inputs. Read-only waveform publication and removal of its remaining form adapter are still M3.3/later M3 work.
+
+A ready-client replacement starts automatically from LoadScript and exposes SetupCompletion. Later selections on that client share the replacement task; the installation loop rejects an obsolete upload, stops an obsolete setup and installs the latest revision. Readiness is committed only for the current client and installed selected version. Resume uses the existing controller playback handler. A failed upload/setup retains the newly selected script while using session-owned teardown; a stale failure cannot disconnect a newer client. Connection preparation and detach restoration reuse the same installation workflow without reading script state through a form.
+
+Five new headless cases cover older parsing completing after a newer request, shared replacement/latest selection during upload, failed replacement, disconnect during replacement and replacement-client rejection after a noncooperative upload fails. Existing upload/setup ordering, safe diagnostics, lifetime cancellation, startup/Browse/drop wiring, file rejection/retention, detach readiness and late failed resume after a newer synchronization command remain covered. The two former static host-script identity/continuation tests were removed in favor of exercising real installation behavior. Total application cases increased from 424 to 427.
+
+| Check | Actual result |
+| --- | --- |
+| New headless workflow fixture (initial isolated run) | 5 passed; 0 failed/skipped; 90 ms |
+| Final solution build | Passed; 0 warnings, 0 errors; 1.58 s |
+| Complete application suite | 427 passed; 0 failed/skipped; 19 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| git diff --check | Passed |
+
+Commands for the final checks, from repository root:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-script-workflow
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-script-workflow
+git diff --check
+```
+
+Intermediate results: the first focused run stalled in the newly asynchronous load-command fixture because it inherited a WinForms synchronization context without a message pump. Interrupting the runner left its testhost holding the test DLL, causing two attempted builds to fail with MSB3027/MSB3021; the identified testhost was stopped. Hang-diagnostic reruns then identified the new parsing test inheriting the same context, and a temporary message-pumping fix leaking context into an existing queued-playback test. The final headless cases run on worker threads, without changing production synchronization behavior or weakening assertions. Four focused runs were aborted (one manually, three by hang diagnostics); the subsequent full application run completed normally. During removal of the obsolete host Script property, one build also reported nine expected unmigrated test references; those callers now read session selection and the final build is clean.
+
+Final TRX reports remain local under Git-ignored `artifacts/issue-86-script-workflow/`. No manual mpv/device trial was performed; fake transports verify ordering/state and do not establish physical hardware behavior. This completes M3.2 only; the remaining M3 checklist stays open.

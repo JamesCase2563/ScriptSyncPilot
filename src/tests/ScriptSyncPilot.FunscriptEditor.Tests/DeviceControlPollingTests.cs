@@ -593,13 +593,13 @@ public sealed class DeviceControlPollingTests
         Assert.IsTrue(deviceGate.Wait(0));
 
         using var queuedCancellation = new CancellationTokenSource();
-        var queued = form.SessionController.EnsureCurrentScriptInstalledAsync(form, client, queuedCancellation.Token);
+        var queued = form.SessionController.EnsureCurrentScriptInstalledAsync(client, queuedCancellation.Token);
         Assert.IsFalse(queued.IsCompleted);
         queuedCancellation.Cancel();
         PumpUntil(() => queued.IsCompleted, TimeSpan.FromSeconds(2));
         Assert.IsTrue(queued.IsCanceled);
 
-        var alreadyCanceled = form.SessionController.EnsureCurrentScriptInstalledAsync(form, client, new CancellationToken(true));
+        var alreadyCanceled = form.SessionController.EnsureCurrentScriptInstalledAsync(client, new CancellationToken(true));
         PumpUntil(() => alreadyCanceled.IsCompleted, TimeSpan.FromSeconds(2));
         Assert.IsTrue(alreadyCanceled.IsCanceled);
 

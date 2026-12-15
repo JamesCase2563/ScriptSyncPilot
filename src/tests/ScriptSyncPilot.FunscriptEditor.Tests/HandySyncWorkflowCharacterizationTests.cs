@@ -98,14 +98,14 @@ public sealed class HandySyncWorkflowCharacterizationTests
             using var form = CreateForm();
             _ = form.Handle;
             form.OpenDroppedScript(original);
-            var selected = ((IHandySyncSessionHost)form).Script;
+            var selected = form.SessionController.SelectedScript;
             if (failure == "missing") File.Delete(candidate);
             else File.WriteAllText(candidate, failure == "empty" ? "{\"actions\":[]}" : "not JSON");
 
             form.OpenDroppedScript(candidate);
             Application.DoEvents();
 
-            Assert.AreSame(selected, ((IHandySyncSessionHost)form).Script);
+            Assert.AreSame(selected, form.SessionController.SelectedScript);
             Assert.AreEqual(original, Field<TextBox>(form, "_scriptPathBox").Text);
             Assert.AreEqual(1L, form.SessionController.ScriptVersion);
             StringAssert.Contains(Field<TextBox>(form, "_log").Text, "Could not load script.");
@@ -153,7 +153,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
             using var form = CreateForm();
             _ = form.Handle;
             form.OpenDroppedScript(original);
-            var previous = ((IHandySyncSessionHost)form).Script;
+            var previous = form.SessionController.SelectedScript;
             form.SessionController.ReplaceHandyClient(client);
             form.SessionController.InstalledScriptClient = client;
             form.SessionController.InstalledScriptVersion = form.SessionController.ScriptVersion;
@@ -163,7 +163,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
             PumpUntil(() => form.SessionController.Handy is null && !form.SessionController.HandyDisconnecting);
             Application.DoEvents();
 
-            Assert.AreNotSame(previous, ((IHandySyncSessionHost)form).Script);
+            Assert.AreNotSame(previous, form.SessionController.SelectedScript);
             Assert.AreEqual(candidate, Field<TextBox>(form, "_scriptPathBox").Text);
             Assert.AreEqual(2L, form.SessionController.ScriptVersion);
             Assert.IsFalse(form.SessionController.PlaybackReady);

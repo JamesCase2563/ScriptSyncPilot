@@ -532,10 +532,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             }
             if (!_sessionState.Current.HasScript) return;
 
-            SessionController.CompleteDevicePreparation();
-
-            if (SessionController.Mpv is { IsPaused: false } session)
-                await SessionController.HandleMpvPauseChangedAsync(this, session, false);
+            var installedVersion = SessionController.ScriptVersion;
+            if (!SessionController.CompleteDevicePreparation(client)) return;
+            await SessionController.ResumeAfterScriptSetupAsync(client, installedVersion);
         }
         catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {

@@ -214,3 +214,11 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - ScriptWaveformControl.SetScript is replaced by SetWaveform; it retains no Funscript reference. Applying the same snapshot does not reset the playhead or recalculate the fit. Painting, column aggregation, media axis, mouse input and speed-color presentation remain in the control.
 - Load/startup/error/setup-ordering tests call the session command rather than reflecting the removed adapter. Five new snapshot cases cover collection immutability/detachment, payload reuse and replacement, hidden/late views, MainForm stale/unchanged rendering, and control draw/seek/color behavior.
 - Playback position/duration callbacks and stop/restore host callbacks retain their previous boundary for later tasks; this task changes selected-script waveform publication only.
+
+
+## M3.4 migration update — 2026-12-15
+
+- HandySyncScriptWorkflow retains the installation loop, latest-selection coalescing and stale-client rejection. Setup completion now rechecks cancellation before the guarded installation-record commit.
+- MainForm's remaining connection orchestration calls CompleteDevicePreparation with its captured client, checks readiness admission, then uses the same client/version-bound session resume helper as script replacement. It no longer independently selects a client/session for the post-setup resume.
+- Play/pause, seek and synchronization commands carry selected revision through gate waits and completion. ReportPlaybackFailure checks revision, session/client identity and shared command generation in the state commit; there is no second playback counter or failure policy.
+- Twelve new HandySyncScriptSafetyTests cases exercise selection changes during setup (success/failure), stale setup success/failure after client replacement, cancellation, stale resume admission/gate waits and late resume/seek/sync failures against newer work. Existing form connection/replacement shared-generation and detach-restoration regressions remain active.

@@ -102,7 +102,8 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 if (!IsSelected(script, selected.Version)) continue;
 
                 await client.HsspSetupAsync(url, token);
-                if (!session.RecordInstalledScript(client, selected.Version)) return;
+                token.ThrowIfCancellationRequested();
+                if (!session.RecordInstalledScript(client, selected.Version, token)) return;
                 session.Host.Log("HSSP setup complete.");
                 token.ThrowIfCancellationRequested();
                 if (IsSelected(script, selected.Version)) return;
@@ -129,7 +130,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 });
                 if (installed < 0) break;
                 if (installed == 0) continue;
-                await session.ResumeAfterScriptSetupAsync();
+                await session.ResumeAfterScriptSetupAsync(client, installed);
                 var finished = session.ReadScriptState(() =>
                 {
                     if (session.IsCurrentHandyClient(client) && Version != installed) return false;

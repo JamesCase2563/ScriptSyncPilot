@@ -331,3 +331,35 @@ git diff --check
 ```
 
 All M3.3 build/test runs passed on their first attempt. TRX reports remain local under Git-ignored `artifacts/issue-86-waveform/`. Common source/tests are unchanged and were not rerun for this subtask; their 100-case passing result is recorded under M3.2, and the full solution build includes the Common test project. No manual mpv/device trial was performed. This completes M3.3; the remaining M3 checklist stays open.
+
+
+## M3.4 — Installation, readiness and shared-generation resume safety (2026-12-15)
+
+Implemented on `issue/86-complete-handysync-session-extraction`, starting from `dbea567` (M3.3). The existing installation loop already followed selection changes across upload/setup and rejected obsolete clients. This task closes completion gaps and verifies those ordering guarantees:
+
+- Setup completion rechecks cancellation before recording installation. The installation commit validates current client, lifecycle and cancellation, so a canceled/obsolete completion cannot establish the selected installation. Older successful setup versions remain distinguishable from the selected version and are stopped/replaced by the loop.
+- CompleteDevicePreparation validates the expected client and installed selected version in its commit. A stale client cannot modify preparation/readiness/status. A version mismatch keeps readiness false and reports "Handy connected; script not ready", rather than claiming "Handy ready". MainForm checks the completion result.
+- Both connection and script replacement resume call the same session helper with the setup client/version. Admission and post-gate checks reject a different client/revision, and pause/rate are still read after the gate opens. Play/pause, seek and synchronization observations retain the selected revision through asynchronous completion.
+- Playback failure admission checks session/client identity, selected revision and the shared playback-command generation inside the state commit. An old failed command cannot clear readiness for a newly installed revision, and an older failed resume cannot suppress a newer queued synchronization command. No new gate, timer, resource owner or playback generation was introduced.
+
+Twelve new headless HandySyncScriptSafetyTests cases cover selection during setup with latest-setup success/failure; old-client setup success/failure after a ready replacement client is installed; canceled setup; stale resume version/client admission and version change during its gate wait; an old failed resume after a newer queued sync; and late play/seek/sync failure after a newer script installation. These cases use controlled fake transports and awaitable signals, without MainForm or a UI message pump. Existing upload/setup ordering, detach installation-readiness, pause/rate gate checks, disconnect/cancellation and form connection/replacement generation regressions remain active.
+
+| Check | Actual result |
+| --- | --- |
+| Initial focused safety/workflow/setup/boundary run | 51 passed; 0 failed/skipped; 581 ms (included the first 10 new safety cases) |
+| Final headless safety fixture | 12 passed; 0 failed/skipped; 106 ms |
+| Final solution build | Passed; 0 warnings, 0 errors; 0.55 s |
+| Complete application suite, final source | 444 passed; 0 failed/skipped; 20 s |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandySyncSessionBoundaryTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=script-safety-focused.trx" --results-directory artifacts/issue-86-script-safety
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncScriptSafetyTests --logger "trx;LogFileName=safety-final.trx" --results-directory artifacts/issue-86-script-safety
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-script-safety
+git diff --check
+```
+
+All M3.4 runs passed. Two intermediate full application runs passed 442 cases before the final source audit extended the guards/tests; the last run passed all 444. Reports remain local under Git-ignored `artifacts/issue-86-script-safety/`. Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed; transport tests establish ordering/state rather than physical device behavior. This completes M3.4 only. Remaining host cleanup and the final M3 verification checklist remain open.

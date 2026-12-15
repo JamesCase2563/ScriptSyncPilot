@@ -146,13 +146,13 @@ internal sealed class HandySyncSessionController : IDisposable
         PublishViewStateCore();
         return result;
     });
-    internal bool RecordInstalledScript(HandyApiClient client, long version) => CommitDeviceState(client, () =>
+    internal bool RecordInstalledScript(HandyApiClient client, long version, CancellationToken token) => CommitDeviceState(client, () =>
     {
         _installedScriptClient = client;
         _installedScriptVersion = version;
-    });
-    internal Task ResumeAfterScriptSetupAsync() => Mpv is { IsPaused: false } session
-        ? HandleMpvPauseChangedAsync(PlaybackHost, session, false) : Task.CompletedTask;
+    }, () => CanLoadScript && !token.IsCancellationRequested);
+    internal Task ResumeAfterScriptSetupAsync(HandyApiClient client, long version) => Mpv is { IsPaused: false } session
+        ? HandleMpvPauseChangedAsync(PlaybackHost, session, false, client, version) : Task.CompletedTask;
     internal Task DisconnectAfterScriptFailureAsync(HandyApiClient client) => IsCurrentHandyClient(client)
         ? DisconnectDeviceAsync(new ScriptDisconnectHost(this), _scriptFailureDrainTimeout, TimeSpan.FromSeconds(2)) : Task.CompletedTask;
     internal void ReportDeviceStopFailure(Exception error) => Host.Log(error is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException
@@ -161,11 +161,15 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public void SetPlaybackReady(bool ready) => CommitState(() => _ready = ready);
     public void SetAttachmentObserved(bool attached) => CommitState(() => _attached = attached);
-    public void CompleteDevicePreparation() => CommitState(() =>
+    public bool CompleteDevicePreparation(HandyApiClient? expectedClient = null) => CommitScriptState(() =>
     {
+        var client = expectedClient ?? Handy;
+        if (!CanLoadScript || !IsCurrentHandyClient(client)) return false;
         _devicePrepared = true;
-        _ready = true;
-        _status = Mpv is null ? "Handy ready" : "Playing";
+        _ready = SelectedScript is not null && ReferenceEquals(_installedScriptClient, client)
+            && _installedScriptVersion == ScriptVersion;
+        _status = _ready ? (Mpv is null ? "Handy ready" : "Playing") : "Handy connected; script not ready";
+        return _ready;
     });
     public void SetControlAvailability(bool offset, bool stroke) => CommitState(() =>
     {
@@ -816,21 +820,22 @@ internal sealed class HandySyncSessionController : IDisposable
         _sincePositionUpdate.Restart();
         var client = Handy;
         if (!PlaybackReady || client is null || session.Speed != 1.0 || !isSeek || session.IsPaused) return;
+        var scriptVersion = ScriptVersion;
         var generation = Interlocked.Increment(ref _playbackCommandGeneration);
         try
         {
             await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
             try
             {
-                if (!IsCurrentPlaybackContext(session, client, host)
+                if (!IsCurrentPlaybackContext(session, client, host, scriptVersion)
                     || session.IsPaused || session.Speed != 1.0) return;
                 await client.HsspPlayAsync(host.DeviceTimeMs(position), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
             finally { ReleaseDeviceCommandGate(client); }
-            if (IsCurrentPlaybackContext(session, client, host)) host.Log($"Seek detected, resynced at {position:F1}s.");
+            if (IsCurrentPlaybackContext(session, client, host, scriptVersion)) host.Log($"Seek detected, resynced at {position:F1}s.");
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
-        { ReportPlaybackFailure(host, session, client, "Resync failed", ex, generation); }
+        { ReportPlaybackFailure(host, session, client, "Resync failed", ex, generation, scriptVersion); }
     }
 
     public Task HandleMpvSpeedChangedAsync(IHandyPlaybackHost host, MpvSession session) =>
@@ -841,38 +846,43 @@ internal sealed class HandySyncSessionController : IDisposable
         var client = Handy;
         var session = Mpv;
         if (!PlaybackReady || client is null || session is not { IsPaused: false, Speed: 1.0 }) return;
+        var scriptVersion = ScriptVersion;
         var generation = Interlocked.Increment(ref _playbackCommandGeneration);
         try
         {
             await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
             try
             {
-                if (!IsCurrentPlaybackContext(session, client, host)
+                if (!IsCurrentPlaybackContext(session, client, host, scriptVersion)
                     || session.IsPaused || session.Speed != 1.0) return;
                 await client.HsspSyncTimeAsync(host.DeviceTimeMs(session.PositionSeconds), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
             }
             finally { ReleaseDeviceCommandGate(client); }
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
-        { ReportPlaybackFailure(host, session, client, "Synchronization failed", ex, generation); }
+        { ReportPlaybackFailure(host, session, client, "Synchronization failed", ex, generation, scriptVersion); }
     }
 
     private readonly Stopwatch _sincePositionUpdate = Stopwatch.StartNew();
     private double _lastKnownPosition;
 
-    internal bool ReportPlaybackFailure(IHandyPlaybackHost host, MpvSession session, HandyApiClient client, string prefix, Exception error, long generation)
+    internal bool ReportPlaybackFailure(IHandyPlaybackHost host, MpvSession session, HandyApiClient client, string prefix, Exception error, long generation,
+        long? scriptVersion = null)
     {
-        if (!IsCurrentPlaybackContext(session, client, host) || generation != Volatile.Read(ref _playbackCommandGeneration)) return false;
-        if (error is HandyApiRequestCanceledException { IsLifecycleCancellation: true }
-            || (LifetimeCts.IsCancellationRequested && error is OperationCanceledException and not HandyApiTimeoutException))
-            return false;
-        CommitState(() =>
+        var reported = CommitScriptState(() =>
         {
+            if (!IsCurrentPlaybackContext(session, client, host) || generation != Volatile.Read(ref _playbackCommandGeneration)
+                || scriptVersion is { } version && version != ScriptVersion) return false;
+            if (error is HandyApiRequestCanceledException { IsLifecycleCancellation: true }
+                || (LifetimeCts.IsCancellationRequested && error is OperationCanceledException and not HandyApiTimeoutException))
+                return false;
             _ready = false;
             _status = error is HandyApiTimeoutException ? "Handy request timed out; device state is unknown"
                 : error is HandyApiRequestCanceledException ? "Handy command canceled; device state is unknown"
                 : "Handy command failed; device state is unknown";
+            return true;
         });
+        if (!reported) return false;
         SyncTimer.Stop();
         host.Log($"{prefix}: {error.Message}");
         return true;
@@ -915,42 +925,46 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
-    internal async Task HandleMpvPauseChangedAsync(IHandyPlaybackHost host, MpvSession session, bool paused)
+    internal async Task HandleMpvPauseChangedAsync(IHandyPlaybackHost host, MpvSession session, bool paused,
+        HandyApiClient? expectedClient = null, long? expectedScriptVersion = null)
     {
         if (IsClosing || !ReferenceEquals(Mpv, session)) return;
+        var scriptVersion = expectedScriptVersion ?? ScriptVersion;
+        if (scriptVersion != ScriptVersion || expectedClient is not null && !ReferenceEquals(Handy, expectedClient)) return;
         PublishViewState();
 
-        var client = Handy;
+        var client = expectedClient ?? Handy;
         if (!PlaybackReady || client is null)
         {
             SetStatus(session.IsPaused ? "Video paused (Handy not ready)" : "Video playing (Handy not ready)");
             return;
         }
+        bool IsCurrentCommand() => IsCurrentPlaybackContext(session, client, host, scriptVersion);
         var generation = Interlocked.Increment(ref _playbackCommandGeneration);
         try
         {
             await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
             try
             {
-                if (!IsCurrentPlaybackContext(session, client, host)) return;
+                if (!IsCurrentCommand()) return;
                 if (session.Speed != 1.0)
                 {
                     await client.HsspStopAsync(LifetimeCts.Token);
-                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    if (!IsCurrentCommand()) return;
                     SetStatus("Sync suspended: requires 1x playback");
                     host.Log("Device synchronization suspended: mpv playback speed must be confirmed at 1x. Restore 1x to resume.");
                 }
                 else if (session.IsPaused)
                 {
                     await client.HsspStopAsync(LifetimeCts.Token);
-                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    if (!IsCurrentCommand()) return;
                     SetStatus("Paused");
                     host.Log("Playback paused; device stopped.");
                 }
                 else
                 {
                     await client.HsspPlayAsync(host.DeviceTimeMs(session.PositionSeconds), host.EstimatedServerTimeMs(), ct: LifetimeCts.Token);
-                    if (!IsCurrentPlaybackContext(session, client, host)) return;
+                    if (!IsCurrentCommand()) return;
                     SetStatus("Playing");
                     host.Log("Playback resumed; device started.");
                 }
@@ -959,14 +973,15 @@ internal sealed class HandySyncSessionController : IDisposable
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {
-            if (ReportPlaybackFailure(host, session, client, "Play/stop failed", ex, generation)
+            if (ReportPlaybackFailure(host, session, client, "Play/stop failed", ex, generation, scriptVersion)
                 && ex is not HandyApiTimeoutException && session.Speed != 1.0)
                 SetStatus("Device stop failed: pause mpv and disconnect Handy");
         }
     }
 
-    internal bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client, IHandyPlaybackHost host) =>
-        ReferenceEquals(Mpv, session) && PlaybackReady && ReferenceEquals(Handy, client);
+    internal bool IsCurrentPlaybackContext(MpvSession session, HandyApiClient client, IHandyPlaybackHost host, long? scriptVersion = null) =>
+        ReferenceEquals(Mpv, session) && PlaybackReady && ReferenceEquals(Handy, client)
+        && (scriptVersion is null || scriptVersion == ScriptVersion);
     public async Task DetachMpvAsync(IHandyPlaybackHost host, bool stopDevice = true)
     {
         ArgumentNullException.ThrowIfNull(host);

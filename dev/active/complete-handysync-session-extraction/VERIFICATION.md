@@ -295,3 +295,39 @@ git diff --check
 Intermediate results: the first focused run stalled in the newly asynchronous load-command fixture because it inherited a WinForms synchronization context without a message pump. Interrupting the runner left its testhost holding the test DLL, causing two attempted builds to fail with MSB3027/MSB3021; the identified testhost was stopped. Hang-diagnostic reruns then identified the new parsing test inheriting the same context, and a temporary message-pumping fix leaking context into an existing queued-playback test. The final headless cases run on worker threads, without changing production synchronization behavior or weakening assertions. Four focused runs were aborted (one manually, three by hang diagnostics); the subsequent full application run completed normally. During removal of the obsolete host Script property, one build also reported nine expected unmigrated test references; those callers now read session selection and the final build is clean.
 
 Final TRX reports remain local under Git-ignored `artifacts/issue-86-script-workflow/`. No manual mpv/device trial was performed; fake transports verify ordering/state and do not establish physical hardware behavior. This completes M3.2 only; the remaining M3 checklist stays open.
+
+
+## M3.3 — Read-only waveform publication (2026-12-15)
+
+Implemented on `issue/86-complete-handysync-session-extraction`, starting from `036cc5a` (M3.2). HandySyncWaveformData owns a detached, array-backed read-only action collection with immutable value-type elements, script duration and fitted speed range. Candidate preparation/copying/fitting runs outside the short dispatch commit. A successful selection commits one payload with path/revision; subsequent projections and view attachments reuse it. Invalid or obsolete candidates cannot replace the selected payload.
+
+MainForm renders the published path/waveform through the existing ordered snapshot/revision guard. Its private LoadScript adapter is removed; startup and chosen Browse paths now invoke the session command directly, while OpenDroppedScript retains lifecycle input filtering for both drop surfaces. HandySyncScriptLoadResult no longer exposes the mutable script. The speed-color preferences dialog consumes snapshot values too. ScriptWaveformControl retains no Funscript reference: SetWaveform accepts the read-only payload and ignores the same instance. Drawing, width-dependent min/max and speed aggregation, preferences, media-duration axis, playhead and mouse seeking remain in the view. Playback position/duration delivery and the playback host restoration adapter remain unchanged for later tasks.
+
+Five new HandySyncWaveformSnapshotTests cases cover:
+
+- Action collection rejects mutation, cannot change the selected script, and remains stable if the source script changes after copying; duration and fitted range match the copied values.
+- Status/value/projection updates and rejected loads retain the same payload; a newly accepted revision gets a fresh payload even for equal action values.
+- Hidden and late-attached views share the selected payload without another copy.
+- MainForm renders selection without a form load adapter, retains playhead across unrelated snapshots, resets it on a new selection, and rejects an older path/waveform revision.
+- The control draws nonempty/empty snapshots, uses media duration when known, falls back to script duration for seeking, preserves playhead for the same payload and retains manual/fitted speed-color behavior.
+
+Existing waveform column/color tests, queued-dispatch ordering, startup/Browse/drop wiring, load rejection, replacement setup ordering and the complete application suite remain active. Migrated tests call the session command rather than reflecting the removed form method.
+
+| Check | Actual result |
+| --- | --- |
+| Focused waveform/load/drop/setup/dispatch cases | 40 passed; 0 failed/skipped; 1 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 0.63 s |
+| Complete application suite | 432 passed; 0 failed/skipped; 19 s |
+| git diff --check / changed local documentation links | Passed |
+| HandySync form/control mutable-script source search | No SelectedScript reads in either form; no Funscript reference or SetScript method in ScriptWaveformControl |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncWaveform|FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~FunscriptFileDropTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandySyncDispatchTests" --logger "trx;LogFileName=waveform-focused.trx" --results-directory artifacts/issue-86-waveform --blame-hang-timeout 30s --blame-hang-dump-type none
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-waveform
+git diff --check
+```
+
+All M3.3 build/test runs passed on their first attempt. TRX reports remain local under Git-ignored `artifacts/issue-86-waveform/`. Common source/tests are unchanged and were not rerun for this subtask; their 100-case passing result is recorded under M3.2, and the full solution build includes the Common test project. No manual mpv/device trial was performed. This completes M3.3; the remaining M3 checklist stays open.

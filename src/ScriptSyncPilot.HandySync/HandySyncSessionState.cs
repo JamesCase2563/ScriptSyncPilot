@@ -15,6 +15,7 @@ internal sealed record HandySyncSessionViewState(
     public bool HasScript { get; init; }
     public string ScriptPath { get; init; } = "";
     public long ScriptVersion { get; init; }
+    public HandySyncWaveformData? Waveform { get; init; }
     public bool CanConnect { get; init; }
     public bool CanDisconnect { get; init; }
     public bool CanAttach { get; init; }

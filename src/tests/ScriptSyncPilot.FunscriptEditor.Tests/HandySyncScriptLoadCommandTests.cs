@@ -27,7 +27,7 @@ public sealed class HandySyncScriptLoadCommandTests
         var result = controller.LoadScript(files.First);
 
         Assert.IsNotNull(result);
-        Assert.AreSame(result.Script, controller.SelectedScript);
+        CollectionAssert.AreEqual(controller.SelectedScript!.Actions.ToArray(), controller.State.Current.Waveform!.Actions.ToArray());
         Assert.AreEqual(files.First, result.Path);
         Assert.AreEqual(1L, result.Version);
         Assert.IsTrue(result.SetupCompletion.IsCompletedSuccessfully);
@@ -51,7 +51,7 @@ public sealed class HandySyncScriptLoadCommandTests
 
         Assert.IsNull(controller.LoadScript(files.Second));
 
-        Assert.AreSame(first.Script, controller.SelectedScript);
+        Assert.AreSame(before.Waveform, controller.State.Current.Waveform);
         Assert.AreSame(before, controller.State.Current);
         Assert.AreEqual(first.Path, controller.SelectedScriptPath);
         Assert.AreEqual(first.Version, controller.ScriptVersion);
@@ -79,7 +79,7 @@ public sealed class HandySyncScriptLoadCommandTests
         Assert.IsNull(controller.LoadScript(files.Second));
 
         Assert.AreSame(before, controller.State.Current);
-        Assert.AreSame(first.Script, controller.SelectedScript);
+        Assert.AreSame(before.Waveform, controller.State.Current.Waveform);
         Assert.AreEqual(0, host.Messages.Count);
     }
 
@@ -120,21 +120,21 @@ public sealed class HandySyncScriptLoadCommandTests
     [STATestMethod]
     [DataRow("startup")]
     [DataRow("browse-adapter")]
-    public void StartupAndChosenBrowsePathUseTheSessionSelectionAndExistingWaveformAdapter(string input)
+    public void StartupAndChosenBrowsePathRenderThePublishedWaveform(string input)
     {
         using var files = new Scripts();
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { LastScriptPath = input == "startup" ? files.First : "" },
             _ => throw new AssertFailedException("No device connection expected."), _ => { });
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         if (input == "browse-adapter")
-            form.GetType().GetMethod("LoadScript", flags)!.Invoke(form, [files.First]);
+            form.SessionController.LoadScript(files.First);
 
         Assert.AreEqual(1L, form.SessionController.ScriptVersion);
         Assert.AreEqual(files.First, form.SessionController.State.Current.ScriptPath);
         var path = (TextBox)form.GetType().GetField("_scriptPathBox", flags)!.GetValue(form)!;
         var waveform = (ScriptWaveformControl)form.GetType().GetField("_waveform", flags)!.GetValue(form)!;
         Assert.AreEqual(files.First, path.Text);
-        Assert.AreSame(form.SessionController.SelectedScript, waveform.GetType().GetField("_script", flags)!.GetValue(waveform));
+        Assert.AreSame(form.SessionController.State.Current.Waveform, waveform.GetType().GetField("_waveform", flags)!.GetValue(waveform));
     }
 
     private static HandySyncSessionController Create(Host host) => new(host, new HandySyncSessionState(),

@@ -256,7 +256,7 @@ internal sealed class HandySyncSessionController : IDisposable
             phase == HandySyncConnectionPhase.Connected, _attached && Mpv is { IsPaused: false }, IsClosing, _status)
         {
             ConnectionPhase = phase, IsReady = PlaybackReady, HasScript = SelectedScript is not null,
-            ScriptPath = SelectedScriptPath, ScriptVersion = ScriptVersion,
+            ScriptPath = SelectedScriptPath, ScriptVersion = ScriptVersion, Waveform = _scripts.Waveform,
             OffsetMilliseconds = _offsetMilliseconds, StrokeMinimumPercent = _strokeMinimumPercent, StrokeMaximumPercent = _strokeMaximumPercent,
             OffsetHealth = _offsetHealth, StrokeHealth = _strokeHealth,
             StrokeMinimumMm = StrokeMinAbsolute, StrokeMaximumMm = StrokeMaxAbsolute,

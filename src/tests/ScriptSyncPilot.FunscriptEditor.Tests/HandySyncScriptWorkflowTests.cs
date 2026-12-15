@@ -25,7 +25,7 @@ public sealed class HandySyncScriptWorkflowTests
             var newer = session.LoadScript("newer")!;
             release.Set();
             Assert.IsNull(await older.WaitAsync(TimeSpan.FromSeconds(3)));
-            Assert.AreSame(newer.Script, session.SelectedScript);
+            Assert.AreEqual(newer.Version, session.State.Current.ScriptVersion);
             Assert.AreEqual("newer", session.State.Current.ScriptPath);
             Assert.AreEqual(1L, session.ScriptVersion);
         }

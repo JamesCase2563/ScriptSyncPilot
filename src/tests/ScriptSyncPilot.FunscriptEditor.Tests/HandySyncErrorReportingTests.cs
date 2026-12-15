@@ -62,7 +62,7 @@ public sealed class HandySyncErrorReportingTests
             form.SessionController.SelectScript(currentScript, "");
             _ = form.Handle;
 
-            typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("LoadScript", PrivateInstance)!.Invoke(form, [path]);
+            form.SessionController.LoadScript(path);
             Application.DoEvents();
 
             Assert.AreSame(currentScript, form.SessionController.SelectedScript);

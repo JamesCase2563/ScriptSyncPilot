@@ -87,6 +87,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (IsDisposed || Disposing || state.Revision < _renderedRevision) return;
         _renderedRevision = state.Revision;
         _status.Text = state.Status;
+        _scriptPathBox.Text = state.ScriptPath;
+        _waveform.SetWaveform(state.Waveform);
         _connectButton.Enabled = state.CanConnect;
         _disconnectButton.Enabled = state.CanDisconnect;
         _attachMpvButton.Enabled = state.CanAttach;
@@ -301,7 +303,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _mpvPipeBox.Text = _settings.MpvIpcPipe;
         _scriptPathBox.Text = _settings.LastScriptPath;
         if (_scriptPathBox.Text.Length > 0 && File.Exists(_scriptPathBox.Text))
-            LoadScript(_scriptPathBox.Text);
+            SessionController.LoadScript(_scriptPathBox.Text);
         _offsetSlider.SetValues(Math.Clamp(_settings.DeviceOffsetMs, _offsetSlider.Minimum, _offsetSlider.Maximum), 0);
         var (strokeMin, strokeMax) = DeviceControlLogic.NormalizeStrokeRange(
             _settings.StrokeMinPercent, _settings.StrokeMaxPercent);
@@ -315,7 +317,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             using var dlg = new OpenFileDialog { Filter = "Funscript|*.funscript;*.json|All files|*.*" };
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
-                LoadScript(dlg.FileName);
+                SessionController.LoadScript(dlg.FileName);
             }
         };
         var speedColorsButton = new Button { Text = "Speed colors…", AutoSize = true };
@@ -471,13 +473,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private void ShowSpeedColorPreferences()
     {
+        var waveform = _sessionState.Current.Waveform;
         using var dialog = new SpeedColorPreferencesDialog(
             _waveform.SpeedColoringEnabled,
             _waveform.SpeedScaleMode,
             _waveform.ManualSpeedRange,
-            _waveform.FittedSpeedRange,
-            SessionController.SelectedScript?.Actions ?? [],
-            SessionController.SelectedScript is not null);
+            waveform?.FittedSpeedRange ?? _waveform.FittedSpeedRange,
+            waveform?.Actions ?? [],
+            waveform is not null);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _settings.SpeedColoringEnabled = dialog.ColoringEnabled;
@@ -504,15 +507,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     internal void OpenDroppedScript(string path)
     {
         if (_isClosing || IsDisposed) return;
-        LoadScript(path);
-    }
-
-    private void LoadScript(string path)
-    {
-        var result = SessionController.LoadScript(path);
-        if (result is null || result.Version != SessionController.ScriptVersion) return;
-        _scriptPathBox.Text = result.Path;
-        _waveform.SetScript(result.Script);
+        SessionController.LoadScript(path);
     }
 
     /// <summary>Connects the device and prepares HSSP. Independent of whether a session is running.</summary>
@@ -535,7 +530,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
                 await DisconnectHandyAsync();
                 return;
             }
-            if (SessionController.SelectedScript is null) return;
+            if (!_sessionState.Current.HasScript) return;
 
             SessionController.CompleteDevicePreparation();
 

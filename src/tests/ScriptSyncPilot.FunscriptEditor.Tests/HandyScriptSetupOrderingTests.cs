@@ -55,7 +55,7 @@ public sealed class HandyScriptSetupOrderingTests
         {
             using var form = new HandyForm(new AppSettings { ConnectionKey = "synthetic-key" }, _ => client, _ => { }, _ => { });
             _ = form.Handle;
-            Invoke(form, "LoadScript", scriptPath);
+            form.SessionController.LoadScript(scriptPath);
             form.SessionController.Mpv = session;
             if (workflow == "script-replacement")
             {
@@ -131,7 +131,7 @@ public sealed class HandyScriptSetupOrderingTests
             var setup = form.SessionController.LoadScript(firstScriptPath)!.SetupCompletion;
             PumpUntil(() => firstUploadStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
 
-            Invoke(form, "LoadScript", selectedScriptPath);
+            form.SessionController.LoadScript(selectedScriptPath);
             releaseFirstUpload.TrySetResult();
             PumpUntil(() => setup.IsCompleted, TimeSpan.FromSeconds(5));
             setup.GetAwaiter().GetResult();
@@ -200,7 +200,7 @@ public sealed class HandyScriptSetupOrderingTests
             var setup = form.SessionController.LoadScript(firstScriptPath)!.SetupCompletion;
             PumpUntil(() => firstSetupStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
 
-            Invoke(form, "LoadScript", selectedScriptPath);
+            form.SessionController.LoadScript(selectedScriptPath);
             releaseFirstSetup.TrySetResult();
             PumpUntil(() => setup.IsCompleted, TimeSpan.FromSeconds(5));
             setup.GetAwaiter().GetResult();
@@ -230,7 +230,7 @@ public sealed class HandyScriptSetupOrderingTests
     {
         var form = new HandyForm(new AppSettings(), _ => client, _ => { }, _ => { });
         _ = form.Handle;
-        Invoke(form, "LoadScript", firstScriptPath);
+        form.SessionController.LoadScript(firstScriptPath);
         form.SessionController.ReplaceHandyClient(client);
         form.SessionController.InstalledScriptClient = client;
         form.SessionController.InstalledScriptVersion = form.SessionController.ScriptVersion;
@@ -267,9 +267,6 @@ public sealed class HandyScriptSetupOrderingTests
 
     private static void SetField(object target, string name, object? value) =>
         target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
-
-    private static void Invoke(object target, string method, params object[] arguments) =>
-        target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
 
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
     {

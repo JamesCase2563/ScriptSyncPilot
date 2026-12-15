@@ -205,3 +205,12 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - IHandyConnectionHost no longer supplies Script/ScriptVersion; IHandySyncSessionHost no longer supplies Script; IHandyPlaybackHost no longer supplies HasScript. Admission/installation reads session selection directly. Tests use session selection rather than these removed host properties.
 - Setup-ordering and safe-diagnostics integration tests now await LoadScript(...).SetupCompletion instead of reflecting the removed private replacement method. The old static host-script identity/continuation tests are removed; real workflow cases cover latest-selection installation, cancellation and stale-client results.
 - Five new headless workflow cases cover out-of-order parsing, shared replacement completion/latest revision, upload failure, disconnect and client replacement during an upload that ignores cancellation. Existing late failed resume/newer synchronization coverage remains active.
+
+
+## M3.3 migration update — 2026-12-15
+
+- HandySyncScriptWorkflow prepares a detached HandySyncWaveformData during candidate processing, outside the dispatch commit, then commits it with script/path/revision. Its read-only action collection, duration and fitted speed range are reused across all subsequent snapshots and views for that revision. Load results no longer expose the mutable script.
+- MainForm.LoadScript is removed. Startup and chosen Browse paths call SessionController.LoadScript directly; OpenDroppedScript retains its window-lifecycle guard and forwards both forms' drops to that command. The MainForm snapshot renderer applies path/waveform; the speed-color dialog receives snapshot action values. Neither form reads the selected mutable Funscript.
+- ScriptWaveformControl.SetScript is replaced by SetWaveform; it retains no Funscript reference. Applying the same snapshot does not reset the playhead or recalculate the fit. Painting, column aggregation, media axis, mouse input and speed-color presentation remain in the control.
+- Load/startup/error/setup-ordering tests call the session command rather than reflecting the removed adapter. Five new snapshot cases cover collection immutability/detachment, payload reuse and replacement, hidden/late views, MainForm stale/unchanged rendering, and control draw/seek/color behavior.
+- Playback position/duration callbacks and stop/restore host callbacks retain their previous boundary for later tasks; this task changes selected-script waveform publication only.

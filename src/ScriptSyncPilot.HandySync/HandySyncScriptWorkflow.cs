@@ -8,23 +8,29 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
     public Funscript? Script { get; private set; }
     public string Path { get; private set; } = "";
     public long Version { get; private set; }
+    public HandySyncWaveformData? Waveform { get; private set; }
     private long _loadGeneration;
     private HandyApiClient? _replacementClient;
     private TaskCompletionSource? _replacement;
 
-    public void SelectScript(Funscript script, string path) => session.CommitScriptState(() =>
+    public void SelectScript(Funscript script, string path)
     {
         ArgumentNullException.ThrowIfNull(script);
-        _loadGeneration++;
-        Accept(script, path);
-        return true;
-    });
+        var waveform = new HandySyncWaveformData(script.Actions);
+        session.CommitScriptState(() =>
+        {
+            _loadGeneration++;
+            Accept(script, path, waveform);
+            return true;
+        });
+    }
 
-    private void Accept(Funscript script, string path)
+    private void Accept(Funscript script, string path, HandySyncWaveformData waveform)
     {
         Script = script;
         Path = path;
         Version++;
+        Waveform = waveform;
         session.SetPlaybackReady(false);
     }
 
@@ -45,6 +51,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
             return null;
         }
 
+        var waveform = new HandySyncWaveformData(script.Actions);
         TaskCompletionSource? start = null;
         HandyApiClient? client = null;
         var result = session.CommitScriptState(() =>
@@ -52,7 +59,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
             if (!session.CanLoadScript || request != _loadGeneration) return null;
             client = session.Handy;
             var replace = client is not null && (session.PlaybackReady || ReferenceEquals(_replacementClient, client) && _replacement is not null);
-            Accept(script, path);
+            Accept(script, path, waveform);
             var completion = Task.CompletedTask;
             if (replace)
             {
@@ -63,7 +70,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 }
                 completion = _replacement!.Task;
             }
-            return new HandySyncScriptLoadResult(script, path, Version, completion);
+            return new HandySyncScriptLoadResult(path, Version, completion);
         });
         if (result is null) return null;
         try { session.Host.Log($"Loaded funscript with {script.Actions.Count} actions."); }

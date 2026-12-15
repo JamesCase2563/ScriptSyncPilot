@@ -513,27 +513,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private void LoadScript(string path)
     {
-        Funscript script;
-        try
-        {
-            script = Funscript.Load(path);
-            if (script.Actions.Count == 0)
-                throw new InvalidDataException("Funscript contains no actions.");
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            Log("Could not load script. Check that the file is accessible and contains valid funscript data.");
-            return;
-        }
-
-        var wasReady = SessionController.PlaybackReady;
-        SessionController.SelectScript(script, path);
-        _scriptPathBox.Text = path;
-        _waveform.SetScript(script);
-        Log($"Loaded funscript with {SessionController.SelectedScript!.Actions.Count} actions.");
+        var result = SessionController.LoadScript(path);
+        if (result is null) return;
+        _scriptPathBox.Text = result.Path;
+        _waveform.SetScript(result.Script);
 
         // The device keeps whatever hssp/setup last gave it, so a script swap has to be pushed or it plays the old one.
-        if (wasReady) _ = ReSetupScriptAsync();
+        if (result.RequiresDeviceSetup) _ = ReSetupScriptAsync();
     }
 
     private async Task ReSetupScriptAsync()

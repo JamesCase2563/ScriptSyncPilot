@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: accepted design; M2 state, delivery, rendering and registered interaction boundary implemented; workflow extraction remains pending. Updated: 2026-12-14.
+Status: accepted design; M2 complete and M3.1 canonical load command implemented; remaining script/workflow extraction is pending. Updated: 2026-12-15.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86), under [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -103,6 +103,10 @@ HandySyncSliderInputs is the shared view adapter. It translates DeviceSliderCont
 ## Script and connection workflows
 
 ### Script selection and replacement
+
+M3.1 implementation (2026-12-15): HandySyncSessionController.LoadScript is the canonical load command. It performs synchronous file parsing/empty-action validation outside the dispatch commit, checks lifecycle admission before reading and before selection, and commits selection/path/revision through the existing session operation. A rejected load preserves the current selection and reports the existing fixed safe diagnostic. Success returns HandySyncScriptLoadResult with the accepted script/path/version and whether the previous device state required setup; success reporting follows the selection commit.
+
+Startup (for an existing saved path), a chosen Browse path and drops on either form reach this command through the existing MainForm.LoadScript adapter. That adapter renders the accepted path/waveform and invokes the existing ReSetupScriptAsync continuation when required. It contains no file parsing/validation or selection mutation. The result's script reference is for that existing read-only renderer; publishing independent read-only waveform data is M3.3. Moving the replacement continuation into a focused workflow and removing the adapter are still pending, so M3.1 does not complete M3.
 
 1. Parse and validate the candidate file without mutating the active selection. Reject empty actions and preserve the current script/path on invalid input.
 2. Commit a successful selection and increment its revision together. If parsing becomes asynchronous, reject an older load completion after a newer selection request.

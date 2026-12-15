@@ -1,6 +1,6 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-14. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-15. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
 ## Pre-change baseline
 
@@ -238,3 +238,30 @@ git diff --check
 The initial full application run passed all 388 existing cases after migration. The focused new fixture passed 25 cases. The final complete build and both test suites include the hidden-input guard and the fixture cleanup that gives each fake client one active session owner. No failed test runs or failure retries occurred during this task. Reports remain local under Git-ignored `artifacts/issue-86-adjustment/`.
 
 No physical Handy, remote service or manual mpv/player trial was performed. The UI tests drive WinForms events and native capture using fake HTTP responses. These complete the automated M2 acceptance checks; later milestone integration/manual hardware evidence remains M7 work.
+
+## M3.1 — One session load-script command (2026-12-15)
+
+Starting commit: `394a57418b293254640b24958d86eeb4dbc49c78`. Working tree was clean at task start. Added HandySyncSessionController.LoadScript and routed the existing startup, Browse and both drop paths through it. File parsing/empty-action validation now have one production call site in HandySync; lifecycle admission and successful selection commit are session-owned. Failure retains script/path/revision and uses the existing safe diagnostic. The accepted result captures script/path/version and whether the existing adapter must continue device setup.
+
+Scope: MainForm.LoadScript remains a production adapter for path/waveform presentation and the existing ReSetupScriptAsync continuation. No new session-to-form workflow callback was introduced. Focused script-workflow extraction, replacement orchestration, independent read-only waveform publication and eventual adapter removal remain unchecked M3 tasks. Startup retains its existing saved-path existence check; the synchronous parsing behavior and drop-format filters are unchanged.
+
+Eleven new HandySyncScriptLoadCommandTests cases cover command use without a view, selection-before-success-reporting, missing/empty/malformed input retention and safe logging, rejection during close/disposal/lifetime cancellation, ready/unready replacement result semantics, and startup/chosen-Browse-path application to the existing waveform adapter. The Browse test exercises the handler's adapter after a path is chosen; it does not automate the native OpenFileDialog. Existing full/compact drop tests exercise both drop surfaces, and existing setup-ordering/failure tests retain the replacement behavior.
+
+| Check | Actual result |
+| --- | --- |
+| Focused load/drop/setup/characterization/error-reporting cases | 43 passed; 0 failed/skipped; 1 s |
+| Full solution build | Passed; 0 warnings, 0 errors; 7.56 s |
+| Complete application suite | 424 passed; 0 failed/skipped; 20 s |
+| git diff --check / local documentation links | Passed |
+| HandySync Funscript.Load source search | One call site, inside the session command |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~FunscriptFileDropTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~HandySyncErrorReportingTests" --logger "trx;LogFileName=script-load-focused.trx" --results-directory artifacts/issue-86-script-load
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-script-load
+git diff --check
+```
+
+All runs passed on their first attempt; no retry or test-expectation weakening was needed. Reports remain local under Git-ignored `artifacts/issue-86-script-load/`. Common source/tests did not change and its test suite was not rerun for this subtask; the full solution build included that test project. No manual player/device trial was performed. This completes M3.1 only, not the rest of M3.

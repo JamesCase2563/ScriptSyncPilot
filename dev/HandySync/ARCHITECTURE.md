@@ -5,7 +5,7 @@
 HandySync follows an external mpv player and controls the Handy using REST API v3/HSSP. mpv attachment and device connection are independent: waveform/playhead tracking works without a device, and a Handy can join an existing session.
 
 - `HandySyncSessionController` owns mpv attachment/detachment, playback/seek/rate observations, play/pause and relative-seek commands, synchronization, and the single playback-command generation/failure policy, alongside shared session resources and device operations. It owns selected script/path/revision, readiness, observed attachment, connection preparation/admission, status and accepted slider values. A single immutable view-state projection derives command availability from these facts, without inspecting controls.
-- `MainForm` owns script parsing/selection input and connection/script workflow orchestration, dialogs/settings-save policy, and presentation. It commits successful selection to the session; readiness and status are session-owned. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
+- `MainForm` owns script-selection input and connection/replacement workflow orchestration, dialogs/settings-save policy, and presentation. Script loading/validation and selection commit use the session's LoadScript command; readiness and status are session-owned. Its thin load adapter displays the accepted path/waveform and invokes the existing replacement continuation. Resume after script replacement or connection calls the controller's playback handler. It has no separate playback-command counter or duplicate mpv lifecycle/play-pause/synchronization implementation. The waveform's absolute-seek adapter and stop/restore host callbacks remain in the form.
 - `MinimalForm` renders the same session and issues the same commands; the session dispatcher delivers snapshots on the application thread. Both views reject older snapshot revisions, and queued waveform updates reject replaced mpv sessions.
 - `HandyApiClient` owns device/hosting HTTP clients.
 - `ScriptWaveformControl` renders actions and raises video seek requests.
@@ -31,7 +31,9 @@ The waveform retains its existing per-column position min/max envelope. For spee
 
 ## Setup and Synchronization
 
-Connection checks connectivity, selects HSSP mode, samples client/server clock offset, and installs the latest selected script. Scripts are hosted as CSV before setup. Empty scripts are rejected; failed replacements retain the previous valid script/path.
+Connection checks connectivity, selects HSSP mode, samples client/server clock offset, and installs the latest selected script. Scripts are hosted as CSV before setup. Empty scripts are rejected; rejected file selections retain the previous valid script/path.
+
+HandySyncSessionController.LoadScript is the single file-load/selection command used by startup, Browse and drops. Parsing and empty-action validation run outside the short dispatch commit. Lifecycle rejection is silent; invalid/missing content reports the fixed safe load message and preserves the selected script/path/revision. An accepted result identifies the script/path/revision and captures whether the previously ready device needs setup. The form adapter renders that result and starts the existing replacement workflow; replacement orchestration and independent waveform snapshots remain later #86 tasks. File rejection preserves the old selection; a device upload/setup failure after valid selection follows the existing disconnect policy without reverting that new selection.
 
 Version-aware installation captures client/script snapshots, serializes setup, and rechecks selection after upload. Synchronization stays suspended until the current version is installed. mpv position is tracked even without device readiness. Play/pause/seeks issue HSSP commands and periodic synctime corrects drift. `DeviceTimeMs` uses the mpv position only; HSTP offset is device-side and applies immediately during HSSP playback. Clock sampling currently happens during device connection, not periodically.
 
@@ -65,7 +67,7 @@ MinimalForm retains its location across mode switches and persists `MinimalWindo
 
 ## Drag-and-Drop Script Opening
 
-MainForm and its owned MinimalForm accept one existing `.funscript` or `.json` file dropped on their surfaces or child controls. `FunscriptFileDrop` handles file-drop presentation and forwards the path to the existing MainForm script-load workflow. It does not create a session or implement a second script-loading path. Drops preserve the active window mode; a ready device uses the existing replacement-script setup workflow. Invalid contents preserve the previously loaded script. Unsupported extensions, multiple files, missing files, non-file data, and drops while closing are rejected.
+MainForm and its owned MinimalForm accept one existing `.funscript` or `.json` file dropped on their surfaces or child controls. `FunscriptFileDrop` handles file-drop presentation and forwards the chosen path through MainForm's thin adapter to the same session LoadScript command used by startup and Browse. It does not create a session or implement a second parser/selection path. Drops preserve the active window mode; a ready device uses the existing replacement-script setup workflow. Invalid contents preserve the previously loaded script. Unsupported extensions, multiple files, missing files, non-file data, and drops while closing are rejected.
 
 ## Settings and Connection Keys
 

@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1 and M2 complete; workflow extraction in M3–M6 remains pending. Updated: 2026-12-14.
+Status: M1/M2 and M3.1 complete; remaining M3 script-workflow and M4–M6 extraction tasks are pending. Updated: 2026-12-15.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -41,8 +41,8 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M3 — Extract script selection and replacement
 
-- [ ] Add one session load-script command for browse, startup and drops from either form.
-- [ ] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow.
+- [x] Add one session load-script command for browse, startup and drops from either form. LoadScript owns file validation and selection admission; the existing MainForm adapter applies the accepted result to its path/waveform and retains replacement setup until M3.2/M3.3. Verified with 43 focused cases and the 424-case complete application suite; see [VERIFICATION.md](VERIFICATION.md).
+- [ ] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow. Parsing/selection now enter through the session command; focused workflow extraction and replacement orchestration remain to complete this task.
 - [ ] Publish read-only waveform data once per selected script; keep drawing in the view.
 - [ ] Preserve version-aware installation, stale-client rejection and shared-generation resume; prevent readiness after failed/current-version-mismatched setup.
 - [ ] Remove MainForm.LoadScript/ReSetupScriptAsync and script-related host dependencies once migrated.

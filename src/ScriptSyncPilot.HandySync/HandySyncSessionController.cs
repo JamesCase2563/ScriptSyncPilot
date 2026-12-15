@@ -126,6 +126,36 @@ internal sealed class HandySyncSessionController : IDisposable
     public bool PlaybackReady => _ready && !IsClosing && !HandyDisconnecting && Handy is not null
         && SelectedScript is not null && ReferenceEquals(InstalledScriptClient, Handy) && InstalledScriptVersion == ScriptVersion;
 
+    public HandySyncScriptLoadResult? LoadScript(string path)
+    {
+        bool CanLoad() => _disposed == 0 && !IsClosing && !LifetimeCts.IsCancellationRequested;
+        if (!_dispatcher.Invoke(CanLoad)) return null;
+
+        Funscript script;
+        try
+        {
+            // File I/O stays outside the short state commit.
+            script = Funscript.Load(path);
+            if (script.Actions.Count == 0) throw new InvalidDataException("Funscript contains no actions.");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            if (_dispatcher.Invoke(CanLoad))
+                Host.Log("Could not load script. Check that the file is accessible and contains valid funscript data.");
+            return null;
+        }
+
+        var result = _dispatcher.Invoke(() =>
+        {
+            if (!CanLoad()) return null;
+            var requiresSetup = PlaybackReady;
+            SelectScript(script, path);
+            return new HandySyncScriptLoadResult(script, path, ScriptVersion, requiresSetup);
+        });
+        if (result is not null) Host.Log($"Loaded funscript with {script.Actions.Count} actions.");
+        return result;
+    }
+
     public void SelectScript(Funscript script, string path) => CommitState(() =>
     {
         ArgumentNullException.ThrowIfNull(script);

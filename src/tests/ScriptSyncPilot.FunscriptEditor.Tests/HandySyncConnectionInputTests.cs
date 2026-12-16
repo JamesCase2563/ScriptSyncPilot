@@ -19,7 +19,7 @@ public sealed class HandySyncConnectionInputTests
     {
         var host = new Host();
         using var controller = new HandySyncSessionController(host, new(),
-            _ => throw new AssertFailedException("Blank input must not reach the connection workflow."), () => Task.CompletedTask);
+            _ => throw new AssertFailedException("Blank input must not reach the client factory."));
         controller.SelectScript(new Funscript(), "selected");
         Assert.IsFalse(await controller.ConnectHandyAsync(key));
         Assert.AreEqual("Connection key required", controller.State.Current.Status);
@@ -35,7 +35,7 @@ public sealed class HandySyncConnectionInputTests
     public void BlankExplicitPipeRejectsAttachmentWithoutUsingSavedPipe(string pipe) => Task.Run(async () =>
     {
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(), _ => Task.FromResult(false), () => Task.CompletedTask);
+        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException("No Handy client expected."));
         controller.SelectScript(new Funscript(), "selected");
         await controller.AttachMpvAsync(host, pipe);
         Assert.AreEqual("mpv attach failed; see log", controller.State.Current.Status);
@@ -51,12 +51,13 @@ public sealed class HandySyncConnectionInputTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         string? supplied = null;
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(), async key =>
+        using var handler = new DisconnectedHandler(release.Task);
+        using var controller = new HandySyncSessionController(host, new(), key =>
         {
-            await release.Task;
             supplied = key;
-            return false;
-        }, () => Task.CompletedTask);
+            return new HandyApiClient(key, handler);
+        });
+        controller.SelectScript(new Funscript(), "selected");
         var input = "  synthetic-at-admission  ";
         var connect = controller.ConnectHandyAsync(input);
         input = "synthetic-later-edit";
@@ -66,7 +67,7 @@ public sealed class HandySyncConnectionInputTests
         Assert.IsFalse(await connect.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.IsNotNull(supplied);
         Assert.AreEqual("synthetic-at-admission", supplied);
-        Assert.AreEqual(0, host.Messages.Count);
+        Assert.IsTrue(host.Messages.All(message => !message.Contains(supplied, StringComparison.Ordinal)));
         Assert.IsFalse(controller.State.Current.ToString().Contains(supplied, StringComparison.Ordinal));
     }).GetAwaiter().GetResult();
 
@@ -172,10 +173,13 @@ public sealed class HandySyncConnectionInputTests
         while (!done() && timer.Elapsed < TimeSpan.FromSeconds(4)) { Application.DoEvents(); Thread.Sleep(5); }
         Assert.IsTrue(done(), "Timed out waiting for the controlled input scenario.");
     }
-    private sealed class DisconnectedHandler : HttpMessageHandler
+    private sealed class DisconnectedHandler(Task? pending = null) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") });
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (pending is not null) await pending.WaitAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") };
+        }
     }
     private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
     {

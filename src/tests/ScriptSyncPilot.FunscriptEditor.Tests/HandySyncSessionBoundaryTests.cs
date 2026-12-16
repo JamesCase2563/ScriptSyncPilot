@@ -279,8 +279,14 @@ public sealed class HandySyncSessionBoundaryTests
     {
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = 0;
+        using var handler = new RestoreHandler(async _ =>
+        {
+            await pending.Task;
+            return new(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") };
+        });
         using var controller = new HandySyncSessionController(new TestHost(), new HandySyncSessionState(),
-            _ => { attempts++; return pending.Task; }, () => Task.CompletedTask);
+            key => { attempts++; return new HandyApiClient(key, handler); });
+        controller.SelectScript(new Funscript(), "selected");
         var connect = controller.ConnectHandyAsync("synthetic-key");
         var state = controller.State.Current;
         Assert.AreEqual(HandySyncConnectionPhase.Connecting, state.ConnectionPhase);
@@ -503,7 +509,7 @@ public sealed class HandySyncSessionBoundaryTests
 
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
-        _ => Task.FromResult(false), () => Task.CompletedTask);
+        _ => throw new AssertFailedException("No Handy client expected."));
 
     private sealed class TestView : IHandySyncSessionView
     {

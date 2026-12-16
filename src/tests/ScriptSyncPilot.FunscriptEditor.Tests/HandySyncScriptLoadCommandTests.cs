@@ -153,7 +153,7 @@ public sealed class HandySyncScriptLoadCommandTests
     }
 
     private static HandySyncSessionController Create(Host host) => new(host, new HandySyncSessionState(),
-        _ => Task.FromResult(false), () => Task.CompletedTask);
+        _ => throw new AssertFailedException("No Handy client expected."));
 
     private sealed class Scripts : IDisposable
     {

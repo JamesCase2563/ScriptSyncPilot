@@ -205,7 +205,7 @@ public sealed class HandySyncValueHealthTests
 
     private static HandySyncSessionController Create(Host host)
     {
-        var controller = new HandySyncSessionController(host, new HandySyncSessionState(), _ => Task.FromResult(false), () => Task.CompletedTask);
+        var controller = new HandySyncSessionController(host, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."));
         host.Controller = controller;
         return controller;
     }

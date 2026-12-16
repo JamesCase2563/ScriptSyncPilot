@@ -53,13 +53,26 @@ internal sealed class HandySyncSessionController : IDisposable
 
     private readonly AppSettings _settings;
     private readonly HandySyncScriptWorkflow _scripts;
-    private readonly TimeSpan _scriptFailureDrainTimeout;
-    private sealed class ScriptDisconnectHost(HandySyncSessionController owner) : IHandyDisconnectHost
+    private readonly TimeSpan _disconnectDrainTimeout;
+    private sealed class SessionDisconnectHost(HandySyncSessionController owner) : IHandyDisconnectHost
     {
         public void ReportDisconnectFailure(Exception error) => owner.ReportDeviceStopFailure(error);
     }
-    private readonly Func<string, Task<bool>> _connectHandy;
-    private readonly Func<Task> _disconnectHandy;
+    private readonly Func<string, HandyApiClient> _createHandyClient;
+    private readonly HandySyncConnectionWorkflow _connection;
+    private readonly ConnectionServices _connectionServices;
+    private sealed class ConnectionServices(HandySyncSessionController owner) : IHandyConnectionHost, IHandyDevicePollHost
+    {
+        public AppSettings Settings => owner._settings;
+        public bool IsClosing => owner.IsClosing;
+        public CancellationToken LifetimeCancellation => owner.LifetimeCts.Token;
+        public HandyApiClient CreateHandyClient(string key) => owner._createHandyClient(key);
+        public void Log(string message) => owner.Host.Log(message);
+        public void ReportPollFailure(string endpoint, Exception error, int failureCount)
+        {
+            if (failureCount == 1) Log($"Device value polling failed: {endpoint}: {error.Message}");
+        }
+    }
     private readonly IHandySyncSessionDispatcher _dispatcher;
     private readonly bool _ownsDispatcher;
     private readonly List<ViewRegistration> _views = [];
@@ -92,8 +105,7 @@ internal sealed class HandySyncSessionController : IDisposable
     public HandySyncSessionController(
         IHandySyncSessionHost host,
         HandySyncSessionState state,
-        Func<string, Task<bool>> connectHandy,
-        Func<Task> disconnectHandy,
+        Func<string, HandyApiClient> createHandyClient,
         IHandySyncSessionDispatcher? dispatcher = null,
         Func<string, Funscript>? loadScript = null,
         TimeSpan? disconnectDrainTimeout = null)
@@ -103,10 +115,11 @@ internal sealed class HandySyncSessionController : IDisposable
         Host = host ?? throw new ArgumentNullException(nameof(host));
         _settings = Host.Settings;
         State = state ?? throw new ArgumentNullException(nameof(state));
-        _connectHandy = connectHandy ?? throw new ArgumentNullException(nameof(connectHandy));
-        _disconnectHandy = disconnectHandy ?? throw new ArgumentNullException(nameof(disconnectHandy));
+        _createHandyClient = createHandyClient ?? throw new ArgumentNullException(nameof(createHandyClient));
+        _connectionServices = new ConnectionServices(this);
+        _connection = new HandySyncConnectionWorkflow(this, _connectionServices, _connectionServices);
         _scripts = new HandySyncScriptWorkflow(this, loadScript ?? Funscript.Load);
-        _scriptFailureDrainTimeout = disconnectDrainTimeout ?? TimeSpan.FromSeconds(60);
+        _disconnectDrainTimeout = disconnectDrainTimeout ?? TimeSpan.FromSeconds(60);
         State.BindDispatcher(_dispatcher);
         State.Changed += OnStateChanged;
         PublishViewState();
@@ -154,7 +167,7 @@ internal sealed class HandySyncSessionController : IDisposable
     internal Task ResumeAfterScriptSetupAsync(HandyApiClient client, long version) => Mpv is { IsPaused: false } session
         ? HandleMpvPauseChangedAsync(PlaybackHost, session, false, client, version) : Task.CompletedTask;
     internal Task DisconnectAfterScriptFailureAsync(HandyApiClient client) => IsCurrentHandyClient(client)
-        ? DisconnectDeviceAsync(new ScriptDisconnectHost(this), _scriptFailureDrainTimeout, TimeSpan.FromSeconds(2)) : Task.CompletedTask;
+        ? DisconnectHandyAsync() : Task.CompletedTask;
     internal void ReportDeviceStopFailure(Exception error) => Host.Log(error is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException
         ? $"Could not stop Handy playback: {error.Message}"
         : "Could not stop Handy playback: request failed; device state is unknown.");
@@ -372,6 +385,9 @@ internal sealed class HandySyncSessionController : IDisposable
         if (IsCurrentHandyClient(client)) await EnsureCurrentScriptInstalledAsync(client);
         return null;
     }
+
+    internal Task<bool> ValidateFirmwareAndGateAsync(HandyApiClient client) =>
+        ValidateFirmwareAndGateAsync(_connectionServices, client);
 
     internal async Task<bool> ValidateFirmwareAndGateAsync(IHandyConnectionHost host, HandyApiClient client) =>
         await ReadFirmwareGateAsync(host, client) == FirmwareGateState.Supported;
@@ -1146,7 +1162,7 @@ internal sealed class HandySyncSessionController : IDisposable
         try
         {
             connectionKey = connectionKey?.Trim() ?? "";
-            return ValidateConnectionKey(connectionKey) && await _connectHandy(connectionKey);
+            return ValidateConnectionKey(connectionKey) && await _connection.ConnectAsync(connectionKey);
         }
         finally { CommitState(() => _isConnecting = false); }
     }
@@ -1165,7 +1181,8 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
-    public Task DisconnectHandyAsync() => _disconnectHandy();
+    public Task DisconnectHandyAsync() =>
+        DisconnectDeviceAsync(new SessionDisconnectHost(this), _disconnectDrainTimeout, TimeSpan.FromSeconds(2));
     public Task SetVideoPausedAsync(bool paused) =>
         SetVideoPausedAsync(PlaybackHost, paused);
     public void SetOffset(int milliseconds)

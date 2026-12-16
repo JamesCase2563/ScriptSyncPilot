@@ -508,3 +508,46 @@ git diff --check
 ```
 
 All test runs passed on their first attempt. The new fixture initially emitted one nullable warning in an assertion; adding an explicit nonnull assertion removed it, and the final build/full suites are clean. Reports remain local under Git-ignored `artifacts/issue-86-connection-inputs/`. No manual mpv or physical-device trial was performed. This completes M4.1 only; remaining connection orchestration/host extraction and later integration tasks remain pending.
+
+
+## M4.2 — Complete connection coordinator in the session (2026-12-16)
+
+M4.2 began on `bd49bdb` with the preceding M4.1 changes already present in the working tree; those changes were preserved. HandySyncConnectionWorkflow now coordinates the complete connection sequence and failure/disconnect decisions. MainForm.ConnectHandyAsync/DisconnectHandyAsync and both session-to-form workflow delegates are removed. The session constructor receives one Func<string, HandyApiClient> factory, and its internal connection services supply lifecycle/settings/logging interfaces for existing preparation operations. MainForm no longer implements IHandyConnectionHost or stores a separate client factory field.
+
+The workflow reuses the current connectivity/firmware/mode/clock/capability/adoption/installation operations, current-script completion and guarded playback resume. Firmware rejection preserves its specific safe completion status. Expected request/I/O/cancellation failures use existing safe reporting and the same bounded/deferred teardown as explicit disconnect and script replacement failure. Stale-client and lifecycle-canceled completions do not modify or disconnect a newer client. Failure cleanup rechecks identity after diagnostics to handle a logging observer replacing the original connection. The old redundant post-teardown form status write is removed; the session's retained disconnect completion status owns pending/final failure publication.
+
+Direct disconnect and script replacement failure now call session-owned teardown without a form workflow delegate. The existing injected drain timeout and two-second stop budget remain in effect. One device gate, transition gate, client factory, resource owner, pending-request drain and playback generation are retained. MainForm still supplies ordinary safe logging/rendering and the existing playback/settings/shutdown presentation boundaries; these remain their later tasks.
+
+Twelve new [HandySyncConnectionWorkflowTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncConnectionWorkflowTests.cs) cases run without MainForm or a form dispatch callback:
+
+- Complete successful connection verifies the selected installation/readiness, 15 clock samples, capability/offset reads and one upload/setup using one captured-key factory call.
+- Unsupported/update-required firmware, failed firmware read, mode failure, upload failure and setup failure preserve their safe status, reject readiness and dispose through session cleanup.
+- Delayed initial success/failure after a newer client becomes ready cannot alter its state, send commands to it or report an obsolete error.
+- Disconnect during retained initial connectivity/setup returns pending, rejects reconnect, retains the client/gate until transport settles, and completes cleanup without stale failure publication.
+- A failure-log observer that replaces the client cannot cause failure cleanup to disconnect or overwrite that replacement.
+
+Existing admission and deferred-key tests now block real fake HTTP operations instead of injecting fake workflows. Low-level firmware diagnostics tests call a session operation without passing MainForm as a connection host. Existing form connection/replacement resume-generation, error/privacy, firmware and timeout/deferred teardown regressions remain active.
+
+| Check | Actual result |
+| --- | --- |
+| Migrated key/input/boundary/error/diagnostic/setup/timeout regressions | 127 passed; 0 failed/skipped; 5 s |
+| New headless connection workflow fixture | 12 passed; 0 failed/skipped; 203 ms |
+| Final solution build | Passed; 0 warnings, 0 errors; 0.61 s |
+| Complete application suite | 486 passed; 0 failed/skipped; 21 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 586 passed; 0 failed/skipped |
+| Source audit | No MainForm connection/disconnect workflow methods, IHandyConnectionHost implementation or _connectHandy/_disconnectHandy delegates remain |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~FirstKeyConnectionTests|FullyQualifiedName~HandySyncConnectionInputTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncErrorReportingTests|FullyQualifiedName~ScriptDiagnosticsTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandyApiTimeoutTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=connection-migrated.trx" --results-directory artifacts/issue-86-connection-workflow
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncConnectionWorkflowTests --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=connection-focused.trx" --results-directory artifacts/issue-86-connection-workflow
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-workflow
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-workflow
+git diff --check
+```
+
+An initial build reported three compiler diagnostics in the two pending-operation fixtures that still supplied removed workflow delegates. Those fixtures were migrated to real fake HTTP operations; all subsequent test runs and the final solution build passed without retries or hangs. Reports remain local under Git-ignored `artifacts/issue-86-connection-workflow/`. No manual mpv/device trial was performed. This completes M4.2 only; remaining M4 operation/contract audits and later playback/settings/integration tasks remain pending.

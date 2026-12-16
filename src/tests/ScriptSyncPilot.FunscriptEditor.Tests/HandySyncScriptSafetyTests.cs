@@ -324,8 +324,7 @@ public sealed class HandySyncScriptSafetyTests
     }
     private static HandySyncSessionController Create(Host host)
     {
-        var session = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(),
-            () => throw new AssertFailedException(), loadScript: _ => Script());
+        var session = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(), loadScript: _ => Script());
         session.AttachPlaybackHost(host);
         return session;
     }

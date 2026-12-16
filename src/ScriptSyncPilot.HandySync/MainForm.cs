@@ -11,7 +11,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost, IHandyPlaybackHost, IHandyShutdownHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyDisconnectHost, IHandyPlaybackHost, IHandyShutdownHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -49,7 +49,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private readonly ScriptWaveformControl _waveform = new() { Dock = DockStyle.Bottom, Height = 90 };
 
     private readonly AppSettings _settings;
-    private readonly Func<string, HandyApiClient> _createHandyClient;
     private readonly Action<AppSettings> _saveSettings;
     private readonly Action<string> _reportSettingsError;
     private readonly TimeSpan _disconnectDrainTimeout;
@@ -124,11 +123,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyDevicePollHost.Log(string message) => Log(message);
 
     internal string ConnectionKeyInput => _connectionKeyBox.Text;
-    AppSettings IHandyConnectionHost.Settings => _settings;
-    bool IHandyConnectionHost.IsClosing => _isClosing;
-    CancellationToken IHandyConnectionHost.LifetimeCancellation => _lifetimeCts.Token;
-    HandyApiClient IHandyConnectionHost.CreateHandyClient(string connectionKey) => _createHandyClient(connectionKey);
-    void IHandyConnectionHost.Log(string message) => Log(message);
 
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => SessionController.ReportDeviceStopFailure(error);
     bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
@@ -260,7 +254,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         IHandySyncSessionDispatcher? dispatcher = null)
     {
         _settings = settings;
-        _createHandyClient = createHandyClient;
         _saveSettings = saveSettings ?? (value => value.Save());
         _reportSettingsError = reportSettingsError ?? (message => ReportSettingsErrorInline(message));
         _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
@@ -269,8 +262,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _sessionController = new HandySyncSessionController(
             this,
             _sessionState,
-            async key => { await ConnectHandyAsync(key); return SessionController.Handy is not null; },
-            DisconnectHandyAsync, dispatcher, disconnectDrainTimeout: _disconnectDrainTimeout);
+            createHandyClient, dispatcher, disconnectDrainTimeout: _disconnectDrainTimeout);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
         _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
@@ -509,49 +501,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (_isClosing || IsDisposed) return;
         SessionController.LoadScript(path);
     }
-
-    /// <summary>Connects the device and prepares HSSP. Independent of whether a session is running.</summary>
-    private async Task ConnectHandyAsync(string connectionKey)
-    {
-        if (SessionController.HandyDisconnecting) return;
-
-        HandyApiClient? connectingClient = null;
-        try
-        {
-            SetStatus("Connecting to Handy…");
-            if (!SessionController.TryCreateHandyClient(this, connectionKey, out var client) || client is null)
-                return;
-            connectingClient = client;
-            var failure = await SessionController.PrepareDeviceAsync(this, this, client);
-            if (!SessionController.IsCurrentHandyClient(client)) return;
-            if (failure is not null)
-            {
-                SessionController.DisconnectCompletionStatus = failure;
-                await DisconnectHandyAsync();
-                return;
-            }
-            if (!_sessionState.Current.HasScript) return;
-
-            var installedVersion = await SessionController.CompleteDevicePreparationAsync(client);
-            if (installedVersion is not { } version) return;
-            await SessionController.ResumeAfterScriptSetupAsync(client, version);
-        }
-        catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
-        {
-            if (SessionController.HandyDisconnecting || connectingClient is not null && !ReferenceEquals(SessionController.Handy, connectingClient)) return;
-            var connectFailureStatus = SessionController.ReportConnectionFailure(this, ex);
-            SessionController.DisconnectCompletionStatus = connectFailureStatus;
-            await DisconnectHandyAsync();
-            SetStatus(connectFailureStatus);
-        }
-        finally
-        {
-            SessionController.PublishViewState();
-        }
-    }
-
-    private Task DisconnectHandyAsync() =>
-        SessionController.DisconnectDeviceAsync(this, _disconnectDrainTimeout, DisconnectStopWaitTimeout);
 
     private void OnWaveformSeekRequested(double seconds)
     {

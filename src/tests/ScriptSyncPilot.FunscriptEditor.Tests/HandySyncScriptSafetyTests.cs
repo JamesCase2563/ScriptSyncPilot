@@ -10,6 +10,84 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class HandySyncScriptSafetyTests
 {
     [DataTestMethod]
+    [DataRow("success")]
+    [DataRow("upload-failure")]
+    [DataRow("setup-failure")]
+    [DataRow("replaced-client")]
+    [DataRow("no-script")]
+    public void ConnectionCompletionCatchesUpSelectionMadeAfterInitialInstallation(string scenario) => Task.Run(async () =>
+    {
+        var uploads = 0;
+        var setups = 0;
+        using var device = new Handler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/setup"))
+            {
+                Interlocked.Increment(ref setups);
+                if (scenario == "setup-failure") throw new HttpRequestException("synthetic setup failure");
+            }
+            return Task.FromResult(Json("{}"));
+        });
+        using var hosting = new Handler((_, _) =>
+        {
+            Interlocked.Increment(ref uploads);
+            if (scenario == "upload-failure") throw new HttpRequestException("synthetic upload failure");
+            return Task.FromResult(Json("{\"url\":\"https://example.invalid/script.csv\"}"));
+        });
+        using var client = new HandyApiClient("key", device, hostingHandler: hosting);
+        using var newer = new HandyApiClient("newer");
+        using var session = Create(new Host());
+        session.ReplaceHandyClient(client);
+        if (scenario == "no-script")
+        {
+            Assert.IsNull(await session.CompleteDevicePreparationAsync(client).WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.AreEqual(0, uploads);
+            Assert.IsFalse(session.PlaybackReady);
+            return;
+        }
+
+        // This is the boundary after PrepareDeviceAsync installed the original
+        // selection, but before connection completion has established readiness.
+        session.SelectScript(Script(), "original");
+        session.InstalledScriptClient = client;
+        session.InstalledScriptVersion = session.ScriptVersion;
+        Assert.IsFalse(session.PlaybackReady);
+        var late = session.LoadScript("late selection")!;
+        Assert.IsTrue(late.SetupCompletion.IsCompletedSuccessfully, "An unprepared client has no independent replacement running.");
+        if (scenario == "replaced-client")
+        {
+            session.ReplaceHandyClient(newer);
+            session.InstalledScriptClient = newer;
+            session.InstalledScriptVersion = late.Version;
+            Assert.IsTrue(session.CompleteDevicePreparation(newer));
+            var before = session.State.Current;
+            Assert.IsNull(await session.CompleteDevicePreparationAsync(client).WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.AreSame(before, session.State.Current);
+            Assert.IsTrue(session.PlaybackReady);
+            Assert.AreEqual(0, uploads);
+            return;
+        }
+        var completion = session.CompleteDevicePreparationAsync(client);
+        if (scenario != "success")
+        {
+            await Assert.ThrowsExceptionAsync<HandyApiException>(() => completion);
+            Assert.IsFalse(session.PlaybackReady);
+            Assert.AreNotEqual(late.Version, session.InstalledScriptVersion);
+        }
+        else
+        {
+            Assert.AreEqual(late.Version, await completion.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(session.PlaybackReady);
+            Assert.AreEqual(late.Version, session.InstalledScriptVersion);
+            Assert.AreEqual("Handy ready", session.State.Current.Status);
+        }
+        Assert.AreEqual(late.Path, session.SelectedScriptPath);
+        Assert.AreEqual(1, uploads);
+        Assert.AreEqual(scenario == "upload-failure" ? 0 : 1, setups);
+        Assert.AreEqual(1, session.DeviceCommandGate.CurrentCount);
+    }).GetAwaiter().GetResult();
+
+    [DataTestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void SelectionDuringSetupCannotBecomeReadyUntilItsOwnSetupSucceeds(bool failLatest) => Task.Run(async () =>

@@ -161,6 +161,7 @@ internal sealed class HandySyncSessionController : IDisposable
 
     public void SetPlaybackReady(bool ready) => CommitState(() => _ready = ready);
     public void SetAttachmentObserved(bool attached) => CommitState(() => _attached = attached);
+    public Task<long?> CompleteDevicePreparationAsync(HandyApiClient client) => _scripts.CompletePreparationAsync(client);
     public bool CompleteDevicePreparation(HandyApiClient? expectedClient = null) => CommitScriptState(() =>
     {
         var client = expectedClient ?? Handy;

@@ -1,6 +1,6 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-15. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-16. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
 Current milestone: M1–M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4–M7 remain pending.
 
@@ -437,3 +437,34 @@ git diff --check
 ```
 
 All M3.6 build/test runs passed on their first attempt, with no retries, hangs or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-m3-final/`. M3 is complete: production script selection, immutable waveform publication, version-aware installation, replacement/resume and restoration now use the session-owned workflow, and superseded form/script-host paths are removed. Connection orchestration, device-stop and playback presentation callbacks, settings/close ownership and final integration remain M4–M7 work. No manual mpv/device trial was performed; fake-transport tests establish ordering and state, not physical device behavior. Manual integration remains explicitly pending in M7.
+
+
+## Review corrections — connection completion and startup path (2026-12-16)
+
+Starting commit: `040108b`, with a clean working tree. Both findings in [REVIEW.md](REVIEW.md) are marked `Status: Proposed fix` and implemented locally.
+
+1. A selection made after initial connection installation but before readiness completion could be left uninstalled because the client was not ready and no replacement workflow was active. MainForm now awaits CompleteDevicePreparationAsync. The session's focused script workflow installs the current selection and retries when readiness completion detects another selected revision. Client/lifecycle checks reject stale completion; failures propagate to the existing connection failure/disconnect path. The completed revision is returned for the existing client/version-guarded resume helper. Five ConnectionCompletionCatchesUpSelectionMadeAfterInitialInstallation cases cover success, upload/setup failure, stale client and no script, using the exact installed-but-not-ready state at the reported boundary.
+2. Empty snapshots could erase an unavailable startup path and closing could persist that empty textbox. Rendering now retains the saved-path display until a script is accepted, and saving uses an accepted session path or retains the existing setting. Four UnloadedStartupPathSurvivesRenderingAndSaveUntilASelectionIsAccepted cases cover missing/invalid files, unrelated rendering, save/close and successful replacement of the saved path. The absent/invalid file never becomes a loaded session script.
+
+The fixes reuse the existing session device gate, installation loop, readiness commit, playback generation and settings-save behavior. No new resource owner or form workflow callback was added. The permanent HandySync architecture describes the corrected connection completion and startup-path behavior.
+
+| Check | Actual result |
+| --- | --- |
+| Focused safety/characterization/load/setup-ordering tests | 49 passed; 0 failed/skipped; 1 s |
+| Full solution build | Passed; 0 warnings, 0 errors; 3.27 s |
+| Complete application suite | 463 passed; 0 failed/skipped; 19 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 563 passed; 0 failed/skipped |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~HandyScriptSetupOrderingTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=review-focused.trx" --results-directory artifacts/issue-86-review
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-review
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-review
+git diff --check
+```
+
+All correction build/test runs passed on their first attempt, without retries or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-review/`. No manual mpv/device trial was performed. M4–M7 remain pending; these corrections do not complete connection orchestration or settings/close extraction.

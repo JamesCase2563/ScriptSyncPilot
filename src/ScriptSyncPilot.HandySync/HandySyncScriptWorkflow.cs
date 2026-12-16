@@ -114,6 +114,24 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
 
     private bool IsSelected(Funscript script, long version) => session.ReadScriptState(() => ReferenceEquals(Script, script) && Version == version);
 
+    public async Task<long?> CompletePreparationAsync(HandyApiClient client)
+    {
+        while (session.CanLoadScript && session.IsCurrentHandyClient(client))
+        {
+            await EnsureInstalledAsync(client, CancellationToken.None);
+            var completed = session.CommitScriptState(() =>
+            {
+                if (!session.CanLoadScript || !session.IsCurrentHandyClient(client) || Script is null) return -1L;
+                // Selection can change after installation releases the gate. Retry instead
+                // of leaving a connected client permanently behind the selected revision.
+                return session.CompleteDevicePreparation(client) ? Version : 0L;
+            });
+            if (completed < 0) return null;
+            if (completed > 0) return completed;
+        }
+        return null;
+    }
+
     private async Task RunReplacementAsync(HandyApiClient client, TaskCompletionSource completion)
     {
         try

@@ -8,11 +8,36 @@ Reviewed the six commits since `origin/issue/86-complete-handysync-session-extra
 
 1. **[P2] A script selected at the end of connection setup can leave Handy permanently not ready** — `HandySyncScriptWorkflow.cs:61`, `MainForm.cs:534-536`, `HandySyncSessionController.cs:164-172`. If a script is selected after `PrepareDeviceAsync` finishes installing its captured script but before `CompleteDevicePreparation` runs, `LoadScript` does not start replacement because `PlaybackReady` is still false. Preparation then detects the stale installed revision, returns false, and the connection workflow exits without installing the new selection. The device remains connected but not ready until another manual lifecycle action; ensure preparation catches up to the latest revision or schedule replacement for a connected client with a stale installation.
 
+   Status: Proposed fix
+
+   Correction: Final connection completion now calls the session's awaitable CompleteDevicePreparationAsync command. The focused script workflow installs the current selection, validates client/lifecycle/readiness in a short commit, and retries if the selected revision changed between installation and completion. It returns the completed revision for the existing guarded resume path. Catch-up failures still propagate to the connection workflow's existing failure/disconnect handling; a replaced client cannot be promoted or modified.
+
+   Regression evidence: ConnectionCompletionCatchesUpSelectionMadeAfterInitialInstallation in [HandySyncScriptSafetyTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncScriptSafetyTests.cs) covers a late selection while not ready, upload/setup failure, replaced-client rejection and absence of a selected script. Existing connection/replacement resume ordering tests remain active.
+
 2. **[P2] Startup can erase the saved script path when the file is temporarily unavailable** — `MainForm.cs:90,303-305,402`. Startup copies `LastScriptPath` into the textbox but skips loading when `File.Exists` is false. Snapshot rendering writes the session's empty `ScriptPath` back to the textbox, and closing then saves that empty value over `LastScriptPath`. Preserve the un-loaded path or avoid replacing the textbox until a script selection is accepted.
 
-## Validation
+   Status: Proposed fix
+
+   Correction: Snapshot rendering updates the path textbox only after the session has an accepted script. Closing saves the session's accepted path when present and otherwise preserves the existing LastScriptPath. An unavailable or invalid startup file therefore remains visible as the saved path and survives subsequent rendering/save; accepting another file replaces it normally. The saved path is not treated as a loaded session script.
+
+   Regression evidence: UnloadedStartupPathSurvivesRenderingAndSaveUntilASelectionIsAccepted in [HandySyncWorkflowCharacterizationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncWorkflowCharacterizationTests.cs) covers missing/invalid startup files, unrelated snapshot changes, save/close, and accepting a replacement before saving.
+
+## Review-time validation
 
 - Focused script-workflow, script-safety, and waveform tests: 40 passed; 0 failed/skipped.
 - `dotnet test src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal` — 554 passed; 0 failed/skipped.
 - `git diff --check origin/issue/86-complete-handysync-session-extraction...HEAD` — passed.
+- No manual mpv or physical-device trial was performed.
+
+
+## Correction verification � 2026-12-16
+
+Both proposed fixes are implemented in the working tree for review. Nine regression cases were added; no findings remain unaddressed.
+
+- Focused script safety, startup/save characterization, load-command and setup/resume ordering regressions: 49 passed; 0 failed/skipped.
+- Full solution build: passed; 0 warnings, 0 errors.
+- Complete application suite: 463 passed; 0 failed/skipped.
+- Complete Common suite: 100 passed; 0 failed/skipped.
+- git diff --check and changed local documentation links: passed.
+- Reports: Git-ignored artifacts/issue-86-review/. Commands and limits are recorded in [VERIFICATION.md](VERIFICATION.md).
 - No manual mpv or physical-device trial was performed.

@@ -178,6 +178,38 @@ public sealed class HandySyncWorkflowCharacterizationTests
     }
 
     [STATestMethod]
+    [DataRow("missing", false)]
+    [DataRow("invalid", false)]
+    [DataRow("missing", true)]
+    [DataRow("invalid", true)]
+    public void UnloadedStartupPathSurvivesRenderingAndSaveUntilASelectionIsAccepted(string failure, bool replace)
+    {
+        WithScripts((original, candidate) =>
+        {
+            if (failure == "missing") File.Delete(original);
+            else File.WriteAllText(original, "not JSON");
+            var settings = new AppSettings { LastScriptPath = original };
+            string? savedPath = null;
+            using var form = new HandyForm(settings, _ => throw new AssertFailedException("No client expected."),
+                value => savedPath = value.LastScriptPath, error => Assert.Fail(error));
+            form.Show();
+            form.SessionController.SetStatus("Unrelated status update");
+            form.SessionController.AcceptOffset(120);
+            Application.DoEvents();
+            Assert.IsFalse(form.SessionController.State.Current.HasScript);
+            Assert.AreEqual(original, Field<TextBox>(form, "_scriptPathBox").Text);
+            if (replace) form.OpenDroppedScript(candidate);
+            var expected = replace ? candidate : original;
+            Assert.AreEqual(expected, Field<TextBox>(form, "_scriptPathBox").Text);
+            form.Close();
+            PumpUntil(() => form.IsDisposed && form.SessionController.DisposalCompleted.IsCompleted);
+            form.SessionController.DisposalCompleted.GetAwaiter().GetResult();
+            Assert.AreEqual(expected, savedPath);
+            Assert.AreEqual(expected, settings.LastScriptPath);
+        });
+    }
+
+    [STATestMethod]
     public void SaveFailureLeavesConnectedSessionAndTimersAliveThenRetryStopsAndClosesOnce()
     {
         using var device = new ProbeHandler(_ => Json("{\"result\":{}}"));

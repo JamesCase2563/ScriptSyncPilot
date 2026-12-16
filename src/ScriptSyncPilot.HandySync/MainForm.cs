@@ -87,7 +87,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         if (IsDisposed || Disposing || state.Revision < _renderedRevision) return;
         _renderedRevision = state.Revision;
         _status.Text = state.Status;
-        _scriptPathBox.Text = state.ScriptPath;
+        if (state.HasScript) _scriptPathBox.Text = state.ScriptPath;
         _waveform.SetWaveform(state.Waveform);
         _connectButton.Enabled = state.CanConnect;
         _disconnectButton.Enabled = state.CanDisconnect;
@@ -399,7 +399,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
             _settings.ConnectionKey = _connectionKeyBox.Text;
             _settings.MpvIpcPipe = _mpvPipeBox.Text;
-            _settings.LastScriptPath = _scriptPathBox.Text;
+            if (SessionController.State.Current.HasScript)
+                _settings.LastScriptPath = SessionController.State.Current.ScriptPath;
             _settings.DeviceOffsetMs = SessionController.State.Current.OffsetMilliseconds;
             _settings.StrokeMinPercent = SessionController.State.Current.StrokeMinimumPercent;
             _settings.StrokeMaxPercent = SessionController.State.Current.StrokeMaximumPercent;
@@ -531,9 +532,9 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             }
             if (!_sessionState.Current.HasScript) return;
 
-            var installedVersion = SessionController.ScriptVersion;
-            if (!SessionController.CompleteDevicePreparation(client)) return;
-            await SessionController.ResumeAfterScriptSetupAsync(client, installedVersion);
+            var installedVersion = await SessionController.CompleteDevicePreparationAsync(client);
+            if (installedVersion is not { } version) return;
+            await SessionController.ResumeAfterScriptSetupAsync(client, version);
         }
         catch (Exception ex) when (ex is HandyApiException or IOException or HttpRequestException or TaskCanceledException or ObjectDisposedException)
         {

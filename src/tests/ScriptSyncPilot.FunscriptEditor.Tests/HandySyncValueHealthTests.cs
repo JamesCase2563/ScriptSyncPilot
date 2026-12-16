@@ -205,7 +205,7 @@ public sealed class HandySyncValueHealthTests
 
     private static HandySyncSessionController Create(Host host)
     {
-        var controller = new HandySyncSessionController(host, new HandySyncSessionState(), () => Task.FromResult(false), () => Task.CompletedTask);
+        var controller = new HandySyncSessionController(host, new HandySyncSessionState(), _ => Task.FromResult(false), () => Task.CompletedTask);
         host.Controller = controller;
         return controller;
     }
@@ -233,7 +233,6 @@ public sealed class HandySyncValueHealthTests
     {
         public HandySyncSessionController Controller { get; set; } = null!;
         public AppSettings Settings { get; } = new();
-        public string ConnectionKey => "synthetic-key";
         public bool IsClosing => Controller.IsClosing;
         public CancellationToken LifetimeCancellation => Controller.LifetimeCts.Token;
         public Action<string>? OnLog { get; set; }

@@ -603,7 +603,7 @@ public sealed class HandyApiTimeoutTests
 
     private static void InvokeAndPumpConnect(ScriptSyncPilot.HandySync.MainForm form)
     {
-        var connect = form.SessionController.ConnectHandyAsync();
+        var connect = form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput);
         var timer = Stopwatch.StartNew();
         while (!connect.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(5))
         {

@@ -81,7 +81,7 @@ public sealed class FirstKeyConnectionTests
         Assert.AreEqual(initialKey, input.Text);
         if (editedInput is not null) input.Text = editedInput;
         form.SessionController.SelectScript(new Funscript(), "");
-        var connection = form.SessionController.ConnectHandyAsync();
+        var connection = form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput);
         var wait = Stopwatch.StartNew();
         while (!connection.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(5))
         {

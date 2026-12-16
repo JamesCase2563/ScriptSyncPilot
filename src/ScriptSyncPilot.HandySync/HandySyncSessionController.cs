@@ -58,7 +58,7 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         public void ReportDisconnectFailure(Exception error) => owner.ReportDeviceStopFailure(error);
     }
-    private readonly Func<Task<bool>> _connectHandy;
+    private readonly Func<string, Task<bool>> _connectHandy;
     private readonly Func<Task> _disconnectHandy;
     private readonly IHandySyncSessionDispatcher _dispatcher;
     private readonly bool _ownsDispatcher;
@@ -92,7 +92,7 @@ internal sealed class HandySyncSessionController : IDisposable
     public HandySyncSessionController(
         IHandySyncSessionHost host,
         HandySyncSessionState state,
-        Func<Task<bool>> connectHandy,
+        Func<string, Task<bool>> connectHandy,
         Func<Task> disconnectHandy,
         IHandySyncSessionDispatcher? dispatcher = null,
         Func<string, Funscript>? loadScript = null,
@@ -291,17 +291,13 @@ internal sealed class HandySyncSessionController : IDisposable
             SyncTimer.Tick += async (_, _) => await SynchronizePlaybackAsync(_playbackHost);
     }
 
-    public bool TryCreateHandyClient(IHandyConnectionHost host, out HandyApiClient? client)
+    public bool TryCreateHandyClient(IHandyConnectionHost host, string connectionKey, out HandyApiClient? client)
     {
         ArgumentNullException.ThrowIfNull(host);
         client = null;
         if (HandyDisconnecting || IsClosing || host.IsClosing || LifetimeCts.IsCancellationRequested) return false;
-        if (string.IsNullOrWhiteSpace(host.ConnectionKey))
-        {
-            host.Log("Cannot connect to Handy: enter a connection key first.");
-            SetStatus("Connection key required");
-            return false;
-        }
+        connectionKey = connectionKey?.Trim() ?? "";
+        if (!ValidateConnectionKey(connectionKey)) return false;
         if (SelectedScript is null)
         {
             host.Log("Cannot connect to Handy: load a funscript first.");
@@ -309,8 +305,16 @@ internal sealed class HandySyncSessionController : IDisposable
             return false;
         }
 
-        client = host.CreateHandyClient(host.ConnectionKey);
+        client = host.CreateHandyClient(connectionKey);
         return true;
+    }
+
+    private bool ValidateConnectionKey(string connectionKey)
+    {
+        if (!string.IsNullOrWhiteSpace(connectionKey)) return true;
+        Host.Log("Cannot connect to Handy: enter a connection key first.");
+        SetStatus("Connection key required");
+        return false;
     }
 
     internal async Task<string?> PrepareDeviceAsync(IHandyConnectionHost host, IHandyDevicePollHost controls, HandyApiClient client)
@@ -739,7 +743,7 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { DeviceCommandGate.Release(); }
     }
 
-    public async Task AttachMpvAsync(IHandyPlaybackHost host)
+    public async Task AttachMpvAsync(IHandyPlaybackHost host, string mpvPipe)
     {
         ArgumentNullException.ThrowIfNull(host);
         if (IsClosing || Mpv is not null || _mpvAttachInProgress || _mpvDetaching) return;
@@ -747,6 +751,14 @@ internal sealed class HandySyncSessionController : IDisposable
         {
             host.Log("Cannot attach to mpv: load a funscript first.");
             SetStatus("Funscript required");
+            return;
+        }
+
+        mpvPipe = mpvPipe?.Trim() ?? "";
+        if (mpvPipe.Length == 0)
+        {
+            host.Log("Could not attach to mpv; check that it is running and the configured IPC pipe is available.");
+            SetStatus("mpv attach failed; see log");
             return;
         }
 
@@ -774,7 +786,7 @@ internal sealed class HandySyncSessionController : IDisposable
             session.DurationChanged += seconds => { if (ReferenceEquals(Mpv, session)) host.OnMpvDurationChanged(session, seconds); };
             session.SpeedChanged += ignored => { _ = HandleMpvSpeedChangedAsync(host, session); };
             session.Disconnected += () => { if (ReferenceEquals(Mpv, session)) host.OnMpvDisconnected(session); };
-            await session.AttachAsync(host.MpvPipe, LifetimeCts.Token);
+            await session.AttachAsync(mpvPipe, LifetimeCts.Token);
             if (IsClosing || host.IsPlaybackClosing || transition != Volatile.Read(ref _playbackTransitionGeneration)) return;
             CommitState(() =>
             {
@@ -809,7 +821,7 @@ internal sealed class HandySyncSessionController : IDisposable
     private IHandyPlaybackHost PlaybackHost => _playbackHost
         ?? throw new InvalidOperationException("The playback view host has not been attached.");
 
-    public Task AttachMpvAsync() => AttachMpvAsync(PlaybackHost);
+    public Task AttachMpvAsync(string mpvPipe) => AttachMpvAsync(PlaybackHost, mpvPipe);
     public async Task HandleMpvPositionChangedAsync(IHandyPlaybackHost host, MpvSession session, double position)
     {
         if (!ReferenceEquals(Mpv, session)) return;
@@ -1121,7 +1133,7 @@ internal sealed class HandySyncSessionController : IDisposable
         shutdownHost.SetShutdownCompletedState();
         return new(!timedOut, timedOut, false);
     }
-    public async Task<bool> ConnectHandyAsync()
+    public async Task<bool> ConnectHandyAsync(string connectionKey)
     {
         var admitted = _dispatcher.Invoke(() =>
         {
@@ -1131,7 +1143,11 @@ internal sealed class HandySyncSessionController : IDisposable
             return true;
         });
         if (!admitted) return false;
-        try { return await _connectHandy(); }
+        try
+        {
+            connectionKey = connectionKey?.Trim() ?? "";
+            return ValidateConnectionKey(connectionKey) && await _connectHandy(connectionKey);
+        }
         finally { CommitState(() => _isConnecting = false); }
     }
     public Task ToggleVideoPausedAsync() => Mpv is { } session

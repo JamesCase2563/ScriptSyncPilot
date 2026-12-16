@@ -468,3 +468,43 @@ git diff --check
 ```
 
 All correction build/test runs passed on their first attempt, without retries or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-review/`. No manual mpv/device trial was performed. M4–M7 remain pending; these corrections do not complete connection orchestration or settings/close extraction.
+
+
+## M4.1 — Explicit current key/pipe inputs (2026-12-16)
+
+Starting commit: `bd49bdb`, with a clean working tree. Both forms now gather current key/pipe text as UI input translation and pass strings to ConnectHandyAsync(key) / AttachMpvAsync(pipe). The session normalizes the captured values and carries them through the remaining explicit-key connection delegate/client factory or the asynchronous attachment gate. IHandyConnectionHost.ConnectionKey, IHandyPlaybackHost.MpvPipe and parameterless session command overloads are removed; production callers and test fakes/delegates migrated together. Current edited values, including intentionally blank inputs, never fall back to saved settings.
+
+Blank keys retain the existing key-required diagnostic/status without invoking the connection workflow. Blank pipes retain the existing safe actionable attach-failure diagnostic/status without creating a session or waiting for a gate. Credentials and pipe names were not added to published state or logs. Existing fixed connection/attachment diagnostics and lifecycle admission remain in place. MainForm's complete connection workflow, settings/lifecycle inputs, client factory and disconnect delegate remain for later M4 tasks.
+
+Eleven new HandySyncConnectionInputTests cases cover:
+
+- Empty and whitespace keys/pipes reject commands despite nonempty saved settings. Blank commands do not create clients/sessions or consume gate ownership.
+- A deferred connection workflow receives the trimmed key captured at admission, even after its source variable and saved key change; duplicate pending admission is rejected.
+- Main and compact buttons capture edited keys before a reentrant Connecting snapshot changes the textbox. Blank input still rejects the command after the textbox becomes nonblank; successful admission uses the original edited key. Keys never appear in logs or snapshots.
+- Main and compact attachment buttons capture an edited pipe, trim it, and retain it while waiting for the transition gate even after another textbox edit. A local named-pipe server proves the captured pipe is used; neither the pipe nor its later edit is read back by a worker host getter or published in state/logs. These tests use IPC test doubles, not an external mpv process.
+
+Existing FirstKeyConnectionTests continue verifying saved-key initialization, manual/edited key factory/header behavior and first-key save semantics. Characterization retains deliberately blank edited input, and the migrated compact, attachment error/privacy, setup/resume ordering and shutdown/timeout regressions remain active.
+
+| Check | Actual result |
+| --- | --- |
+| Migrated key/characterization/error/boundary/compact regressions | 87 passed; 0 failed/skipped; 5 s |
+| New explicit-input fixture | 11 passed; 0 failed/skipped; 782 ms |
+| Final solution build | Passed; 0 warnings, 0 errors; 1.40 s |
+| Complete application suite | 474 passed; 0 failed/skipped; 21 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 574 passed; 0 failed/skipped |
+| Source audit | No host.ConnectionKey/host.MpvPipe reads, removed host getter implementations, or parameterless ConnectHandyAsync/AttachMpvAsync calls remain |
+| git diff --check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~FirstKeyConnectionTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~HandySyncErrorReportingTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=inputs-migrated.trx" --results-directory artifacts/issue-86-connection-inputs
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncConnectionInputTests --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=inputs-focused.trx" --results-directory artifacts/issue-86-connection-inputs
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-inputs
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-inputs
+git diff --check
+```
+
+All test runs passed on their first attempt. The new fixture initially emitted one nullable warning in an assertion; adding an explicit nonnull assertion removed it, and the final build/full suites are clean. Reports remain local under Git-ignored `artifacts/issue-86-connection-inputs/`. No manual mpv or physical-device trial was performed. This completes M4.1 only; remaining connection orchestration/host extraction and later integration tasks remain pending.

@@ -83,7 +83,7 @@ public sealed class HandySyncErrorReportingTests
         form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form));
+        PumpTask(form.SessionController.AttachMpvAsync(form, form.MpvPipeInput));
         Application.DoEvents();
 
         Assert.AreEqual("mpv attach failed; see log", GetField<Label>(form, "_status").Text);
@@ -196,7 +196,7 @@ public sealed class HandySyncErrorReportingTests
         form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form));
+        PumpTask(form.SessionController.AttachMpvAsync(form, form.MpvPipeInput));
         connection.GetAwaiter().GetResult();
         Assert.IsTrue(form.SessionController.State.Current.IsAttached);
 
@@ -270,7 +270,7 @@ public sealed class HandySyncErrorReportingTests
     private static void InvokeAndPump(Form form, string method, params object?[] arguments)
     {
         var task = method == "ConnectHandyAsync"
-            ? ((ScriptSyncPilot.HandySync.MainForm)form).SessionController.ConnectHandyAsync()
+            ? ((ScriptSyncPilot.HandySync.MainForm)form).SessionController.ConnectHandyAsync(((ScriptSyncPilot.HandySync.MainForm)form).ConnectionKeyInput)
             : (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
         PumpTask(task);
     }

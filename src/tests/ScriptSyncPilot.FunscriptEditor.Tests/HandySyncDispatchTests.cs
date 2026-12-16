@@ -223,7 +223,7 @@ public sealed class HandySyncDispatchTests
     }
 
     private static HandySyncSessionController CreateController(IHandySyncSessionDispatcher dispatcher) =>
-        new(new Host(), new HandySyncSessionState(), () => Task.FromResult(false), () => Task.CompletedTask, dispatcher);
+        new(new Host(), new HandySyncSessionState(), _ => Task.FromResult(false), () => Task.CompletedTask, dispatcher);
 
     private static void AssertIncreasing(IReadOnlyList<HandySyncSessionViewState> states) =>
         Assert.IsTrue(states.Zip(states.Skip(1)).All(pair => pair.First.Revision < pair.Second.Revision));

@@ -231,3 +231,11 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Three new delayed-restoration cases cover upload/setup success and setup failure after a newer client becomes ready. The final detach commit rejects the old client rather than clearing the new client's readiness/status. Both command gates are released.
 - Asynchronous headless boundary cases run on worker threads to avoid inheriting the WinForms context used by preceding UI fixtures; assertions and production dispatch semantics are unchanged.
 - MainForm.LoadScript/ReSetupScriptAsync and host-provided script/revision inputs were already removed. Device-stop and playback observation/view callbacks remain for later ownership migration; M3.6's final verification task remains open.
+
+
+## M4.1 migration update — 2026-12-16
+
+- MainForm connect/attach buttons and MinimalForm connection/attachment actions now pass current key/pipe strings explicitly. Compact actions gather the current MainForm inputs on the UI thread; workers do not query hidden controls.
+- IHandyConnectionHost.ConnectionKey and IHandyPlaybackHost.MpvPipe are removed. TryCreateHandyClient and both session commands require explicit strings. The remaining connection workflow delegate changed from Func<Task<bool>> to Func<string, Task<bool>>, and MainForm.ConnectHandyAsync takes that key through to the client factory. Its extraction remains M4.2 work.
+- All direct test commands, test host implementations and controller-construction delegates migrated; no no-argument compatibility path remains. Existing request-header, edited/blank-key, timeout/error reporting, setup/resume ordering and compact-view cases still run.
+- Eleven new HandySyncConnectionInputTests cases cover empty/whitespace inputs without saved-value fallback, deferred connection capture, both views capturing edited/blank keys before reentrant admission rendering, and both views capturing edited pipes before transition-gate waits. Local named-pipe servers verify attachment input without mpv; logs/snapshots are checked for input disclosure.

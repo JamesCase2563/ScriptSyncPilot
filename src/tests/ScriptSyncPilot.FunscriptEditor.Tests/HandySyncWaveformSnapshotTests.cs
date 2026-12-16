@@ -135,7 +135,7 @@ public sealed class HandySyncWaveformSnapshotTests
         return script;
     }
     private static HandySyncSessionController Create(Func<string, Funscript> parse) => new(new Host(), new(),
-        () => throw new AssertFailedException(), () => throw new AssertFailedException(), loadScript: parse);
+        _ => throw new AssertFailedException(), () => throw new AssertFailedException(), loadScript: parse);
     private sealed class View : IHandySyncSessionView
     {
         public List<HandySyncSessionViewState> States { get; } = [];

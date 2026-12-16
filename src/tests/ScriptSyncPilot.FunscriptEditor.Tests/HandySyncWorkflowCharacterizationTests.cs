@@ -127,7 +127,7 @@ public sealed class HandySyncWorkflowCharacterizationTests
         Assert.AreEqual("synthetic-saved", Field<TextBox>(form, "_connectionKeyBox").Text);
         Field<TextBox>(form, "_connectionKeyBox").Text = "   ";
 
-        var connect = form.SessionController.ConnectHandyAsync();
+        var connect = form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput);
         PumpUntil(() => connect.IsCompleted);
         connect.GetAwaiter().GetResult();
         Application.DoEvents();

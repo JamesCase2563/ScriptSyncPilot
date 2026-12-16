@@ -324,7 +324,7 @@ public sealed class HandySyncScriptSafetyTests
     }
     private static HandySyncSessionController Create(Host host)
     {
-        var session = new HandySyncSessionController(host, new(), () => throw new AssertFailedException(),
+        var session = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(),
             () => throw new AssertFailedException(), loadScript: _ => Script());
         session.AttachPlaybackHost(host);
         return session;
@@ -344,7 +344,6 @@ public sealed class HandySyncScriptSafetyTests
         public CancellationToken LifetimeCancellation => CancellationToken.None;
         public void Post(Action callback) => throw new AssertFailedException("No form expected.");
         public void Log(string message) => Logs.Enqueue(message);
-        public string MpvPipe => "test-pipe";
         public bool IsPlaybackClosing => false;
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }
         public void OnMpvDisconnected(MpvSession session) { }

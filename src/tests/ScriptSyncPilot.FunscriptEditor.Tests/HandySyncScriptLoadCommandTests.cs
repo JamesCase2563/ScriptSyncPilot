@@ -153,7 +153,7 @@ public sealed class HandySyncScriptLoadCommandTests
     }
 
     private static HandySyncSessionController Create(Host host) => new(host, new HandySyncSessionState(),
-        () => Task.FromResult(false), () => Task.CompletedTask);
+        _ => Task.FromResult(false), () => Task.CompletedTask);
 
     private sealed class Scripts : IDisposable
     {

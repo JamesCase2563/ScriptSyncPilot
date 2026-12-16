@@ -4,7 +4,6 @@ namespace ScriptSyncPilot.HandySync;
 
 internal interface IHandyPlaybackHost
 {
-    string MpvPipe { get; }
     bool IsPlaybackClosing { get; }
     void OnMpvDurationChanged(MpvSession session, double seconds);
     void OnMpvDisconnected(MpvSession session);

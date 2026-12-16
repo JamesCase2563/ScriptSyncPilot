@@ -280,12 +280,12 @@ public sealed class HandySyncSessionBoundaryTests
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = 0;
         using var controller = new HandySyncSessionController(new TestHost(), new HandySyncSessionState(),
-            () => { attempts++; return pending.Task; }, () => Task.CompletedTask);
-        var connect = controller.ConnectHandyAsync();
+            _ => { attempts++; return pending.Task; }, () => Task.CompletedTask);
+        var connect = controller.ConnectHandyAsync("synthetic-key");
         var state = controller.State.Current;
         Assert.AreEqual(HandySyncConnectionPhase.Connecting, state.ConnectionPhase);
         Assert.IsFalse(state.CanConnect || state.CanDisconnect);
-        Assert.IsFalse(await controller.ConnectHandyAsync());
+        Assert.IsFalse(await controller.ConnectHandyAsync("synthetic-key"));
         Assert.AreEqual(1, attempts);
         pending.SetResult(false);
         Assert.IsFalse(await connect);
@@ -338,7 +338,6 @@ public sealed class HandySyncSessionBoundaryTests
     {
         using var controller = CreateController();
         var host = new TestConnectionHost();
-        Assert.AreEqual("key", host.ConnectionKey);
         var status = controller.ReportConnectionFailure(host, new IOException("Synthetic safe connection failure."));
         Assert.AreEqual("Handy error; see log", status);
         Assert.AreEqual(status, controller.State.Current.Status);
@@ -438,11 +437,11 @@ public sealed class HandySyncSessionBoundaryTests
         var host = new TestConnectionHost();
         controller.SelectScript(new Funscript(), "");
         controller.IsClosing = true;
-        Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
+        Assert.IsFalse(controller.TryCreateHandyClient(host, "key", out _));
 
         controller.IsClosing = false;
         controller.LifetimeCts.Cancel();
-        Assert.IsFalse(controller.TryCreateHandyClient(host, out _));
+        Assert.IsFalse(controller.TryCreateHandyClient(host, "key", out _));
     }
 
     [TestMethod]
@@ -504,7 +503,7 @@ public sealed class HandySyncSessionBoundaryTests
 
     private static HandySyncSessionController CreateController() => new(
         new TestHost(), new HandySyncSessionState(),
-        () => Task.FromResult(false), () => Task.CompletedTask);
+        _ => Task.FromResult(false), () => Task.CompletedTask);
 
     private sealed class TestView : IHandySyncSessionView
     {
@@ -524,7 +523,6 @@ public sealed class HandySyncSessionBoundaryTests
 
     private sealed class TestConnectionHost : IHandyConnectionHost
     {
-        public string ConnectionKey => "key";
         public AppSettings Settings { get; } = new();
         public bool IsClosing => false;
         public CancellationToken LifetimeCancellation => CancellationToken.None;
@@ -536,7 +534,6 @@ public sealed class HandySyncSessionBoundaryTests
     private sealed class TestPlaybackHost : IHandyPlaybackHost
     {
         public string? LastLog { get; private set; }
-        public string MpvPipe => "test-pipe";
         public bool IsPlaybackClosing => false;
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }
         public void OnMpvDisconnected(MpvSession session) { }

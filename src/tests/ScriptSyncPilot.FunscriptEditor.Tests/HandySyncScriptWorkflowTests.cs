@@ -211,7 +211,7 @@ public sealed class HandySyncScriptWorkflowTests
     }
     private static Funscript Script() { var script = new Funscript(); script.ReplaceActionsAtomically([new(0, 50)]); return script; }
     private static HandySyncSessionController Create(Func<string, Funscript>? parse = null) => new(new Host(), new(),
-        () => throw new AssertFailedException("No form connection delegate expected."),
+        _ => throw new AssertFailedException("No form connection delegate expected."),
         () => throw new AssertFailedException("Script failure must use session teardown."), loadScript: parse ?? (_ => Script()));
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

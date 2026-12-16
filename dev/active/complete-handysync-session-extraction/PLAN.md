@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1/M2 and M3.1 complete; remaining M3 script-workflow and M4â€“M6 extraction tasks are pending. Updated: 2026-12-15.
+Status: M1–M3 and M4.1 complete. Remaining M4–M6 extraction and M7 integration/manual trial are pending. Updated: 2026-12-16.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -50,7 +50,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M4 â€” Extract connection orchestration
 
-- [ ] Accept current key/pipe inputs explicitly; retain blank-input validation and safe diagnostics.
+- [x] Accept current key/pipe inputs explicitly; retain blank-input validation and safe diagnostics. Both forms gather current text at the action and pass it to ConnectHandyAsync(key) / AttachMpvAsync(pipe). Session commands normalize before workflow/transport use; key/pipe host getters and no-argument command paths are removed. Blank input remains rejected without saved-value fallback, and pending commands retain the captured input. Eleven new cases and both full suites pass; see VERIFICATION.md.
 - [ ] Move the complete connection workflow and failure/disconnect decisions into session code and a focused connection workflow.
 - [ ] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner.
 - [ ] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts.

@@ -246,7 +246,7 @@ public sealed class HandySyncAdjustmentTests
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
             }), new Uri("https://example.invalid/api/"));
             if (!createController) return;
-            _controller = new HandySyncSessionController(Host, new HandySyncSessionState(), () => Task.FromResult(false), () => Task.CompletedTask);
+            _controller = new HandySyncSessionController(Host, new HandySyncSessionState(), _ => Task.FromResult(false), () => Task.CompletedTask);
             Controller.ReplaceHandyClient(Client);
             Controller.DeviceControlsSupported = true;
             Controller.AcceptOffset(-1000, HandySyncValueHealth.Applied);

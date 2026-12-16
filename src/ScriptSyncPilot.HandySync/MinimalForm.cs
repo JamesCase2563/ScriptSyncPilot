@@ -80,11 +80,11 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _offset.ValuesChanged += (_, _) => controller.SetOffset(_offset.LowerValue);
         _stroke.ValuesChanged += (_, _) => controller.SetStrokeRange(_stroke.LowerValue, _stroke.UpperValue);
         _attached.Click += async (_, _) => await RunCommandAsync(() =>
-            _state.IsAttached ? controller.DetachMpvAsync() : controller.AttachMpvAsync());
+            _state.IsAttached ? controller.DetachMpvAsync() : controller.AttachMpvAsync(mainForm.MpvPipeInput));
         _connected.Click += async (_, _) => await RunCommandAsync(async () =>
         {
             if (_state.IsConnected) await controller.DisconnectHandyAsync();
-            else await controller.ConnectHandyAsync();
+            else await controller.ConnectHandyAsync(mainForm.ConnectionKeyInput);
         });
         _playing.Click += async (_, _) => await RunCommandAsync(() =>
             controller.SetVideoPausedAsync(_state.IsPlaying));

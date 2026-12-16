@@ -123,7 +123,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
     void IHandyDevicePollHost.Log(string message) => Log(message);
 
-    string IHandyConnectionHost.ConnectionKey => _connectionKeyBox.Text.Trim();
+    internal string ConnectionKeyInput => _connectionKeyBox.Text;
     AppSettings IHandyConnectionHost.Settings => _settings;
     bool IHandyConnectionHost.IsClosing => _isClosing;
     CancellationToken IHandyConnectionHost.LifetimeCancellation => _lifetimeCts.Token;
@@ -141,7 +141,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
     void IHandyShutdownHost.SetShutdownCompletedState() { }
 
-    string IHandyPlaybackHost.MpvPipe => _mpvPipeBox.Text.Trim();
+    internal string MpvPipeInput => _mpvPipeBox.Text;
     bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
     void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdatePlaybackView(() => _waveform.SetPlayhead(seconds));
     void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdatePlaybackView(() => _waveform.SetMediaDuration(seconds));
@@ -269,7 +269,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _sessionController = new HandySyncSessionController(
             this,
             _sessionState,
-            async () => { await ConnectHandyAsync(); return SessionController.Handy is not null; },
+            async key => { await ConnectHandyAsync(key); return SessionController.Handy is not null; },
             DisconnectHandyAsync, dispatcher, disconnectDrainTimeout: _disconnectDrainTimeout);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
@@ -378,11 +378,11 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         Controls.Add(layout);
         Shown += (_, _) => FunscriptFileDrop.Attach(this, OpenDroppedScript, () => !_isClosing && !IsDisposed);
 
-        _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync((IHandyPlaybackHost)this);
+        _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync(MpvPipeInput);
         _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);
         _playVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync((IHandyPlaybackHost)this, false);
         _pauseVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync((IHandyPlaybackHost)this, true);
-        _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync();
+        _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync(ConnectionKeyInput);
         _disconnectButton.Click += async (_, _) => await SessionController.DisconnectHandyAsync();
         _waveform.SeekRequested += OnWaveformSeekRequested;
         _offsetSlider.ValuesChanged += (_, _) => SessionController.SetOffset(_offsetSlider.LowerValue);
@@ -511,7 +511,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     /// <summary>Connects the device and prepares HSSP. Independent of whether a session is running.</summary>
-    private async Task ConnectHandyAsync()
+    private async Task ConnectHandyAsync(string connectionKey)
     {
         if (SessionController.HandyDisconnecting) return;
 
@@ -519,7 +519,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         try
         {
             SetStatus("Connecting to Handy…");
-            if (!SessionController.TryCreateHandyClient(this, out var client) || client is null)
+            if (!SessionController.TryCreateHandyClient(this, connectionKey, out var client) || client is null)
                 return;
             connectingClient = client;
             var failure = await SessionController.PrepareDeviceAsync(this, this, client);

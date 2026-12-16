@@ -2,16 +2,17 @@
 
 ## Scope
 
-Reviewed the current branch against `main`, focusing on the M1/M2 session-state and dispatch changes, view registration and slider-input lifecycle, device-value reconciliation, playback/connection state projection, and form integration.
+Reviewed the six commits since `origin/issue/86-complete-handysync-session-extraction`, focusing on script loading/replacement, installation and readiness safety, waveform snapshots, and associated tests. Previously reviewed M1/M2 changes were not re-reviewed.
 
 ## Findings
 
-No actionable correctness regressions found in the changes reviewed.
+1. **[P2] A script selected at the end of connection setup can leave Handy permanently not ready** — `HandySyncScriptWorkflow.cs:61`, `MainForm.cs:534-536`, `HandySyncSessionController.cs:164-172`. If a script is selected after `PrepareDeviceAsync` finishes installing its captured script but before `CompleteDevicePreparation` runs, `LoadScript` does not start replacement because `PlaybackReady` is still false. Preparation then detects the stale installed revision, returns false, and the connection workflow exits without installing the new selection. The device remains connected but not ready until another manual lifecycle action; ensure preparation catches up to the latest revision or schedule replacement for a connected client with a stale installation.
 
-The remaining MainForm-owned script and connection workflows are explicitly deferred to M3–M6 in `PLAN.md`; they are not treated as findings against this incremental branch.
+2. **[P2] Startup can erase the saved script path when the file is temporarily unavailable** — `MainForm.cs:90,303-305,402`. Startup copies `LastScriptPath` into the textbox but skips loading when `File.Exists` is false. Snapshot rendering writes the session's empty `ScriptPath` back to the textbox, and closing then saves that empty value over `LastScriptPath`. Preserve the un-loaded path or avoid replacing the textbox until a script selection is accepted.
 
 ## Validation
 
-- `dotnet test src/ScriptSyncPilot.slnx --no-restore` — passed: 513 tests, 0 failures, 0 skipped.
-- `git diff --check main...HEAD` — passed.
-- No manual mpv or physical-device trial was performed; automated tests do not establish hardware behavior.
+- Focused script-workflow, script-safety, and waveform tests: 40 passed; 0 failed/skipped.
+- `dotnet test src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal` — 554 passed; 0 failed/skipped.
+- `git diff --check origin/issue/86-complete-handysync-session-extraction...HEAD` — passed.
+- No manual mpv or physical-device trial was performed.

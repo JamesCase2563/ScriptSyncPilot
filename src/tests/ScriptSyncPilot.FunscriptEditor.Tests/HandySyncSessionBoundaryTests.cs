@@ -342,9 +342,10 @@ public sealed class HandySyncSessionBoundaryTests
     [TestMethod]
     public void ConnectionFailureStatusIsCommittedBeforeReportingToTheHostLog()
     {
-        using var controller = CreateController();
-        var host = new TestConnectionHost();
-        var status = controller.ReportConnectionFailure(host, new IOException("Synthetic safe connection failure."));
+        var host = new TestHost();
+        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException());
+        host.OnLog = _ => Assert.AreEqual("Handy error; see log", controller.State.Current.Status);
+        var status = controller.ReportConnectionFailure(new IOException("Synthetic safe connection failure."));
         Assert.AreEqual("Handy error; see log", status);
         Assert.AreEqual(status, controller.State.Current.Status);
         StringAssert.Contains(host.LastLog, "Synthetic safe connection failure.");
@@ -440,26 +441,25 @@ public sealed class HandySyncSessionBoundaryTests
     public void ConnectionCreationIsRejectedDuringClosingOrCancellation()
     {
         using var controller = CreateController();
-        var host = new TestConnectionHost();
         controller.SelectScript(new Funscript(), "");
         controller.IsClosing = true;
-        Assert.IsFalse(controller.TryCreateHandyClient(host, "key", out _));
+        Assert.IsFalse(controller.TryCreateHandyClient("key", out _));
 
         controller.IsClosing = false;
         controller.LifetimeCts.Cancel();
-        Assert.IsFalse(controller.TryCreateHandyClient(host, "key", out _));
+        Assert.IsFalse(controller.TryCreateHandyClient("key", out _));
     }
 
     [TestMethod]
     public void LateFirmwareReadCannotEnableControlsForReplacementClient() => Task.Run(async () =>
     {
-        using var controller = CreateController();
+        var host = new TestHost();
+        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException());
         using var transport = new DelayedFirmwareHandler();
         using var original = new HandyApiClient("old", transport, new Uri("https://example.test/api/"));
-        var host = new TestConnectionHost();
         controller.ReplaceHandyClient(original);
 
-        var validation = controller.ValidateFirmwareAndGateAsync(host, original);
+        var validation = controller.ValidateFirmwareAndGateAsync(original);
         await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         controller.ReplaceHandyClient(new HandyApiClient("replacement"));
         transport.Complete.TrySetResult();
@@ -521,20 +521,9 @@ public sealed class HandySyncSessionBoundaryTests
     private sealed class TestHost : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
-        public void Post(Action callback) => callback();
-        public void Log(string message) { }
-    }
-
-    private sealed class TestConnectionHost : IHandyConnectionHost
-    {
-        public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
         public string? LastLog { get; private set; }
-        public HandyApiClient CreateHandyClient(string connectionKey) => throw new NotSupportedException();
-        public void Log(string message) => LastLog = message;
+        public Action<string>? OnLog { get; set; }
+        public void Log(string message) { LastLog = message; OnLog?.Invoke(message); }
     }
 
     private sealed class TestPlaybackHost : IHandyPlaybackHost

@@ -367,11 +367,8 @@ public sealed class HandySyncConnectionWorkflowTests
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
         public ConcurrentQueue<string> Logs { get; } = new();
         public Action<string>? OnLog { get; set; }
-        public void Post(Action callback) => throw new AssertFailedException("Connection must not call a form dispatcher.");
         public void Log(string message) { Logs.Enqueue(message); OnLog?.Invoke(message); }
     }
 }

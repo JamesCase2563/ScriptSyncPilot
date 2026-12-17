@@ -339,9 +339,6 @@ public sealed class HandySyncScriptSafetyTests
         public ConcurrentQueue<string> Logs { get; } = new();
         public List<HandySyncSessionViewState> States { get; } = [];
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
-        public void Post(Action callback) => throw new AssertFailedException("No form expected.");
         public void Log(string message) => Logs.Enqueue(message);
         public bool IsPlaybackClosing => false;
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }

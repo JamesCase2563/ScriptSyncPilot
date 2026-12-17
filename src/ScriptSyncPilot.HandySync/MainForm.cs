@@ -74,9 +74,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
 
     AppSettings IHandySyncSessionHost.Settings => _settings;
-    bool IHandySyncSessionHost.IsClosing => _isClosing;
-    CancellationToken IHandySyncSessionHost.LifetimeCancellation => _lifetimeCts.Token;
-    void IHandySyncSessionHost.Post(Action callback) => SessionController.PostToView(this, callback);
     void IHandySyncSessionHost.Log(string message) => Log(message);
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state) => RenderSessionState(state);
@@ -125,15 +122,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     internal string ConnectionKeyInput => _connectionKeyBox.Text;
 
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => SessionController.ReportDeviceStopFailure(error);
-    bool IHandyShutdownHost.IsShutdownRequested => _isClosing;
-    void IHandyShutdownHost.SetShutdownStartedState()
-    {
-        _isClosing = true;
-        SessionController.PublishViewState();
-    }
     void IHandyShutdownHost.SetShutdownPendingState() => Log("Shutdown is waiting for in-flight session work to finish.");
     void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
-    void IHandyShutdownHost.SetShutdownCompletedState() { }
 
     internal string MpvPipeInput => _mpvPipeBox.Text;
     bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
@@ -166,7 +156,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private void UpdatePlaybackView(Action update)
     {
         var session = SessionController.Mpv;
-        ((IHandySyncSessionHost)this).Post(() =>
+        SessionController.PostToView(this, () =>
         {
             if (ReferenceEquals(SessionController.Mpv, session)) update();
         });

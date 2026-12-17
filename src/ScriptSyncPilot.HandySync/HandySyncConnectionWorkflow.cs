@@ -2,7 +2,7 @@ namespace ScriptSyncPilot.HandySync;
 
 /// <summary>Coordinates connection and its failure cleanup using the session's shared resources.</summary>
 internal sealed class HandySyncConnectionWorkflow(
-    HandySyncSessionController session, IHandyConnectionHost host, IHandyDevicePollHost controls)
+    HandySyncSessionController session)
 {
     public async Task<bool> ConnectAsync(string connectionKey)
     {
@@ -17,9 +17,9 @@ internal sealed class HandySyncConnectionWorkflow(
         try
         {
             session.SetStatus("Connecting to Handy…");
-            if (!session.TryCreateHandyClient(host, connectionKey, out var client) || client is null) return false;
+            if (!session.TryCreateHandyClient(connectionKey, out var client) || client is null) return false;
             connectingClient = client;
-            var failure = await session.PrepareDeviceAsync(host, controls, client);
+            var failure = await session.PrepareDeviceAsync(client);
             if (!IsCurrentAttempt()) return false;
             if (failure is not null)
             {
@@ -35,7 +35,7 @@ internal sealed class HandySyncConnectionWorkflow(
         catch (Exception error) when (error is HandyApiException or IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException)
         {
             if (!IsCurrentAttempt()) return false;
-            var status = session.ReportConnectionFailure(host, error);
+            var status = session.ReportConnectionFailure(error);
             // Safe logging may invoke an observer. Do not tear down a connection
             // that became current while the original failure was being reported.
             if (!IsCurrentAttempt()) return false;

@@ -32,7 +32,7 @@ public sealed class HandySyncValueHealthTests
     }
 
     [TestMethod]
-    public async Task InitialAdoptionCommitsValuesHealthMetadataAndPreferencesBeforeDiagnostics()
+    public void InitialAdoptionCommitsValuesHealthMetadataAndPreferencesBeforeDiagnostics() => Task.Run(async () =>
     {
         var host = new Host();
         using var controller = Create(host);
@@ -62,19 +62,19 @@ public sealed class HandySyncValueHealthTests
                 Assert.AreEqual(HandySyncValueHealth.Applied, state.StrokeHealth);
             }
         };
-        await controller.ReadAndAdoptDeviceControlsAsync(host, client);
+        await controller.ReadAndAdoptDeviceControlsAsync(client);
         controller.DevicePollTimer.Stop();
         Assert.IsTrue(offsetReported && strokeReported);
         Assert.AreEqual(110d, controller.State.Current.SliderSettings!.PhysicalMaximumMm);
         await controller.UpdateTemperatureAsync(host, client);
         Assert.AreEqual(85d, controller.State.Current.MotorTemperature);
         Assert.AreEqual(DeviceTemperatureBand.Hot, controller.State.Current.TemperatureBand);
-    }
+    }).GetAwaiter().GetResult();
 
     [DataTestMethod]
     [DataRow("hstp/offset")]
     [DataRow("slider/stroke")]
-    public async Task UnknownHealthSurvivesSuccessfulUnchangedReadsUntilAdjustmentEnds(string failingEndpoint)
+    public void UnknownHealthSurvivesSuccessfulUnchangedReadsUntilAdjustmentEnds(string failingEndpoint) => Task.Run(async () =>
     {
         var host = new Host();
         using var controller = Create(host);
@@ -84,7 +84,7 @@ public sealed class HandySyncValueHealthTests
         using var client = Client(handler);
         controller.ReplaceHandyClient(client);
         controller.DeviceControlsSupported = true;
-        await controller.ReadAndAdoptDeviceControlsAsync(host, client);
+        await controller.ReadAndAdoptDeviceControlsAsync(client);
         controller.DevicePollTimer.Stop();
         failing = true;
         for (var attempt = 0; attempt < 3; attempt++) await controller.PollDeviceValuesAsync(host);
@@ -104,12 +104,12 @@ public sealed class HandySyncValueHealthTests
         Assert.AreEqual(HandySyncValueHealth.Applied, Health());
         Assert.AreEqual(250, controller.State.Current.OffsetMilliseconds);
         Assert.AreEqual(20, controller.State.Current.StrokeMinimumPercent);
-    }
+    }).GetAwaiter().GetResult();
 
     [DataTestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task OffsetWriteCommitsAppliedOrNotConfirmedBeforeReporting(bool fail)
+    public void OffsetWriteCommitsAppliedOrNotConfirmedBeforeReporting(bool fail) => Task.Run(async () =>
     {
         var host = new Host();
         using var controller = Create(host);
@@ -131,10 +131,10 @@ public sealed class HandySyncValueHealthTests
         controller.SetOffset(170);
         Assert.AreEqual(HandySyncValueHealth.Pending, controller.State.Current.OffsetHealth);
         await reported.Task.WaitAsync(TimeSpan.FromSeconds(3));
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
-    public async Task ClientReplacementAndDisconnectClearOldHealthAndPhysicalMetadataWithoutViews()
+    public void ClientReplacementAndDisconnectClearOldHealthAndPhysicalMetadataWithoutViews() => Task.Run(async () =>
     {
         var host = new Host();
         using var controller = Create(host);
@@ -143,7 +143,7 @@ public sealed class HandySyncValueHealthTests
         using var replacement = Client(new Handler((request, _) => Task.FromResult(DeviceResponse(request))));
         controller.ReplaceHandyClient(first);
         controller.DeviceControlsSupported = true;
-        await controller.ReadAndAdoptDeviceControlsAsync(host, first);
+        await controller.ReadAndAdoptDeviceControlsAsync(first);
         controller.DevicePollTimer.Stop();
         await controller.UpdateTemperatureAsync(host, first);
         controller.ReplaceHandyClient(replacement);
@@ -156,7 +156,7 @@ public sealed class HandySyncValueHealthTests
         await controller.DisconnectDeviceAsync(host, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         Assert.AreEqual(HandySyncConnectionPhase.Disconnected, controller.State.Current.ConnectionPhase);
         Assert.IsTrue(controller.State.Current.CanEditOffset);
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
     public void ConnectionFailureStatusIsCommittedBeforeDiagnosticCallbackWithoutAView()
@@ -169,12 +169,12 @@ public sealed class HandySyncValueHealthTests
             reported = true;
             Assert.AreEqual("Handy error; see log", controller.State.Current.Status);
         };
-        controller.ReportConnectionFailure(host, new IOException("Synthetic safe failure."));
+        controller.ReportConnectionFailure(new IOException("Synthetic safe failure."));
         Assert.IsTrue(reported);
     }
 
     [TestMethod]
-    public async Task PollRejectsReadFromAClientReplacedWhileTheRequestIsPending()
+    public void PollRejectsReadFromAClientReplacedWhileTheRequestIsPending() => Task.Run(async () =>
     {
         var host = new Host();
         using var controller = Create(host);
@@ -201,7 +201,7 @@ public sealed class HandySyncValueHealthTests
         Assert.AreEqual(125, host.Settings.DeviceOffsetMs);
         Assert.AreEqual(HandySyncValueHealth.Offline, controller.State.Current.OffsetHealth);
         Assert.IsNull(controller.LastDeviceOffset);
-    }
+    }).GetAwaiter().GetResult();
 
     private static HandySyncSessionController Create(Host host)
     {
@@ -229,17 +229,13 @@ public sealed class HandySyncValueHealthTests
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
         public void OnSessionLogMessage(string message) { }
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyDevicePollHost, IHandyConnectionHost, IHandyDisconnectHost
+    private sealed class Host : IHandySyncSessionHost, IHandyDevicePollHost, IHandyDisconnectHost
     {
         public HandySyncSessionController Controller { get; set; } = null!;
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => Controller.IsClosing;
-        public CancellationToken LifetimeCancellation => Controller.LifetimeCts.Token;
         public Action<string>? OnLog { get; set; }
-        public void Post(Action callback) => throw new AssertFailedException("No form dispatch expected.");
         public void Log(string message) => OnLog?.Invoke(message);
         public void ReportPollFailure(string endpoint, Exception error, int failureCount) { }
         public void ReportDisconnectFailure(Exception error) => Assert.Fail(error.Message);
-        public HandyApiClient CreateHandyClient(string connectionKey) => throw new AssertFailedException("No connection workflow expected.");
     }
 }

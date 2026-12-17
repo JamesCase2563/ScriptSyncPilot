@@ -1,6 +1,6 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-16. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-17. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
 Current milestone: M1–M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4–M7 remain pending.
 
@@ -634,3 +634,45 @@ git diff --cached --check
 ```
 
 All test runs passed. The initial 12-case state fixture also passed before the hard-request-timeout reporting case was added during the final audit; the final fixture includes all 13 cases. A patch attempt detected mixed UTF-8/Windows-1252 punctuation in changed source/docs; invalid bytes were normalized to UTF-8 without changing their text, and final changed-file encoding validation passes. Reports remain local under Git-ignored `artifacts/issue-86-connection-state/`. No manual mpv/device trial was performed. This completes M4.4 only; the remaining M4 contract audit and final connection verification tasks remain open.
+
+
+## M4.5 - Remove superseded connection hosts and test adapters (2026-12-17)
+
+Started on `215618e` with the preceding M4.3/M4.4 working-tree changes present. That work was preserved; the repository advanced to `f1c33e4` during this task without agent staging/reset/commit actions. MainForm.ConnectHandyAsync and the connection/disconnect workflow delegates were already absent. The remaining low-level contract audit is now complete:
+
+| Removed boundary / adapter | Replacement or reason |
+| --- | --- |
+| IHandyConnectionHost and ConnectionServices | The focused workflow takes only the session. Client creation uses its single factory, and preparation/firmware/clock/error operations read session lifecycle and log through the existing session logger directly. |
+| Host-bearing connection operation overloads and TestConnectionHost | Operations take explicit input/client values. Tests use session settings/lifecycle/factory/logger dependencies; the failure-order test asserts committed status inside the diagnostic callback. |
+| Initial-adoption polling-host parameter | ReadAndAdoptDeviceControlsAsync uses the session's safe logger. Actual polling/temperature host callbacks retain their existing callers. |
+| Session-host IsClosing/LifetimeCancellation members | Lifecycle and cancellation are session-owned; these members had no consumers after the connection migration. |
+| Session-host Post forwarding | Its one waveform caller now invokes the same SessionController.PostToView registration/captured-session path directly. No dispatch behavior or handle dependency was introduced. |
+| Shutdown IsShutdownRequested/SetShutdownStartedState and no-op SetShutdownCompletedState | The first two had no callers; completion returned no state in MainForm. Active pending/failure diagnostics remain. Save/close policy remains at its M6 boundary. |
+| Error-test method-name shim for deleted form ConnectHandyAsync | Tests call the real session command directly. The remaining private absolute-seek adapter test belongs to M5. |
+
+IHandySyncSessionHost now contains only composition Settings and Log. Retained polling/disconnect/playback/shutdown contracts have active diagnostics, timing, device-stop or presentation callers; their later migrations remain explicit. No compatibility connection-host wrapper, workflow delegate or additional resource owner was added. Gates, factory, readiness, failure/privacy policy and deferred teardown remain session-owned.
+
+All existing cases were retained; no new implementation-mirroring contract tests or case deletions were needed. Migrated initial-adoption, connection-error, stale firmware, value-health, diagnostics and queued waveform tests exercise the resulting production signatures. Five asynchronous headless value-health cases now use worker-thread execution to avoid inheriting UI synchronization contexts, with their assertions preserved.
+
+| Check | Actual result |
+| --- | --- |
+| Focused boundary/health/workflow/state/diagnostic/polling/slider/mpv-replacement regressions | 174 passed; 0 failed/skipped; 10 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 1.29 s |
+| Complete application suite, final test source | 504 passed; 0 failed/skipped; 21 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 604 passed; 0 failed/skipped |
+| Source audit | No removed interface/wrapper/fake host, raw lifecycle/dispatch host members, dead shutdown-state callbacks, form connection/disconnect methods/delegates or connection method-name shim remains |
+| git diff --check / staged diff check / changed documentation links / changed-file UTF-8 validation | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncValueHealthTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncConnectionStateTests|FullyQualifiedName~ScriptDiagnosticsTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~MpvSessionReplacementTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=host-cleanup-final.trx" --results-directory artifacts/issue-86-connection-host-cleanup
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-host-cleanup
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-host-cleanup
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: an initial build found one remaining explicit session-host Post forwarding caller; it was migrated to the equivalent registered-view dispatcher call. The first combined focused run passed 139 cases before hang diagnostics aborted the existing OffsetWriteCommitsAppliedOrNotConfirmedBeforeReporting case, which inherited a WinForms synchronization context from preceding UI tests. Isolating the five headless async value-health cases on worker threads resolved the stall; the identical 174-case selection then completed normally. A first full application run also passed all 504 cases; it was repeated after removing the final connection method-name test shim and again passed all 504. Reports remain local under Git-ignored `artifacts/issue-86-connection-host-cleanup/`. No manual mpv or physical-device trial was performed. M4.5 is complete; M4.6 remains open.

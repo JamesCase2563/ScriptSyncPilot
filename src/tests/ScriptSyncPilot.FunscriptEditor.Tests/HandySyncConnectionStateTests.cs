@@ -235,10 +235,7 @@ public sealed class HandySyncConnectionStateTests
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
         public Action<string>? OnLog { get; set; }
-        public void Post(Action callback) => throw new AssertFailedException("No form dispatcher expected.");
         public void Log(string message) => OnLog?.Invoke(message);
     }
 }

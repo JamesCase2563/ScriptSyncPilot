@@ -299,7 +299,7 @@ public sealed class DeviceSliderControlTests
         settings.StrokeMinPercent = 0;
         settings.StrokeMaxPercent = 100;
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
 
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
@@ -326,7 +326,7 @@ public sealed class DeviceSliderControlTests
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
         form.SessionController.SetControlAvailability(false, false);
 
-        var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client);
+        var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(client);
         var wait = Stopwatch.StartNew();
         while (!handler.OffsetReadStarted.Task.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(3))
         {

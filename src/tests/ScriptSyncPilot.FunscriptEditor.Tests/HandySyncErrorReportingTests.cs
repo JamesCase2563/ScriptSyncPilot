@@ -27,7 +27,7 @@ public sealed class HandySyncErrorReportingTests
         });
         _ = form.Handle;
 
-        InvokeAndPump(form, "ConnectHandyAsync");
+        PumpTask(form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput));
 
         Assert.AreEqual(0, createClientCalls);
         Assert.AreEqual(expectedStatus, GetField<Label>(form, "_status").Text);
@@ -43,7 +43,7 @@ public sealed class HandySyncErrorReportingTests
         form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        InvokeAndPump(form, "ConnectHandyAsync");
+        PumpTask(form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput));
 
         Assert.AreEqual("Handy error; see log", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text, "Handy error: connected failed: 503.");
@@ -118,7 +118,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        InvokeAndPump(form, "SeekMpvAsync", 12.5);
+        PumpTask((Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("SeekMpvAsync", PrivateInstance)!.Invoke(form, [12.5])!);
 
         const string expectedMessage = "Could not seek mpv video; check that the player is still attached.";
         var log = GetField<TextBox>(form, "_log").Text;
@@ -265,14 +265,6 @@ public sealed class HandySyncErrorReportingTests
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text, "Please re-enter your Handy connection key.");
         Assert.IsFalse(GetField<TextBox>(form, "_log").Text.Contains(plaintextKey, StringComparison.Ordinal));
         Assert.AreEqual(string.Empty, GetField<TextBox>(form, "_connectionKeyBox").Text);
-    }
-
-    private static void InvokeAndPump(Form form, string method, params object?[] arguments)
-    {
-        var task = method == "ConnectHandyAsync"
-            ? ((ScriptSyncPilot.HandySync.MainForm)form).SessionController.ConnectHandyAsync(((ScriptSyncPilot.HandySync.MainForm)form).ConnectionKeyInput)
-            : (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
-        PumpTask(task);
     }
 
     private static void PumpTask(Task task)

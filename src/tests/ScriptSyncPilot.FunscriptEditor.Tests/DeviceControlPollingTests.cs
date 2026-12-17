@@ -970,7 +970,7 @@ public sealed class DeviceControlPollingTests
         form.SessionController.LastDeviceOffset = null;
         form.SessionController.LastDeviceStroke = null;
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
         Assert.AreEqual("not applied", ((Label)GetPrivateField(form, "_offsetState")!).Text);
         Assert.AreEqual("not applied", ((Label)GetPrivateField(form, "_strokeState")!).Text);
@@ -1399,7 +1399,7 @@ public sealed class DeviceControlPollingTests
         var strokeSliderForTooltip = (Control)GetPrivateField(form, "_strokeSlider")!;
         tooltip.SetToolTip(strokeSliderForTooltip, "Previous device physical slider settings.");
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
 
         Assert.IsFalse(((DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!).Enabled);
@@ -1427,7 +1427,7 @@ public sealed class DeviceControlPollingTests
         using var noSliderClient = new HandyApiClient("test-key", noSliderHandler, new Uri("https://example.test/api/"));
         InitializePollingForm(noSliderForm, noSliderClient);
 
-        noSliderForm.SessionController.ReadAndAdoptDeviceControlsAsync(noSliderForm, noSliderClient).GetAwaiter().GetResult();
+        noSliderForm.SessionController.ReadAndAdoptDeviceControlsAsync(noSliderClient).GetAwaiter().GetResult();
         noSliderForm.SessionController.DevicePollTimer.Stop();
 
         Assert.IsFalse(((DeviceSliderControl)GetPrivateField(noSliderForm, "_strokeSlider")!).Enabled);
@@ -1455,7 +1455,7 @@ public sealed class DeviceControlPollingTests
         using var client = new HandyApiClient("test-key", handler, new Uri("https://example.test/api/"));
         InitializePollingForm(form, client);
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
         Assert.IsFalse(strokeSlider.Enabled);

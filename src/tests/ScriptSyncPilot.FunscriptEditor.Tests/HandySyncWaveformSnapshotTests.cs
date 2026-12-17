@@ -145,9 +145,6 @@ public sealed class HandySyncWaveformSnapshotTests
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
-        public void Post(Action callback) => throw new AssertFailedException("No form required.");
         public void Log(string message) { }
     }
 }

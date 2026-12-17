@@ -60,19 +60,6 @@ internal sealed class HandySyncSessionController : IDisposable
     }
     private readonly Func<string, HandyApiClient> _createHandyClient;
     private readonly HandySyncConnectionWorkflow _connection;
-    private readonly ConnectionServices _connectionServices;
-    private sealed class ConnectionServices(HandySyncSessionController owner) : IHandyConnectionHost, IHandyDevicePollHost
-    {
-        public AppSettings Settings => owner._settings;
-        public bool IsClosing => owner.IsClosing;
-        public CancellationToken LifetimeCancellation => owner.LifetimeCts.Token;
-        public HandyApiClient CreateHandyClient(string key) => owner._createHandyClient(key);
-        public void Log(string message) => owner.Host.Log(message);
-        public void ReportPollFailure(string endpoint, Exception error, int failureCount)
-        {
-            if (failureCount == 1) Log($"Device value polling failed: {endpoint}: {error.Message}");
-        }
-    }
     private readonly IHandySyncSessionDispatcher _dispatcher;
     private readonly bool _ownsDispatcher;
     private readonly List<ViewRegistration> _views = [];
@@ -116,8 +103,7 @@ internal sealed class HandySyncSessionController : IDisposable
         _settings = Host.Settings;
         State = state ?? throw new ArgumentNullException(nameof(state));
         _createHandyClient = createHandyClient ?? throw new ArgumentNullException(nameof(createHandyClient));
-        _connectionServices = new ConnectionServices(this);
-        _connection = new HandySyncConnectionWorkflow(this, _connectionServices, _connectionServices);
+        _connection = new HandySyncConnectionWorkflow(this);
         _scripts = new HandySyncScriptWorkflow(this, loadScript ?? Funscript.Load);
         _disconnectDrainTimeout = disconnectDrainTimeout ?? TimeSpan.FromSeconds(60);
         State.BindDispatcher(_dispatcher);
@@ -316,21 +302,20 @@ internal sealed class HandySyncSessionController : IDisposable
             SyncTimer.Tick += async (_, _) => await SynchronizePlaybackAsync(_playbackHost);
     }
 
-    public bool TryCreateHandyClient(IHandyConnectionHost host, string connectionKey, out HandyApiClient? client)
+    public bool TryCreateHandyClient(string connectionKey, out HandyApiClient? client)
     {
-        ArgumentNullException.ThrowIfNull(host);
         client = null;
-        if (HandyDisconnecting || IsClosing || host.IsClosing || LifetimeCts.IsCancellationRequested) return false;
+        if (HandyDisconnecting || IsClosing || LifetimeCts.IsCancellationRequested) return false;
         connectionKey = connectionKey?.Trim() ?? "";
         if (!ValidateConnectionKey(connectionKey)) return false;
         if (SelectedScript is null)
         {
-            host.Log("Cannot connect to Handy: load a funscript first.");
+            Host.Log("Cannot connect to Handy: load a funscript first.");
             SetStatus("Funscript required");
             return false;
         }
 
-        client = host.CreateHandyClient(connectionKey);
+        client = _createHandyClient(connectionKey);
         return true;
     }
 
@@ -342,7 +327,7 @@ internal sealed class HandySyncSessionController : IDisposable
         return false;
     }
 
-    internal async Task<string?> PrepareDeviceAsync(IHandyConnectionHost host, IHandyDevicePollHost controls, HandyApiClient client)
+    internal async Task<string?> PrepareDeviceAsync(HandyApiClient client)
     {
         ReplaceHandyClient(client);
         DeviceControlsSupported = false;
@@ -367,12 +352,12 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { ReleaseDeviceCommandGate(client); }
 
         if (!IsCurrentHandyClient(client)) return null;
-        host.Log("Handy device connected.");
-        var firmware = await ReadFirmwareGateAsync(host, client);
+        Host.Log("Handy device connected.");
+        var firmware = await ReadFirmwareGateAsync(client);
         if (!IsCurrentHandyClient(client)) return null;
         if (firmware != FirmwareGateState.Supported)
         {
-            host.Log("Handy connection stopped before API v3 setup: device control requires verified firmware v4+ with a recognized status. Use the manufacturer's official firmware guidance if an update is required.");
+            Host.Log("Handy connection stopped before API v3 setup: device control requires verified firmware v4+ with a recognized status. Use the manufacturer's official firmware guidance if an update is required.");
             return firmware switch
             {
                 FirmwareGateState.UnsupportedVersion => "Firmware v4+ required",
@@ -390,21 +375,18 @@ internal sealed class HandySyncSessionController : IDisposable
         finally { ReleaseDeviceCommandGate(client); }
 
         if (!IsCurrentHandyClient(client)) return null;
-        host.Log("Device set to HSSP mode.");
+        Host.Log("Device set to HSSP mode.");
         SetStatus("Measuring clock offset…");
-        if (!await EstimateClockOffsetAsync(host, client)) return null;
-        await ReadAndAdoptDeviceControlsAsync(controls, client);
+        if (!await EstimateClockOffsetAsync(client)) return null;
+        await ReadAndAdoptDeviceControlsAsync(client);
         if (IsCurrentHandyClient(client)) await EnsureCurrentScriptInstalledAsync(client);
         return null;
     }
 
-    internal Task<bool> ValidateFirmwareAndGateAsync(HandyApiClient client) =>
-        ValidateFirmwareAndGateAsync(_connectionServices, client);
+    internal async Task<bool> ValidateFirmwareAndGateAsync(HandyApiClient client) =>
+        await ReadFirmwareGateAsync(client) == FirmwareGateState.Supported;
 
-    internal async Task<bool> ValidateFirmwareAndGateAsync(IHandyConnectionHost host, HandyApiClient client) =>
-        await ReadFirmwareGateAsync(host, client) == FirmwareGateState.Supported;
-
-    private async Task<FirmwareGateState> ReadFirmwareGateAsync(IHandyConnectionHost host, HandyApiClient client)
+    private async Task<FirmwareGateState> ReadFirmwareGateAsync(HandyApiClient client)
     {
         await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
         try
@@ -413,7 +395,7 @@ internal sealed class HandySyncSessionController : IDisposable
             var info = await client.GetInfoAsync(LifetimeCts.Token);
             if (!IsCurrentHandyClient(client)) return FirmwareGateState.Unknown;
             var model = FormatDeviceDiagnosticValue(info.ModelName);
-            host.Log($"Device hardware: model name {model}, model number {info.ModelNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not reported"}, model variant {info.ModelVariant?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not reported"}.");
+            Host.Log($"Device hardware: model name {model}, model number {info.ModelNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not reported"}, model variant {info.ModelVariant?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "not reported"}.");
             var state = GetFirmwareGateState(info.FirmwareVersion, info.FirmwareStatus);
             var supported = state == FirmwareGateState.Supported;
             var stateText = state switch
@@ -430,7 +412,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 FirmwareGateState.UpdateRequired => HandySyncValueHealth.FirmwareUpdateRequired,
                 _ => HandySyncValueHealth.FirmwareUnknown
             });
-            host.Log(supported
+            Host.Log(supported
                 ? $"Device firmware supported: {FormatDeviceDiagnosticValue(info.FirmwareVersion)}, status {info.FirmwareStatus}."
                 : $"Device controls unavailable: firmware {FormatDeviceDiagnosticValue(info.FirmwareVersion)}, status {info.FirmwareStatus} ({stateText}).");
             return state;
@@ -440,14 +422,14 @@ internal sealed class HandySyncSessionController : IDisposable
             if (!IsCurrentHandyClient(client)) return FirmwareGateState.Unknown;
             DeviceControlsSupported = false;
             SetFirmwareHealth(HandySyncValueHealth.FirmwareUnknown);
-            host.Log($"Could not verify device firmware; device controls are disabled: {ex.Message}");
+            Host.Log($"Could not verify device firmware; device controls are disabled: {ex.Message}");
             if (ex is HandyApiTimeoutException) throw;
             return FirmwareGateState.Unknown;
         }
         finally { ReleaseDeviceCommandGate(client); }
     }
 
-    public async Task<bool> EstimateClockOffsetAsync(IHandyConnectionHost host, HandyApiClient client)
+    public async Task<bool> EstimateClockOffsetAsync(HandyApiClient client)
     {
         await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
         try
@@ -456,7 +438,7 @@ internal sealed class HandySyncSessionController : IDisposable
             var offset = await client.EstimateClockOffsetMsAsync(samples: 15, LifetimeCts.Token);
             if (!IsCurrentHandyClient(client)) return false;
             ClockOffsetMs = offset;
-            host.Log($"Estimated client-server clock offset: {ClockOffsetMs} ms.");
+            Host.Log($"Estimated client-server clock offset: {ClockOffsetMs} ms.");
             return true;
         }
         finally { ReleaseDeviceCommandGate(client); }
@@ -465,9 +447,8 @@ internal sealed class HandySyncSessionController : IDisposable
     public Task EnsureCurrentScriptInstalledAsync(HandyApiClient client, CancellationToken cancellationToken = default) =>
         _scripts.EnsureInstalledAsync(client, cancellationToken);
 
-    public string ReportConnectionFailure(IHandyConnectionHost host, Exception exception)
+    public string ReportConnectionFailure(Exception exception)
     {
-        ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(exception);
         if (exception is OperationCanceledException && LifetimeCts.IsCancellationRequested)
             return "Connection canceled";
@@ -476,7 +457,7 @@ internal sealed class HandySyncSessionController : IDisposable
             ? "Firmware unverified; Handy disconnected"
             : "Handy error; see log";
         SetStatus(status);
-        host.Log($"Handy error: {exception.Message}");
+        Host.Log($"Handy error: {exception.Message}");
         return status;
     }
 
@@ -1183,7 +1164,6 @@ internal sealed class HandySyncSessionController : IDisposable
             shutdownHost.SetShutdownPendingState();
         }
 
-        shutdownHost.SetShutdownCompletedState();
         return new(!timedOut, timedOut, false);
     }
     public async Task<bool> ConnectHandyAsync(string connectionKey)
@@ -1444,7 +1424,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    internal async Task ReadAndAdoptDeviceControlsAsync(IHandyDevicePollHost host, HandyApiClient client)
+    internal async Task ReadAndAdoptDeviceControlsAsync(HandyApiClient client)
     {
         if (!DeviceControlsSupported) return;
         SetControlAvailability(false, false);
@@ -1463,7 +1443,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 {
                     HasDeviceSlider = false;
                     SetStrokeHealth(HandySyncValueHealth.CapabilitiesUnavailable);
-                    host.Log("Device slider capability is missing or invalid; stroke controls are disabled.");
+                    Host.Log("Device slider capability is missing or invalid; stroke controls are disabled.");
                 }
                 else
                 {
@@ -1471,7 +1451,7 @@ internal sealed class HandySyncSessionController : IDisposable
                     if (!HasDeviceSlider)
                     {
                         SetStrokeHealth(HandySyncValueHealth.NoSlider);
-                        host.Log("Device has no slider; stroke controls are disabled.");
+                        Host.Log("Device has no slider; stroke controls are disabled.");
                     }
                 }
             }
@@ -1481,7 +1461,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 if (ex is HandyApiTimeoutException) throw;
                 HasDeviceSlider = false;
                 SetStrokeHealth(HandySyncValueHealth.CapabilitiesUnavailable);
-                host.Log($"Could not read device capabilities: {ex.Message}");
+                Host.Log($"Could not read device capabilities: {ex.Message}");
             }
 
             try
@@ -1495,7 +1475,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 if (!IsCurrentHandyClient(client)) return;
                 if (ex is HandyApiTimeoutException) throw;
                 SetSliderSettings(null);
-                host.Log($"Could not read physical slider settings: {ex.Message}");
+                Host.Log($"Could not read physical slider settings: {ex.Message}");
             }
 
             try
@@ -1510,7 +1490,7 @@ internal sealed class HandySyncSessionController : IDisposable
                     _offsetPollRecoveryPending = false;
                     AcceptOffset(currentOffset, HandySyncValueHealth.Applied);
                 })) return;
-                host.Log($"Device HSTP offset on connect: {currentOffset} ms.");
+                Host.Log($"Device HSTP offset on connect: {currentOffset} ms.");
             }
             catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
             {
@@ -1520,7 +1500,7 @@ internal sealed class HandySyncSessionController : IDisposable
                 OffsetInitialReadEditVersion = OffsetEditVersion;
                 OffsetWriteFailed = false;
                 SetOffsetHealth(HandySyncValueHealth.NotApplied);
-                host.Log($"Could not read device offset: {ex.Message}");
+                Host.Log($"Could not read device offset: {ex.Message}");
             }
 
             if (HasDeviceSlider)
@@ -1537,7 +1517,7 @@ internal sealed class HandySyncSessionController : IDisposable
                         _strokePollRecoveryPending = false;
                         AcceptDeviceStroke(currentStroke, HandySyncValueHealth.Applied);
                     })) return;
-                    host.Log($"Device stroke on connect: {currentStroke.Min:P0}-{currentStroke.Max:P0} "
+                    Host.Log($"Device stroke on connect: {currentStroke.Min:P0}-{currentStroke.Max:P0} "
                         + $"({currentStroke.MinAbsolute:F1}-{currentStroke.MaxAbsolute:F1} mm).");
                 }
                 catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
@@ -1548,7 +1528,7 @@ internal sealed class HandySyncSessionController : IDisposable
                     StrokeInitialReadEditVersion = StrokeEditVersion;
                     StrokeWriteFailed = false;
                     SetStrokeHealth(HandySyncValueHealth.NotApplied);
-                    host.Log($"Could not read device stroke: {ex.Message}");
+                    Host.Log($"Could not read device stroke: {ex.Message}");
                 }
             }
         }

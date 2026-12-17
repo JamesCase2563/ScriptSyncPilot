@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M3 and M4.1–M4.4 complete. Remaining M4–M6 extraction and M7 integration/manual trial are pending. Updated: 2026-12-16.
+Status: M1–M3 and M4.1–M4.5 complete. M4.6, M5–M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-17.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -20,7 +20,7 @@ Preserve existing playback/device behavior, cancellation and ordering, settings-
 
 Each implementation milestone must put its extracted boundary into production, migrate the relevant tests, and remove its superseded path. Keep compatibility adapters only while a later milestone still has a real caller.
 
-### M1 — Design and baseline inventory
+### M1 - Design and baseline inventory
 
 - [x] Read #86, current MainForm/controller contracts and permanent architecture.
 - [x] Identify already completed playback extraction and remaining form workflows.
@@ -29,7 +29,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Establish the pre-change build/test baseline and record actual results in [VERIFICATION.md](VERIFICATION.md): solution build passed with 0 warnings/errors; 454 tests passed, 0 failed/skipped.
 - [x] Characterize offline slider availability, script selection/setup failures, edited connection inputs, and close/save-failure behavior before changing ownership; recorded in [CHARACTERIZATION.md](CHARACTERIZATION.md), with ten new cases and 76 existing focused cases passing. Pending-disconnect view availability differs today; resolve explicitly in M2.
 
-### M2 — Make session state authoritative
+### M2 - Make session state authoritative
 
 - [x] Introduce session-owned script/readiness/connection facts and a single immutable view-state projection with explicit command availability. Removed the unused connection-state publisher; readiness requires the installed current client/script revision.
 - [x] Add the session dispatch boundary and ordered snapshot delivery without depending on a form handle. Projected state commits and registration changes serialize through an injected dispatcher; application-context delivery uses increasing revisions and registration guards. Teardown commits do not wait for presentation. See [VERIFICATION.md](VERIFICATION.md).
@@ -39,7 +39,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Remove MainForm.PublishSessionState and form-owned application flags as their callers migrate. Script/path/revision, attachment, readiness, status, connection completion status and accepted slider values now belong to the session; form workflow orchestration remains for M3–M6.
 - [x] Verify state/availability with hidden or absent views, stale queued rendering, poll recovery after adjustment, and rendering without device writes. Full application/Common suites pass (513 cases); 25 new adjustment cases cover registration lifetime, in-flight reads, native control events and both forms. Evidence and manual-trial limits are in [VERIFICATION.md](VERIFICATION.md).
 
-### M3 — Extract script selection and replacement
+### M3 - Extract script selection and replacement
 
 - [x] Add one session load-script command for browse, startup and drops from either form. LoadScript owns file validation and selection admission; the forms render accepted path/waveform snapshots (M3.3); replacement moved to the focused session workflow in M3.2. Verified with 43 focused cases and the 424-case complete application suite; see [VERIFICATION.md](VERIFICATION.md).
 - [x] Move parsing/validation, selected path/script/revision and replacement orchestration to session code and a focused script workflow. HandySyncScriptWorkflow owns selection, version-aware installation and replacement setup/resume/failure teardown using the existing session resources. MainForm only renders published path/waveform data; ReSetupScriptAsync and host-provided script/revision inputs are removed. See VERIFICATION.md for evidence and remaining M3 work.
@@ -48,16 +48,16 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Remove MainForm.LoadScript/ReSetupScriptAsync and script-related host dependencies once migrated. Both form methods and selection/revision host inputs are removed. Detach now invokes the session installation workflow directly; RestorePlaybackScriptAsync and its MainForm/test implementations are removed. Restoration completion cannot overwrite a newer client's readiness/status. The device-stop callback remains for the later playback workflow cleanup; see VERIFICATION.md.
 - [x] Verify invalid/empty input retention, replacement during upload/setup, disconnect during replacement, setup failure and late failed resume after a newer command. All 137 M3 regression cases pass. Added ready-device rejection checks and retained upload/setup disconnect cases with successful/failed late transport completion. Final solution build is clean; 454 application and 100 Common tests pass. See the M3.6 evidence matrix in [VERIFICATION.md](VERIFICATION.md). No manual device trial was performed; that remains M7 work.
 
-### M4 — Extract connection orchestration
+### M4 - Extract connection orchestration
 
 - [x] Accept current key/pipe inputs explicitly; retain blank-input validation and safe diagnostics. Both forms gather current text at the action and pass it to ConnectHandyAsync(key) / AttachMpvAsync(pipe). Session commands normalize before workflow/transport use; key/pipe host getters and no-argument command paths are removed. Blank input remains rejected without saved-value fallback, and pending commands retain the captured input. Eleven new cases and both full suites pass; see VERIFICATION.md.
 - [x] Move the complete connection workflow and failure/disconnect decisions into session code and a focused connection workflow. HandySyncConnectionWorkflow coordinates client creation, existing preparation, latest-script completion, guarded resume and firmware/error cleanup. Standalone and failure disconnect use session-owned teardown; MainForm connection/disconnect workflow methods and the delegates back to them are removed. Headless workflow and full-suite evidence are in VERIFICATION.md.
 - [x] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner. Audited the production call graph and added five regression cases proving preparation order, 15-sample clock adoption, slider/no-slider/capability-failure adoption without writes, cached installation, all-request gate ownership and factory/gate/timer reuse across replacement/reconnect. The M4.2 implementation already used these operations; no production changes were needed. See VERIFICATION.md.
 - [x] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts. Readiness remains session-derived; disconnect admission, retained-work pending state (IsDisconnectPending), availability and completion/status commit through snapshots. Retained failure status is read-only externally and updated through a client/generation-guarded session command. Pending facts and deferred cleanup precede diagnostics; finalization publishes completion even if reporting throws. Thirteen new no-view/hidden/queued/ended-delivery and diagnostic-failure cases pass; see VERIFICATION.md.
-- [ ] Remove MainForm.ConnectHandyAsync, connection/disconnect workflow delegates and superseded host callbacks. The form methods/delegates and MainForm IHandyConnectionHost implementation were removed in M4.2; remaining low-level host contracts/test adapters still need their final audit.
+- [x] Remove MainForm.ConnectHandyAsync, connection/disconnect workflow delegates and superseded host callbacks. Removed the remaining IHandyConnectionHost contract, ConnectionServices wrapper, host-bearing connection/initial-adoption operations and fake connection host. Session-host lifecycle/dispatch forwarding and dead shutdown-state callbacks are removed; active diagnostics/playback boundaries remain for M5/M6. Tests call session operations directly, including removal of the deleted-form-method test shim. Final build, focused regressions and both full suites pass; see VERIFICATION.md.
 - [ ] Verify attach/connect independence, no-slider/unsupported control cases, adoption without writes, stale connection completion, disconnect while connecting and deferred teardown blocking reconnect.
 
-### M5 — Finish playback and device presentation boundaries
+### M5 - Finish playback and device presentation boundaries
 
 - [ ] Move absolute seek, device-stop callbacks, time calculations and remaining mpv event forwarding into the session layer. Script restoration moved directly into the session in M3.5.
 - [ ] Replace polling/write host mutations with session state commits and snapshot rendering.
@@ -65,7 +65,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [ ] Audit transition/device gate acquisition and cleanup ownership after the move.
 - [ ] Verify queued seek/sync pause/rate rechecks, detach installation readiness, stale callbacks/failures, write debounce/cancellation and pending poll display recovery.
 
-### M6 — Complete settings, close and composition ownership
+### M6 - Complete settings, close and composition ownership
 
 - [ ] Gather UI preferences explicitly and combine them with session values through the settings persistence adapter.
 - [ ] Move save/retry and close admission into one session command; keep dialogs and final window Close in MainForm.
@@ -74,7 +74,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [ ] Remove remaining form workflow host contracts and obsolete tests/helpers after all callers migrate.
 - [ ] Verify duplicate close requests, save failure then retry, close during attachment/setup/write, bounded stop, cancellation-ignoring transport and stop-before-dispose.
 
-### M7 — Integrate and verify
+### M7 - Integrate and verify
 
 - [ ] Audit both forms against the target ownership table; document every remaining nontrivial form responsibility.
 - [ ] Confirm command availability never reads Enabled/text/slider properties as session facts, and no core operation routes through a form callback.

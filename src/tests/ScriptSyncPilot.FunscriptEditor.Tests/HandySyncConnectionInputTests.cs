@@ -184,10 +184,7 @@ public sealed class HandySyncConnectionInputTests
     private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
     {
         public AppSettings Settings { get; } = new() { ConnectionKey = "synthetic-saved-key", MpvIpcPipe = "synthetic-saved-pipe" };
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
         public List<string> Messages { get; } = [];
-        public void Post(Action callback) => throw new AssertFailedException("No form dispatch expected.");
         public void Log(string message) => Messages.Add(message);
         public bool IsPlaybackClosing => false;
         public void OnMpvDurationChanged(MpvSession session, double seconds) { }

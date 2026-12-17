@@ -38,7 +38,7 @@ The accepted-value callbacks are synchronous calls into the form, not queued thr
 
 ### IHandyConnectionHost
 
-Definition: [IHandyConnectionHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyConnectionHost.cs). MainForm implementation: lines 189–220.
+Baseline definition: `IHandyConnectionHost.cs` (removed in M4.5; see the migration update below). MainForm implementation: lines 189–220.
 
 | Member(s) | Production consumer and effect |
 | --- | --- |
@@ -266,3 +266,14 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Drain/stop/request retention commits pending state and registers deferred cleanup before reporting. Disposal/completion finalizers run even when a diagnostic callback throws; underlying active requests still retain gate/client ownership until completion.
 - MainForm/MinimalForm have no readiness or disconnect-state publication callbacks. Existing shutdown/save lifecycle presentation callbacks remain for M6. The old dispatch test's raw failure-status assignment now uses the guarded session command.
 - Thirteen HandySyncConnectionStateTests cases cover absent, hidden, queued and ended view delivery with normal/failure statuses; immediate/stop-budget/hard-request-timeout reporting failures; drain diagnostic failure; and stale retained-status rejection across client replacement.
+
+
+## M4.5 final connection-contract audit - 2026-12-17
+
+- Deleted IHandyConnectionHost, ConnectionServices and TestConnectionHost. The focused connection workflow takes only the session. Creation/preparation/firmware/clock/failure operations take explicit values/client references and use session dependencies directly.
+- Initial ReadAndAdoptDeviceControlsAsync no longer takes IHandyDevicePollHost just to log; direct operation tests migrate to the hostless signature. Actual polling and temperature callbacks remain active and outside this deletion.
+- IHandySyncSessionHost retains only Settings and Log. Its unused IsClosing/LifetimeCancellation members and Post forwarding are removed from MainForm and every fake. The remaining waveform forwarding caller invokes SessionController.PostToView with the same registered-view and captured-session checks.
+- Removed IHandyShutdownHost.IsShutdownRequested/SetShutdownStartedState (unused) and SetShutdownCompletedState (no-op MainForm implementation), their form implementations and the completion call. Active SetShutdownPendingState/ReportShutdownFailure remain diagnostic-only; form save/close admission policy remains M6 work.
+- Removed the error-reporting tests' method-name shim for the deleted MainForm.ConnectHandyAsync; connection cases call the session command directly. Migrated the callback-order test to the shared session logger and strengthened its assertion inside the diagnostic callback. No fake workflow or connection-host compatibility adapter remains.
+- Retained contracts have real callers: IHandyDevicePollHost (poll/temperature diagnostics), IHandyDisconnectHost (teardown/shutdown error diagnostics), IHandyPlaybackHost (active timing/stop/render observations, M5), and IHandyShutdownHost (pending/failure diagnostics, M6).
+- Five async value-health tests run on worker threads to avoid inheriting a UI fixture's synchronization context. Their assertions are preserved. No new cases or test-count reduction was needed.

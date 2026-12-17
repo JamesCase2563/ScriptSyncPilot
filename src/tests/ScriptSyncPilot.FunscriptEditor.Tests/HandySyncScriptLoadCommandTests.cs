@@ -174,11 +174,8 @@ public sealed class HandySyncScriptLoadCommandTests
     private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
         public Action<string>? OnLog { get; set; }
         public List<string> Messages { get; } = [];
-        public void Post(Action callback) => throw new AssertFailedException("No form required to load a script.");
         public void Log(string message) { Messages.Add(message); OnLog?.Invoke(message); }
     }
 }

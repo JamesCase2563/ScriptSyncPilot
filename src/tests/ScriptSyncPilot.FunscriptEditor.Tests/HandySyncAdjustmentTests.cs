@@ -267,9 +267,6 @@ public sealed class HandySyncAdjustmentTests
     private sealed class Host : IHandySyncSessionHost, IHandyDevicePollHost
     {
         public AppSettings Settings { get; } = new();
-        public bool IsClosing => false;
-        public CancellationToken LifetimeCancellation => CancellationToken.None;
-        public void Post(Action callback) => throw new AssertFailedException("No form dispatch expected.");
         public void Log(string message) { }
         public void ReportPollFailure(string endpoint, Exception error, int failureCount) => Assert.Fail(error.Message);
     }

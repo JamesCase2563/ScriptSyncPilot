@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Pipes;
 using System.Net;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -10,6 +12,122 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class HandySyncConnectionWorkflowTests
 {
+    [STATestMethod]
+    [DataRow("attach-first")]
+    [DataRow("connect-first")]
+    [DataRow("connecting")]
+    public void AttachmentAndDeviceConnectionHaveIndependentLifetimes(string order)
+    {
+        var pipe = $"ssp-independent-{Guid.NewGuid():N}";
+        using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var player = Task.Run(async () =>
+        {
+            try
+            {
+                await server.WaitForConnectionAsync(stop.Token);
+                var buffer = new byte[1024];
+                while (await server.ReadAsync(buffer, stop.Token) > 0) { }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+        });
+        var started = Signal();
+        var release = Signal();
+        using var transport = new Transport(before: async path =>
+        {
+            if (order != "connecting" || !path.EndsWith("/connected")) return;
+            started.TrySetResult();
+            await release.Task;
+        });
+        using var client = Client("key", transport);
+        var host = new Host();
+        var factoryCalls = 0;
+        using var session = Create(host, _ => { factoryCalls++; return client; });
+        Select(session);
+        try
+        {
+            MpvSession? attached = null;
+            if (order == "attach-first")
+            {
+                Complete(session.AttachMpvAsync(host, pipe));
+                attached = session.Mpv;
+                Assert.IsNotNull(attached);
+                Assert.IsNull(session.Handy);
+                Assert.IsTrue(session.State.Current.IsAttached);
+                Assert.IsTrue(session.State.Current.CanConnect);
+                Assert.AreEqual(0, factoryCalls);
+            }
+
+            var connect = session.ConnectHandyAsync("key");
+            if (order == "connecting")
+            {
+                Complete(started.Task);
+                Assert.AreEqual(HandySyncConnectionPhase.Connecting, session.State.Current.ConnectionPhase);
+                Assert.AreEqual(0, session.DeviceCommandGate.CurrentCount);
+                Assert.IsTrue(session.State.Current.CanAttach);
+            }
+            else Complete(connect);
+
+            if (order != "attach-first")
+            {
+                if (order == "connect-first")
+                {
+                    Assert.IsTrue(connect.Result);
+                    Assert.IsNull(session.Mpv);
+                    Assert.IsTrue(session.PlaybackReady);
+                    Assert.IsTrue(session.State.Current.CanAttach);
+                }
+                Complete(session.AttachMpvAsync(host, pipe));
+                attached = session.Mpv;
+            }
+            release.TrySetResult();
+            Complete(connect);
+            Assert.IsTrue(connect.Result);
+            Assert.IsNotNull(attached);
+            Assert.AreSame(attached, session.Mpv);
+            Assert.AreSame(client, session.Handy);
+            Assert.IsTrue(session.State.Current.IsAttached);
+            Assert.IsTrue(session.PlaybackReady);
+            Assert.AreEqual(1, factoryCalls);
+            Assert.AreEqual(1, transport.Paths.Count(path => path.EndsWith("/upload")));
+            Assert.AreEqual(1, transport.Paths.Count(path => path.EndsWith("/setup")));
+            Assert.AreEqual(15, transport.Paths.Count(path => path.EndsWith("/servertime")));
+
+            Complete(session.DisconnectHandyAsync());
+            Assert.IsTrue(transport.Disposed.Task.IsCompleted);
+            Assert.IsNull(session.Handy);
+            Assert.IsFalse(session.PlaybackReady);
+            Assert.AreSame(attached, session.Mpv);
+            Assert.IsTrue(session.State.Current.IsAttached);
+            Assert.IsTrue(session.State.Current.CanTogglePlayback);
+            Assert.IsTrue(session.State.Current.CanConnect);
+            Assert.IsTrue(server.IsConnected);
+            Complete(session.DetachMpvAsync(host));
+            Assert.IsFalse(session.State.Current.IsAttached);
+            Assert.IsNull(session.Mpv);
+        }
+        finally
+        {
+            release.TrySetResult();
+            session.Dispose();
+            stop.Cancel();
+            server.Dispose();
+            Complete(player);
+        }
+    }
+
+    private static void Complete(Task task)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!task.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(5))
+        { Application.DoEvents(); Thread.Sleep(5); }
+        Assert.IsTrue(task.IsCompleted, "Timed out waiting for the independent connection/attachment scenario.");
+        task.GetAwaiter().GetResult();
+    }
+
     [DataTestMethod]
     [DataRow("success")]
     [DataRow("unsupported")]
@@ -364,8 +482,16 @@ public sealed class HandySyncConnectionWorkflowTests
             base.Dispose(disposing);
         }
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
     {
+        public bool IsPlaybackClosing => false;
+        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
+        public void OnMpvDisconnected(MpvSession session) { }
+        public Task StopPlaybackDeviceAsync(HandyApiClient client) => throw new AssertFailedException("No device stop callback expected for a detached Handy.");
+        public long DeviceTimeMs(double seconds) => 0;
+        public long EstimatedServerTimeMs() => 0;
+        public void SetPlaybackPosition(double seconds) { }
+        public void SetPlaybackDuration(double seconds) { }
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();
         public Action<string>? OnLog { get; set; }

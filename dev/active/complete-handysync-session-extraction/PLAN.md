@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M3 and M4.1–M4.5 complete. M4.6, M5–M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-17.
+Status: M1–M4 complete. M5–M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-17.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -55,7 +55,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner. Audited the production call graph and added five regression cases proving preparation order, 15-sample clock adoption, slider/no-slider/capability-failure adoption without writes, cached installation, all-request gate ownership and factory/gate/timer reuse across replacement/reconnect. The M4.2 implementation already used these operations; no production changes were needed. See VERIFICATION.md.
 - [x] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts. Readiness remains session-derived; disconnect admission, retained-work pending state (IsDisconnectPending), availability and completion/status commit through snapshots. Retained failure status is read-only externally and updated through a client/generation-guarded session command. Pending facts and deferred cleanup precede diagnostics; finalization publishes completion even if reporting throws. Thirteen new no-view/hidden/queued/ended-delivery and diagnostic-failure cases pass; see VERIFICATION.md.
 - [x] Remove MainForm.ConnectHandyAsync, connection/disconnect workflow delegates and superseded host callbacks. Removed the remaining IHandyConnectionHost contract, ConnectionServices wrapper, host-bearing connection/initial-adoption operations and fake connection host. Session-host lifecycle/dispatch forwarding and dead shutdown-state callbacks are removed; active diagnostics/playback boundaries remain for M5/M6. Tests call session operations directly, including removal of the deleted-form-method test shim. Final build, focused regressions and both full suites pass; see VERIFICATION.md.
-- [ ] Verify attach/connect independence, no-slider/unsupported control cases, adoption without writes, stale connection completion, disconnect while connecting and deferred teardown blocking reconnect.
+- [x] Verify attach/connect independence, no-slider/unsupported control cases, adoption without writes, stale connection completion, disconnect while connecting and deferred teardown blocking reconnect. Added three named-pipe cases for attach-first, connect-first and attach-during-connection; Handy disconnect preserves the attached player and playback commands. All 181 focused regressions, 507 application tests and 100 Common tests pass; solution build has no warnings/errors. See the M4.6 evidence matrix in [VERIFICATION.md](VERIFICATION.md). Manual hardware/player trials remain M7 work.
 
 ### M5 - Finish playback and device presentation boundaries
 

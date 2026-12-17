@@ -2,7 +2,7 @@
 
 Updated: 2026-12-17. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4–M7 remain pending.
+Current milestone: M1–M4 complete. The final M4.6 results and requirement-to-test map are recorded below; M5–M7 remain pending.
 
 ## Pre-change baseline
 
@@ -676,3 +676,40 @@ git diff --cached --check
 ```
 
 Intermediate results: an initial build found one remaining explicit session-host Post forwarding caller; it was migrated to the equivalent registered-view dispatcher call. The first combined focused run passed 139 cases before hang diagnostics aborted the existing OffsetWriteCommitsAppliedOrNotConfirmedBeforeReporting case, which inherited a WinForms synchronization context from preceding UI tests. Isolating the five headless async value-health cases on worker threads resolved the stall; the identical 174-case selection then completed normally. A first full application run also passed all 504 cases; it was repeated after removing the final connection method-name test shim and again passed all 504. Reports remain local under Git-ignored `artifacts/issue-86-connection-host-cleanup/`. No manual mpv or physical-device trial was performed. M4.5 is complete; M4.6 remains open.
+
+
+## M4.6 - Connection regression verification (2026-12-17)
+
+Starting commit: `7c074ad` (`Refactor HandySync connection workflow and session controller`), with a clean working tree. No production behavior changes were needed. Added three cases to [HandySyncConnectionWorkflowTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncConnectionWorkflowTests.cs); existing regressions cover the remaining requirements.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Attach/connect independence | New `AttachmentAndDeviceConnectionHaveIndependentLifetimes` cases attach before connection, after a ready connection, and while the connectivity request holds the device gate. The connecting case completes attachment before releasing HTTP work. Each uses a real local named pipe with a player test double and no form/view, verifies one factory call/upload/setup and 15 clock samples, and verifies Handy disconnect preserves the same attached mpv session and playback-command availability. Device-independent detach then clears attachment. |
+| No-slider / unsupported controls | `PreparationReusesClockCapabilityAdoptionAndCachedInstallationWithoutWrites` exercises slider present, absent and failed capability discovery, including stroke health/availability, preserved local stroke values, physical metadata and accepted device offset. `CompleteConnectionAndFailureCleanupRunWithoutAForm` covers unsupported firmware, update-required and unverifiable firmware, with teardown before mode/upload. `MissingInvalidOrZeroSliderCapabilitySuppressesStrokeOperations` and `FailedCapabilityReadDisablesStrokeWhileOptionalSettingFailuresLeaveOtherControlsUsable` cover control-specific suppression. |
+| Adoption without writes | Preparation checks the exact HTTP sequence and GET-only offset/stroke adoption; repeated installation/completion issues no requests. `ConnectAdoptsDeviceValuesWithoutWritingSavedValuesBack` and `UnopposedPollAdoptsExternalValuesWithoutIssuingWrites` retain form wiring and polling coverage. |
+| Stale connection completion | `StaleConnectionSuccessOrFailureCannotChangeANewerReadyClient` covers both successful and failed old responses, preserving the newer client/readiness/status with no requests to that client. `FailureLogObserverCannotCauseCleanupOfAReplacementConnection` covers replacement during failure reporting. |
+| Disconnect while connecting / deferred teardown blocks reconnect | `DisconnectDuringConnectionRetainsTransportAndBlocksReconnectUntilCleanup` covers cancellation-ignoring connectivity and script-setup requests. Disconnect retains the client/gate until transport settles, rejects reconnect without invoking the factory, then releases resources and restores availability. `SessionPublishesReadyPendingAndCompletedFactsWithoutViewDelivery` covers absent/hidden/queued/ended view delivery. Stop-budget and hard-request-timeout regressions in DeviceControlPollingTests retain gate ownership until actual transport completion. |
+
+Related fixtures: [DeviceControlPollingTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/DeviceControlPollingTests.cs), [DeviceSliderControlTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/DeviceSliderControlTests.cs), [HandySyncConnectionStateTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncConnectionStateTests.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Focused connection/workflow/state/input/polling/slider/health/session-boundary/script-ordering/minimal-form regressions | 181 passed; 0 failed/skipped; 14 s |
+| Solution build | Passed; 0 warnings, 0 errors; 1.63 s |
+| Complete application suite | 507 passed; 0 failed/skipped; 20 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 607 passed; 0 failed/skipped |
+| Working/staged diff whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncConnectionStateTests|FullyQualifiedName~HandySyncConnectionInputTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~HandySyncValueHealthTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m4-6-focused.trx" --results-directory artifacts/issue-86-connection-verification
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-verification
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-verification
+git diff --check
+git diff --cached --check
+```
+
+All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-connection-verification/`. These are automated HTTP and named-pipe test doubles; no real mpv or physical Handy trial was performed. M4 is complete; M5-M7 remain pending.

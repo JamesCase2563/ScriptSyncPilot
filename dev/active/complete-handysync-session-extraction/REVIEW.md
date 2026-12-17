@@ -42,3 +42,11 @@ Both fixes are committed. Nine regression cases were added; no findings remain u
 - Reports: Git-ignored artifacts/issue-86-review/. Commands and limits are recorded in [VERIFICATION.md](VERIFICATION.md).
 - No manual mpv or physical-device trial was performed.
 - Complete solution tests rerun against the committed fixes: 463 application tests and 100 Common tests passed (563 total; 0 failed/skipped). `git diff HEAD^..HEAD --check` passed.
+
+## M4 code/test update review (2026-12-17)
+
+Reviewed changes since `0f2cc5b`, covering explicit key/pipe capture, the session-owned connection workflow, connection failure and disconnect handling, device-gate/resource reuse, and their regression tests.
+
+**Findings:** No actionable correctness regressions found in this update. The two earlier findings remain fixed as recorded above.
+
+**Validation:** Solution build passed with 0 warnings/errors. The complete solution test run passed: 507 application tests and 100 Common tests (607 total; 0 failed/skipped). `git diff --check 0f2cc5b..HEAD` passed. No manual mpv or physical-device trial was performed.

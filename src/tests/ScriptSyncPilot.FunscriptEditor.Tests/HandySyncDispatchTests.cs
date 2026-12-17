@@ -183,7 +183,7 @@ public sealed class HandySyncDispatchTests
         using var client = new HandyApiClient("synthetic-key");
         controller.ReplaceHandyClient(client);
         controller.SetControlAvailability(false, false);
-        controller.DisconnectCompletionStatus = "Handy error; see log";
+        Assert.IsTrue(controller.RetainDisconnectFailureStatus(client, controller.HandyGeneration, "Handy error; see log"));
         var host = new DisconnectHost();
         var view = new RecordingView();
         controller.AttachView(view);

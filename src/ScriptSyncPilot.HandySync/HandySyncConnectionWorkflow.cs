@@ -12,6 +12,8 @@ internal sealed class HandySyncConnectionWorkflow(
             && !session.HandyDisconnecting && (connectingClient is not null
                 ? session.IsCurrentHandyClient(connectingClient)
                 : session.Handy is null && session.HandyGeneration == initialGeneration);
+        bool RetainFailureStatus(string status) => session.RetainDisconnectFailureStatus(connectingClient,
+            connectingClient is null ? initialGeneration : session.HandyGeneration, status) && IsCurrentAttempt();
         try
         {
             session.SetStatus("Connecting to Handy…");
@@ -21,7 +23,7 @@ internal sealed class HandySyncConnectionWorkflow(
             if (!IsCurrentAttempt()) return false;
             if (failure is not null)
             {
-                session.DisconnectCompletionStatus = failure;
+                if (!RetainFailureStatus(failure)) return false;
                 await session.DisconnectHandyAsync();
                 return false;
             }
@@ -37,7 +39,7 @@ internal sealed class HandySyncConnectionWorkflow(
             // Safe logging may invoke an observer. Do not tear down a connection
             // that became current while the original failure was being reported.
             if (!IsCurrentAttempt()) return false;
-            session.DisconnectCompletionStatus = status;
+            if (!RetainFailureStatus(status)) return false;
             await session.DisconnectHandyAsync();
             return false;
         }

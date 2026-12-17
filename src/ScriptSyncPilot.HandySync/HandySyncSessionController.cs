@@ -129,7 +129,17 @@ internal sealed class HandySyncSessionController : IDisposable
     public IHandySyncSessionHost Host { get; }
     public Funscript? SelectedScript => _scripts.Script;
     public string SelectedScriptPath => _scripts.Path;
-    public string? DisconnectCompletionStatus { get; set; }
+    private string? _disconnectCompletionStatus;
+    public string? DisconnectCompletionStatus => _disconnectCompletionStatus;
+    private bool _disconnectPending;
+    internal bool RetainDisconnectFailureStatus(HandyApiClient? client, long generation, string status) => CommitScriptState(() =>
+    {
+        if (IsClosing || HandyDisconnecting || HandyGeneration != generation || !ReferenceEquals(Handy, client)) return false;
+        _disconnectCompletionStatus = status;
+        _ready = false;
+        _status = status;
+        return true;
+    });
     private bool _ready;
     private bool _isConnecting;
     private bool _devicePrepared;
@@ -237,7 +247,9 @@ internal sealed class HandySyncSessionController : IDisposable
     }
     private void SetDisconnectPending() => CommitState(() =>
     {
-        if (HandyDisconnecting) _status = DisconnectCompletionStatus ?? "Disconnect pending; waiting for in-flight request";
+        if (!HandyDisconnecting) return;
+        _disconnectPending = true;
+        _status = _disconnectCompletionStatus ?? "Disconnect pending; waiting for in-flight request";
     });
 
     private void CommitState(Action commit) => _dispatcher.Invoke(() =>
@@ -273,7 +285,7 @@ internal sealed class HandySyncSessionController : IDisposable
         State.Publish(new HandySyncSessionViewState(_attached && Mpv is not null,
             phase == HandySyncConnectionPhase.Connected, _attached && Mpv is { IsPaused: false }, IsClosing, _status)
         {
-            ConnectionPhase = phase, IsReady = PlaybackReady, HasScript = SelectedScript is not null,
+            ConnectionPhase = phase, IsReady = PlaybackReady, IsDisconnectPending = _disconnectPending, HasScript = SelectedScript is not null,
             ScriptPath = SelectedScriptPath, ScriptVersion = ScriptVersion, Waveform = _scripts.Waveform,
             OffsetMilliseconds = _offsetMilliseconds, StrokeMinimumPercent = _strokeMinimumPercent, StrokeMaximumPercent = _strokeMaximumPercent,
             OffsetHealth = _offsetHealth, StrokeHealth = _strokeHealth,
@@ -589,6 +601,7 @@ internal sealed class HandySyncSessionController : IDisposable
     {
         if (ReferenceEquals(Handy, client)) return;
         Handy = client;
+        if (client is not null) _disconnectCompletionStatus = null;
         _ready = false;
         _devicePrepared = false;
         HandyGeneration++;
@@ -611,6 +624,10 @@ internal sealed class HandySyncSessionController : IDisposable
             if (HandyDisconnecting) return new DisconnectPreparation(null, false);
             started = true;
             _handyDisconnecting = true;
+            _disconnectPending = false;
+            _ready = false;
+            _devicePrepared = false;
+            _status = _disconnectCompletionStatus ?? "Disconnecting Handy…";
             _controlsAvailable = _strokeAvailable = true;
             offset = OffsetWriteCts;
             stroke = StrokeWriteCts;
@@ -653,9 +670,9 @@ internal sealed class HandySyncSessionController : IDisposable
         var drain = await DrainDisconnectAsync(drainTimeout);
         if (drain.TimedOut)
         {
-            Host.Log("Disconnect drain exceeded its time budget; retaining the client until in-flight work releases the command gate.");
             SetDisconnectPending();
             _ = StopDisposeAndReleaseAsync(host, drain.GateWait, disconnect.Client, disconnect.ShouldStopDevice, stopTimeout);
+            Host.Log("Disconnect drain exceeded its time budget; retaining the client until in-flight work releases the command gate.");
             return false;
         }
         return await StopDisposeAndReleaseAsync(host, drain.GateWait, disconnect.Client, disconnect.ShouldStopDevice, stopTimeout);
@@ -702,35 +719,47 @@ internal sealed class HandySyncSessionController : IDisposable
             }
         }
 
-        if (shouldStopDevice)
+        var deferred = false;
+        try
         {
-            var stopTask = client.HsspStopForDisconnectAsync();
-            try
+            if (shouldStopDevice)
             {
-                await stopTask.WaitAsync(stopTimeout).ConfigureAwait(false);
+                var stopTask = client.HsspStopForDisconnectAsync();
+                try { await stopTask.WaitAsync(stopTimeout).ConfigureAwait(false); }
+                catch (TimeoutException)
+                {
+                    SetDisconnectPending();
+                    deferred = true;
+                    _ = FinishDeferredTeardownAsync(host, stopTask, client);
+                    host.ReportDisconnectFailure(new TimeoutException("Handy stop exceeded its disconnect time budget."));
+                    return false;
+                }
+                catch (Exception ex)
+                {
+                    if (!client.PendingRequestsCompleted.IsCompleted)
+                    {
+                        SetDisconnectPending();
+                        deferred = true;
+                        _ = FinishDeferredTeardownAsync(host, Task.CompletedTask, client);
+                    }
+                    host.ReportDisconnectFailure(ex);
+                    if (deferred) return false;
+                }
             }
-            catch (TimeoutException)
+            if (!client.PendingRequestsCompleted.IsCompleted)
             {
-                host.ReportDisconnectFailure(new TimeoutException("Handy stop exceeded its disconnect time budget."));
                 SetDisconnectPending();
-                _ = FinishDeferredTeardownAsync(host, stopTask, client);
+                deferred = true;
+                _ = FinishDeferredTeardownAsync(host, Task.CompletedTask, client);
                 return false;
             }
-            catch (Exception ex)
-            {
-                host.ReportDisconnectFailure(ex);
-            }
+            return true;
         }
-
-        if (!client.PendingRequestsCompleted.IsCompleted)
+        finally
         {
-            SetDisconnectPending();
-            _ = FinishDeferredTeardownAsync(host, Task.CompletedTask, client);
-            return false;
+            // Reporting callbacks do not own disposal or completion publication.
+            if (!deferred) DisposeAndCompleteDisconnect(host, client);
         }
-        DisposeDisconnectedClient(host, client);
-        CompleteDisconnect();
-        return true;
     }
 
     private async Task FinishDeferredTeardownAsync(IHandyDisconnectHost host, Task stopTask, HandyApiClient client)
@@ -740,16 +769,24 @@ internal sealed class HandySyncSessionController : IDisposable
         finally
         {
             await client.PendingRequestsCompleted.ConfigureAwait(false);
-            DisposeDisconnectedClient(host, client);
-        CompleteDisconnect();
+            DisposeAndCompleteDisconnect(host, client);
         }
+    }
+
+    private void DisposeAndCompleteDisconnect(IHandyDisconnectHost host, HandyApiClient client)
+    {
+        try { DisposeDisconnectedClient(host, client); }
+        finally { CompleteDisconnect(); }
     }
 
     private void CompleteDisconnect() => CommitState(() =>
     {
         _handyDisconnecting = false;
-        _status = DisconnectCompletionStatus ?? (Mpv is null ? "Idle" : "Playing (no Handy)");
-        DisconnectCompletionStatus = null;
+        _disconnectPending = false;
+        _ready = false;
+        _devicePrepared = false;
+        _status = _disconnectCompletionStatus ?? (Mpv is null ? "Idle" : "Playing (no Handy)");
+        _disconnectCompletionStatus = null;
     });
 
     private void DisposeDisconnectedClient(IHandyDisconnectHost host, HandyApiClient client)

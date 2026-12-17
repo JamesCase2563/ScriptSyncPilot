@@ -2,7 +2,7 @@
 
 Updated: 2026-12-16. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4–M7 remain pending.
+Current milestone: M1â€“M3 complete. The final M3.6 results and requirement-to-test map are recorded below; M4â€“M7 remain pending.
 
 ## Pre-change baseline
 
@@ -269,7 +269,7 @@ git diff --check
 All runs passed on their first attempt; no retry or test-expectation weakening was needed. Reports remain local under Git-ignored `artifacts/issue-86-script-load/`. Common source/tests did not change and its test suite was not rerun for this subtask; the full solution build included that test project. No manual player/device trial was performed. This completes M3.1 only, not the rest of M3.
 
 
-## M3.2 — Focused script workflow and replacement ownership (2026-12-15)
+## M3.2 â€” Focused script workflow and replacement ownership (2026-12-15)
 
 Implemented on `issue/86-complete-handysync-session-extraction`, starting from `e7c903d` (M3.1). HandySyncScriptWorkflow now owns file parsing/validation, selected script/path/revision, version-aware installation and replacement orchestration. It uses the existing session dispatcher, current client, device-command gate, cancellation lifetime, playback-command generation and disconnect teardown. MainForm.ReSetupScriptAsync is removed; MainForm.LoadScript only applies the accepted path/waveform and rejects an already superseded result. Script state no longer comes from connection, playback or session host inputs. Read-only waveform publication and removal of its remaining form adapter are still M3.3/later M3 work.
 
@@ -299,7 +299,7 @@ Intermediate results: the first focused run stalled in the newly asynchronous lo
 Final TRX reports remain local under Git-ignored `artifacts/issue-86-script-workflow/`. No manual mpv/device trial was performed; fake transports verify ordering/state and do not establish physical hardware behavior. This completes M3.2 only; the remaining M3 checklist stays open.
 
 
-## M3.3 — Read-only waveform publication (2026-12-15)
+## M3.3 â€” Read-only waveform publication (2026-12-15)
 
 Implemented on `issue/86-complete-handysync-session-extraction`, starting from `036cc5a` (M3.2). HandySyncWaveformData owns a detached, array-backed read-only action collection with immutable value-type elements, script duration and fitted speed range. Candidate preparation/copying/fitting runs outside the short dispatch commit. A successful selection commits one payload with path/revision; subsequent projections and view attachments reuse it. Invalid or obsolete candidates cannot replace the selected payload.
 
@@ -335,7 +335,7 @@ git diff --check
 All M3.3 build/test runs passed on their first attempt. TRX reports remain local under Git-ignored `artifacts/issue-86-waveform/`. Common source/tests are unchanged and were not rerun for this subtask; their 100-case passing result is recorded under M3.2, and the full solution build includes the Common test project. No manual mpv/device trial was performed. This completes M3.3; the remaining M3 checklist stays open.
 
 
-## M3.4 — Installation, readiness and shared-generation resume safety (2026-12-15)
+## M3.4 â€” Installation, readiness and shared-generation resume safety (2026-12-15)
 
 Implemented on `issue/86-complete-handysync-session-extraction`, starting from `dbea567` (M3.3). The existing installation loop already followed selection changes across upload/setup and rejected obsolete clients. This task closes completion gaps and verifies those ordering guarantees:
 
@@ -367,7 +367,7 @@ git diff --check
 All M3.4 runs passed. Two intermediate full application runs passed 442 cases before the final source audit extended the guards/tests; the last run passed all 444. Reports remain local under Git-ignored `artifacts/issue-86-script-safety/`. Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed; transport tests establish ordering/state rather than physical device behavior. This completes M3.4 only. Remaining host cleanup and the final M3 verification checklist remain open.
 
 
-## M3.5 — Remove script-related form/host dependencies (2026-12-15)
+## M3.5 â€” Remove script-related form/host dependencies (2026-12-15)
 
 Implemented on `issue/86-complete-handysync-session-extraction`, starting from `1a58307` (M3.4). Detach now calls EnsureCurrentScriptInstalledAsync directly on its owning session, reusing HandySyncScriptWorkflow and the existing client, gate and lifetime. IHandyPlaybackHost.RestorePlaybackScriptAsync, its MainForm implementation and the test fake restoration delegates are removed. MainForm.LoadScript/ReSetupScriptAsync and host-provided script/selection/revision inputs remain absent after their earlier migrations. No replacement delegate or form round trip was introduced. The separate device-stop callback remains for the later playback workflow cleanup.
 
@@ -395,7 +395,7 @@ Intermediate result: the first combined focused run passed 73 cases before hang 
 Common source/tests are unchanged and were not rerun; their 100-case passing result remains recorded under M3.2, and the solution build includes that test project. No manual mpv/device trial was performed. This completes M3.5; the final M3 verification checklist remains open.
 
 
-## M3.6 — Final script-workflow verification (2026-12-15)
+## M3.6 â€” Final script-workflow verification (2026-12-15)
 
 Verified on `issue/86-complete-handysync-session-extraction`, starting from clean commit `771ea2f` (M3.5). No production source changes were needed. Added seven regression cases: three ready-device variants of the missing/empty/malformed file rejection tests, and four disconnect cases spanning retained upload/setup transport with successful/failed late completion. Existing assertions and regression cases remain active.
 
@@ -436,10 +436,10 @@ dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.
 git diff --check
 ```
 
-All M3.6 build/test runs passed on their first attempt, with no retries, hangs or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-m3-final/`. M3 is complete: production script selection, immutable waveform publication, version-aware installation, replacement/resume and restoration now use the session-owned workflow, and superseded form/script-host paths are removed. Connection orchestration, device-stop and playback presentation callbacks, settings/close ownership and final integration remain M4–M7 work. No manual mpv/device trial was performed; fake-transport tests establish ordering and state, not physical device behavior. Manual integration remains explicitly pending in M7.
+All M3.6 build/test runs passed on their first attempt, with no retries, hangs or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-m3-final/`. M3 is complete: production script selection, immutable waveform publication, version-aware installation, replacement/resume and restoration now use the session-owned workflow, and superseded form/script-host paths are removed. Connection orchestration, device-stop and playback presentation callbacks, settings/close ownership and final integration remain M4â€“M7 work. No manual mpv/device trial was performed; fake-transport tests establish ordering and state, not physical device behavior. Manual integration remains explicitly pending in M7.
 
 
-## Review corrections — connection completion and startup path (2026-12-16)
+## Review corrections â€” connection completion and startup path (2026-12-16)
 
 Starting commit: `040108b`, with a clean working tree. Both findings in [REVIEW.md](REVIEW.md) are marked `Status: Proposed fix` and implemented locally.
 
@@ -467,10 +467,10 @@ dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.
 git diff --check
 ```
 
-All correction build/test runs passed on their first attempt, without retries or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-review/`. No manual mpv/device trial was performed. M4–M7 remain pending; these corrections do not complete connection orchestration or settings/close extraction.
+All correction build/test runs passed on their first attempt, without retries or assertion weakening. Reports remain local under Git-ignored `artifacts/issue-86-review/`. No manual mpv/device trial was performed. M4â€“M7 remain pending; these corrections do not complete connection orchestration or settings/close extraction.
 
 
-## M4.1 — Explicit current key/pipe inputs (2026-12-16)
+## M4.1 â€” Explicit current key/pipe inputs (2026-12-16)
 
 Starting commit: `bd49bdb`, with a clean working tree. Both forms now gather current key/pipe text as UI input translation and pass strings to ConnectHandyAsync(key) / AttachMpvAsync(pipe). The session normalizes the captured values and carries them through the remaining explicit-key connection delegate/client factory or the asynchronous attachment gate. IHandyConnectionHost.ConnectionKey, IHandyPlaybackHost.MpvPipe and parameterless session command overloads are removed; production callers and test fakes/delegates migrated together. Current edited values, including intentionally blank inputs, never fall back to saved settings.
 
@@ -510,7 +510,7 @@ git diff --check
 All test runs passed on their first attempt. The new fixture initially emitted one nullable warning in an assertion; adding an explicit nonnull assertion removed it, and the final build/full suites are clean. Reports remain local under Git-ignored `artifacts/issue-86-connection-inputs/`. No manual mpv or physical-device trial was performed. This completes M4.1 only; remaining connection orchestration/host extraction and later integration tasks remain pending.
 
 
-## M4.2 — Complete connection coordinator in the session (2026-12-16)
+## M4.2 â€” Complete connection coordinator in the session (2026-12-16)
 
 M4.2 began on `bd49bdb` with the preceding M4.1 changes already present in the working tree; those changes were preserved. HandySyncConnectionWorkflow now coordinates the complete connection sequence and failure/disconnect decisions. MainForm.ConnectHandyAsync/DisconnectHandyAsync and both session-to-form workflow delegates are removed. The session constructor receives one Func<string, HandyApiClient> factory, and its internal connection services supply lifecycle/settings/logging interfaces for existing preparation operations. MainForm no longer implements IHandyConnectionHost or stores a separate client factory field.
 
@@ -551,3 +551,86 @@ git diff --check
 ```
 
 An initial build reported three compiler diagnostics in the two pending-operation fixtures that still supplied removed workflow delegates. Those fixtures were migrated to real fake HTTP operations; all subsequent test runs and the final solution build passed without retries or hangs. Reports remain local under Git-ignored `artifacts/issue-86-connection-workflow/`. No manual mpv/device trial was performed. This completes M4.2 only; remaining M4 operation/contract audits and later playback/settings/integration tasks remain pending.
+
+
+## M4.3 - Reuse preparation operations and resource ownership (2026-12-16)
+
+Starting state: `24b3afa` plus the existing staged M4.2 implementation. Those staged changes were preserved. The production path already reused the required operations, so M4.3 adds tests/documentation only, without changing production behavior or resource ownership.
+
+### Production call/ownership audit
+
+| Concern | Reused production path / owner | Verification |
+| --- | --- | --- |
+| Connection preparation | HandySyncConnectionWorkflow.ConnectAsync calls session.PrepareDeviceAsync | Connectivity, firmware and mode precede clock/adoption/installation in the observed request trace. No second coordinator/preparer was added. |
+| Clock sampling | PrepareDeviceAsync calls the existing EstimateClockOffsetAsync, which adopts HandyApiClient.EstimateClockOffsetMsAsync(samples: 15) into session.ClockOffsetMs | Exactly 15 server-time requests occur in order. A fake ten-second server offset is adopted. Replacement and cached completion do not repeat sampling. |
+| Capability and value adoption | PrepareDeviceAsync calls ReadAndAdoptDeviceControlsAsync, using existing AcceptOffset/AcceptDeviceStroke/SetSliderSettings and typed health commits | Slider/no-slider/failed-capability cases adopt offset and physical settings, adopt stroke only when supported, preserve local stroke otherwise, update accepted settings, and issue GETs without offset/stroke writes. |
+| Script installation | EnsureCurrentScriptInstalledAsync delegates to the existing HandySyncScriptWorkflow.EnsureInstalledAsync | The installed-client/version cache prevents another HTTP request when installation/final readiness completion is repeated. Replacement installs its new revision on the same client. |
+| Client factory | One Func<string, HandyApiClient> field in HandySyncSessionController; internal connection services forward to it | One factory call per admitted connection; replacement does not invoke it. Reconnect requests exactly one new client after disposing the old one. Program/default MainForm are composition entry points supplying a factory, not active parallel owners. |
+| Device gate | HandySyncSessionController.DeviceCommandGate is shared by preparation, clock, adoption, hosting/upload/setup and teardown | Holding this gate blocks the first connectivity request. Every fake device/hosting request asserts that the session gate is held, including disconnect's stop. It is released on completion. |
+| Transition gate and timers | The same controller owns SessionTransitionGate, DevicePollTimer and SyncTimer | Replacement/disconnect/reconnect retain the exact gate/timer objects. No semaphore, timer, HTTP client or client factory was added to either focused workflow. |
+
+Five new cases in [HandySyncConnectionWorkflowTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncConnectionWorkflowTests.cs): three PreparationReusesClockCapabilityAdoptionAndCachedInstallationWithoutWrites variants, PreparationUsesTheSessionDeviceGateForEveryDeviceAndHostingRequest, and ReplacementAndReconnectReuseOneFactoryGateAndTimerOwner. They exercise network-visible calls and state/resource identity rather than substituting fake workflow delegates. Existing initial-read/capability/write, setup-ordering, script-replacement, disconnect/deferred teardown and timeout tests remain active.
+
+| Check | Actual result |
+| --- | --- |
+| Focused connection/adoption/slider/setup/script/timeout regressions | 133 passed; 0 failed/skipped; 12 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 2.19 s |
+| Complete application suite | 491 passed; 0 failed/skipped; 20 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 591 passed; 0 failed/skipped |
+| Ownership/source audit | One stored factory, device/transition semaphores and timers owned by the controller; workflows call the existing operations and create no parallel resources |
+| git diff --check / staged diff check / changed local documentation links | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandyApiTimeoutTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=operation-reuse-final.trx" --results-directory artifacts/issue-86-connection-reuse
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-reuse
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-reuse
+git diff --check
+git diff --cached --check
+```
+
+The initial 17-case connection fixture run passed 14 cases and failed the three new adoption cases at their clock assertion: the fake server used the same clock as the client, legitimately yielding zero offset. The fake adoption responses now carry a known ten-second offset, and the test checks that sampled value rather than assuming a nonzero result from equal clocks. No production fix or assertion removal was needed. The subsequent 133-case regression run and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-connection-reuse/`. No manual mpv or physical-device trial was performed. This completes M4.3 only; remaining M4 state/contract/integration tasks stay open.
+
+
+## M4.4 - Readiness and disconnect facts without presentation authority (2026-12-16)
+
+Starting state: `215618e` plus existing M4.3 working-tree changes, which were preserved. Readiness remains session-derived from current-client preparation and installed selected revision. Disconnect now publishes coherent admission status/readiness invalidation, an explicit IsDisconnectPending flag for retained work, and final cleared pending/readiness/preparation state with availability/status after disposal and gate release.
+
+DisconnectCompletionStatus is externally read-only. The focused connection workflow uses RetainDisconnectFailureStatus, which checks client identity/generation and commits failure status/readiness through the dispatcher; it rechecks identity after publication before cleanup. Client replacement clears an old retained reason. The migrated dispatcher test uses this command instead of a raw property assignment. Neither form writes readiness or disconnect facts or supplies a state-establishing disconnect callback.
+
+Drain/stop/request retention commits pending state and registers deferred cleanup before diagnostic callbacks. Normal disposal/completion runs in finally blocks, and deferred finalization remains active if a reporting callback throws. Hard request timeouts retain underlying transport/client/gate ownership until the request settles. Reporting exceptions still propagate to the caller; they cannot skip cleanup or completion publication. No view delivery, form handle, UI Post callback or message pumping is required to establish these facts. Existing save/close/shutdown presentation boundaries remain M6 work.
+
+Thirteen new [HandySyncConnectionStateTests](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncConnectionStateTests.cs) cases verify:
+
+- Eight combinations of absent/hidden/queued/ended delivery and normal/retained-failure status: readiness commits before view delivery; pending diagnostics see pending facts; commands stay unavailable while retained transport owns the gate; completion restores offline availability and clears the retained reason. Delayed hidden/queued rendering receives the ordered ready/pending/completed snapshots without establishing session state.
+- Immediate stop failure, stop-budget timeout and hard request timeout with a throwing reporter: client disposal and final state still complete, while retained transport keeps its gate/client until it settles.
+- A throwing drain diagnostic observes pending state and cannot prevent already-registered deferred cleanup.
+- Retained failure from an obsolete client or generation cannot overwrite a newer ready snapshot or leak into its subsequent disconnect status.
+
+| Check | Actual result |
+| --- | --- |
+| Existing dispatch/connection/boundary/polling/timeout regressions after migration | 149 passed; 0 failed/skipped; 12 s |
+| Final connection-state fixture | 13 passed; 0 failed/skipped; 427 ms |
+| Final solution build | Passed; 0 warnings, 0 errors; 3.30 s |
+| Complete application suite | 504 passed; 0 failed/skipped; 22 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 604 passed; 0 failed/skipped |
+| State ownership/source audit | No readiness/disconnect fact writers in MainForm/MinimalForm; retained completion status is externally read-only |
+| git diff --check / staged diff check / changed local documentation links / changed-file UTF-8 validation | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~HandyApiTimeoutTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=disconnect-migrated.trx" --results-directory artifacts/issue-86-connection-state
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal --filter FullyQualifiedName~HandySyncConnectionStateTests --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=connection-state-final.trx" --results-directory artifacts/issue-86-connection-state
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-connection-state
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-connection-state
+git diff --check
+git diff --cached --check
+```
+
+All test runs passed. The initial 12-case state fixture also passed before the hard-request-timeout reporting case was added during the final audit; the final fixture includes all 13 cases. A patch attempt detected mixed UTF-8/Windows-1252 punctuation in changed source/docs; invalid bytes were normalized to UTF-8 without changing their text, and final changed-file encoding validation passes. Reports remain local under Git-ignored `artifacts/issue-86-connection-state/`. No manual mpv/device trial was performed. This completes M4.4 only; the remaining M4 contract audit and final connection verification tasks remain open.

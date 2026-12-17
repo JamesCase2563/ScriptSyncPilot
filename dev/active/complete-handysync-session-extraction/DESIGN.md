@@ -165,14 +165,14 @@ Keep a smaller form integration suite for wiring, rendering without feedback, sh
 The final ownership audit must find no application workflows behind form host callbacks, no session facts derived from controls, no duplicate resource owner, and no legacy path kept solely for old tests. Update permanent architecture only once the new production paths exist. Record actual build/test results and manual hardware/mpv limitations in VERIFICATION.md during implementation.
 
 
-### M3.3 implementation — read-only waveform publication (2026-12-15)
+### M3.3 implementation â€” read-only waveform publication (2026-12-15)
 
 The M3.1 adapter described above has now been removed. Startup/Browse/drop inputs call the same session command; rendering follows the ordinary session snapshot channel. HandySyncScriptWorkflow prepares HandySyncWaveformData outside the dispatch commit, copies value-type actions into an array-backed read-only collection, and precomputes duration/fitted speed range. Selection commits the prepared payload together with path/revision and readiness invalidation. Later state projections and view attachment reuse that same payload; a newly accepted revision receives a new payload, and invalid/obsolete loads leave the selected payload intact. The load receipt no longer exposes Funscript.
 
 MainForm renders the path and snapshot after its existing revision guard, and supplies snapshot values to the speed-color preferences dialog. ScriptWaveformControl retains drawing, width-dependent min/max and speed aggregation, colors, media-duration axis, playhead and seeking. SetWaveform ignores the same payload instance, so ordinary session updates cannot reset the playhead or refit the script. Playback observation callbacks remain unchanged for their later migration.
 
 
-### M3.4 implementation — installation/readiness/resume safety (2026-12-15)
+### M3.4 implementation â€” installation/readiness/resume safety (2026-12-15)
 
 Setup success is recorded only after cancellation is rechecked, and the installation-record commit rechecks client identity, lifecycle admission and cancellation. A successful older setup may still be recorded at its actual version; the loop then stops/replaces it, while the readiness predicate rejects the version mismatch. Failed/canceled setup does not establish installation for the selected revision.
 
@@ -181,24 +181,36 @@ CompleteDevicePreparation accepts the expected client and commits preparation/re
 The session still owns one gate, one set of clients/timers and one playback generation. Connection orchestration and playback stop/restore host callbacks retain their existing ownership until M4/M5; this task hardens their installation and resume boundaries without moving those remaining workflows.
 
 
-### M3.5 implementation — remove the restoration host dependency (2026-12-15)
+### M3.5 implementation â€” remove the restoration host dependency (2026-12-15)
 
 Detach calls EnsureCurrentScriptInstalledAsync directly on its owning session. IHandyPlaybackHost.RestorePlaybackScriptAsync, the MainForm implementation and test fake restoration delegates are removed. Together with the M3.2/M3.3 removals, no script selection/version or restoration input comes from a form host. MainForm.LoadScript/ReSetupScriptAsync remain absent; startup, Browse and both drop surfaces still use the session load command.
 
 The final detach readiness/status update is one state commit guarded by the captured client identity. If a new client becomes current during the retained installation, the old restoration cannot replace its readiness or status. Success for the original client still requires its installed version to match the selected revision; failure retains the existing diagnostic and not-ready policy. The stop-device callback and playback observation/presentation callbacks remain at their earlier boundary until their subsequent workflow tasks.
 
 
-### M4.1 implementation — explicit current connection inputs (2026-12-16)
+### M4.1 implementation â€” explicit current connection inputs (2026-12-16)
 
 MainForm and MinimalForm gather the current key/pipe strings as UI input translation and pass them to ConnectHandyAsync(connectionKey) / AttachMpvAsync(mpvPipe). MainForm exposes UI-only ConnectionKeyInput/MpvPipeInput accessors for compact-view action handlers; the session and workflow delegates do not call those accessors. ConnectHandyAsync passes its captured, trimmed key through the temporary Func<string, Task<bool>> workflow delegate and MainForm.ConnectHandyAsync(key) into TryCreateHandyClient(host, key, out client). AttachMpvAsync carries its normalized pipe argument across the session-transition gate wait into MpvSession.AttachAsync. No parameterless fallback commands or host key/pipe getters remain.
 
 Blank key rejection uses the existing fixed key-required log/status; blank pipe rejection uses the existing fixed actionable attach-failure log/status before creating a session or waiting for the gate. Neither command substitutes saved settings for blank/current inputs. Neither input is added to published snapshots or diagnostics. Existing lifecycle admission, script requirement, single client factory, transition/device gates and resource ownership remain in place. Connection orchestration, client creation/settings/lifecycle hosts and disconnect workflow delegates remain until M4.2 onward.
 
 
-### M4.2 implementation — focused connection workflow (2026-12-16)
+### M4.2 implementation â€” focused connection workflow (2026-12-16)
 
 HandySyncConnectionWorkflow now sequences the complete connection path: safe connecting status, explicit-key client creation, existing connectivity/firmware/mode/clock/control preparation, latest-script completion and version-bound playback resume. Firmware rejection and expected errors select the retained completion status and invoke the session's existing teardown. The coordinator preserves stale-client/lifecycle rejection and rechecks identity after diagnostic reporting before cleanup. It returns the physical connection result; playback readiness/failure remains governed by the shared session playback policy.
 
 The controller constructor receives one Func<string, HandyApiClient> factory in place of the connect/disconnect workflow delegates. MainForm passes that composition dependency directly and no longer stores a second factory field, implements IHandyConnectionHost, or defines ConnectHandyAsync/DisconnectHandyAsync workflow methods. Internal session connection services provide the old low-level operation interfaces from session lifecycle/settings/logging; no preparation decision or state adoption calls back into a form. Direct disconnect and script-replacement failure use the same session-owned drain/stop/disposal path and injected drain timeout.
 
 The existing connection/device operations, clock sampling, script workflow, gates, timers and pending-request retention remain in the controller. The low-level IHandyConnectionHost and test fakes remain for subsequent contract auditing; playback timing/observation and settings/close presentation hosts remain for M5/M6. No second client owner, retry framework or resource lifetime was introduced.
+
+
+### M4.3 verification - operation and resource reuse (2026-12-16)
+
+The M4.2 production path already reuses PrepareDeviceAsync, ReadAndAdoptDeviceControlsAsync, EstimateClockOffsetAsync and the focused script workflow's installation/cache. No production change was necessary. Five additional connection-workflow cases now verify exact request order and 15 samples, known clock-result adoption, slider/no-slider/capability-failure adoption without writes, no HTTP work for cached installation/completion, and use of the session's device gate for every device/hosting request. Replacement and reconnect keep the same gate/timer objects and factory dependency; only a new admitted connection requests a new client. The detailed call/ownership audit and actual results are recorded in VERIFICATION.md.
+
+
+### M4.4 implementation - authoritative readiness/disconnect publication (2026-12-16)
+
+Readiness remains derived from session-owned preparation and installed-client/selected-version facts. Disconnect admission now publishes a coherent disconnecting status with readiness/preparation invalidated. The view state adds IsDisconnectPending for retained drain/stop/request work; it is set before pending diagnostics and cleared with final availability/status at completion. This uses the existing dispatcher and snapshot channel, without a form state-setting callback.
+
+Retained disconnect failure status is no longer directly writable. The connection workflow uses a client/generation-guarded session command and rechecks identity after publication; a new client clears the old retained reason. Deferred cleanup is registered before invoking diagnostics, including hard request timeouts whose transport remains active. Normal finalization uses nested finally blocks so reporting/disposal diagnostics cannot skip gate release and completion publication. Reporting exceptions retain their existing propagation behavior rather than being silently swallowed. Shutdown/save admission callbacks remain at their earlier M6 boundary; they do not establish connection readiness or disconnect completion.

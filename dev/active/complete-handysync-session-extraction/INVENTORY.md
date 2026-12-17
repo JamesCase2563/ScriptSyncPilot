@@ -196,7 +196,7 @@ Adjacent regression fixtures without a host/form workflow dependency include Han
 - The build/test baseline and VERIFICATION.md remain separate pending M1 work. No tests, hardware trials or player trials were run for this documentation-only inventory.
 
 
-## M3.2 migration update — 2026-12-15
+## M3.2 migration update â€” 2026-12-15
 
 The tables above record the pre-change inventory. Script workflow ownership has now moved:
 
@@ -207,7 +207,7 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Five new headless workflow cases cover out-of-order parsing, shared replacement completion/latest revision, upload failure, disconnect and client replacement during an upload that ignores cancellation. Existing late failed resume/newer synchronization coverage remains active.
 
 
-## M3.3 migration update — 2026-12-15
+## M3.3 migration update â€” 2026-12-15
 
 - HandySyncScriptWorkflow prepares a detached HandySyncWaveformData during candidate processing, outside the dispatch commit, then commits it with script/path/revision. Its read-only action collection, duration and fitted speed range are reused across all subsequent snapshots and views for that revision. Load results no longer expose the mutable script.
 - MainForm.LoadScript is removed. Startup and chosen Browse paths call SessionController.LoadScript directly; OpenDroppedScript retains its window-lifecycle guard and forwards both forms' drops to that command. The MainForm snapshot renderer applies path/waveform; the speed-color dialog receives snapshot action values. Neither form reads the selected mutable Funscript.
@@ -216,7 +216,7 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Playback position/duration callbacks and stop/restore host callbacks retain their previous boundary for later tasks; this task changes selected-script waveform publication only.
 
 
-## M3.4 migration update — 2026-12-15
+## M3.4 migration update â€” 2026-12-15
 
 - HandySyncScriptWorkflow retains the installation loop, latest-selection coalescing and stale-client rejection. Setup completion now rechecks cancellation before the guarded installation-record commit.
 - MainForm's remaining connection orchestration calls CompleteDevicePreparation with its captured client, checks readiness admission, then uses the same client/version-bound session resume helper as script replacement. It no longer independently selects a client/session for the post-setup resume.
@@ -224,7 +224,7 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Twelve new HandySyncScriptSafetyTests cases exercise selection changes during setup (success/failure), stale setup success/failure after client replacement, cancellation, stale resume admission/gate waits and late resume/seek/sync failures against newer work. Existing form connection/replacement shared-generation and detach-restoration regressions remain active.
 
 
-## M3.5 migration update — 2026-12-15
+## M3.5 migration update â€” 2026-12-15
 
 - Removed IHandyPlaybackHost.RestorePlaybackScriptAsync and its MainForm implementation. The session detach path now calls its existing installation workflow directly; there is no form round trip or substitute delegate for script restoration.
 - Removed TestPlaybackHost.RestoreScript and restoration implementations from the boundary/safety fakes. The five detach readiness cases now exercise real session restoration: valid installed selection avoids re-upload; stale-version and wrong-client markers are repaired; upload/setup failures remain not ready and cannot play on subsequent attachment.
@@ -233,7 +233,7 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - MainForm.LoadScript/ReSetupScriptAsync and host-provided script/revision inputs were already removed. Device-stop and playback observation/view callbacks remain for later ownership migration; M3.6's final verification task remains open.
 
 
-## M4.1 migration update — 2026-12-16
+## M4.1 migration update â€” 2026-12-16
 
 - MainForm connect/attach buttons and MinimalForm connection/attachment actions now pass current key/pipe strings explicitly. Compact actions gather the current MainForm inputs on the UI thread; workers do not query hidden controls.
 - IHandyConnectionHost.ConnectionKey and IHandyPlaybackHost.MpvPipe are removed. TryCreateHandyClient and both session commands require explicit strings. The remaining connection workflow delegate changed from Func<Task<bool>> to Func<string, Task<bool>>, and MainForm.ConnectHandyAsync takes that key through to the client factory. Its extraction remains M4.2 work.
@@ -241,10 +241,28 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Eleven new HandySyncConnectionInputTests cases cover empty/whitespace inputs without saved-value fallback, deferred connection capture, both views capturing edited/blank keys before reentrant admission rendering, and both views capturing edited pipes before transition-gate waits. Local named-pipe servers verify attachment input without mpv; logs/snapshots are checked for input disclosure.
 
 
-## M4.2 migration update — 2026-12-16
+## M4.2 migration update â€” 2026-12-16
 
 - Removed MainForm.ConnectHandyAsync/DisconnectHandyAsync and the Func<string, Task<bool>> / Func<Task> workflow delegates back to those methods. The session constructor now accepts one client factory; MainForm passes its injected factory directly and no longer stores or exposes it through a connection host.
 - HandySyncConnectionWorkflow owns orchestration and firmware/error cleanup decisions, reusing controller preparation, latest-script installation/readiness, shared-generation resume and bounded/deferred teardown. Session internal connection services provide lifecycle/settings/logging and initial-read diagnostics; MainForm no longer implements IHandyConnectionHost.
 - Direct disconnect, connection failure and script-replacement failure share the same session teardown implementation and drain configuration. MainForm retains IHandyDisconnectHost only as the existing shutdown diagnostics adapter; remaining playback/settings/shutdown boundaries retain their later tasks.
 - Controller fixtures now supply client factories, not fake workflows. The two pending-workflow tests now block real fake HTTP requests to exercise admission/input capture. Diagnostics tests invoke the session's firmware operation without passing MainForm as a connection host. No workflow compatibility overload remains.
 - Twelve new HandySyncConnectionWorkflowTests cases cover full headless success, firmware/HTTP/setup rejection and cleanup, stale success/failure, disconnect during retained initial connection/setup, blocked reconnect and diagnostic-observer replacement safety. Existing form integration, privacy, timeout/deferred teardown and connection/replacement resume ordering tests remain active.
+
+
+## M4.3 operation/ownership audit - 2026-12-16
+
+- Connection coordinator: calls the existing session PrepareDeviceAsync; it owns no HTTP client, semaphore, timer, transport or installation loop.
+- Preparation: retains connectivity/firmware/mode sequencing, EstimateClockOffsetAsync (15 samples), ReadAndAdoptDeviceControlsAsync and EnsureCurrentScriptInstalledAsync. Device values flow through existing acceptance/health/settings commits, not writes or new form workflows.
+- Installation: controller delegates to HandySyncScriptWorkflow.EnsureInstalledAsync; both preparation and final completion reuse its installed-client/version cache. Script replacement uses the current client without calling the client factory or repeating clock/adoption work.
+- Resource owner: only HandySyncSessionController stores the client factory and owns DeviceCommandGate, SessionTransitionGate, DevicePollTimer and SyncTimer. Program/default MainForm constructors are composition entry points that supply a factory, not additional active owners. Connection services forward to that one injected factory.
+- Five new cases in HandySyncConnectionWorkflowTests verify the audited contract through real fake-transport calls, including unchanged gate/timer references across reconnect. The existing staged M4.2 changes were preserved; M4.3 introduces tests/documentation only.
+
+
+## M4.4 state publication update - 2026-12-16
+
+- HandySyncSessionViewState now publishes IsDisconnectPending alongside connection phase, readiness, status and command availability. Begin/pending/completed teardown commits are session-owned and work before or without view delivery.
+- DisconnectCompletionStatus is externally read-only. RetainDisconnectFailureStatus validates current client and generation, invalidates readiness and publishes status; the connection workflow no longer assigns a raw property. New clients clear stale retained failure reasons.
+- Drain/stop/request retention commits pending state and registers deferred cleanup before reporting. Disposal/completion finalizers run even when a diagnostic callback throws; underlying active requests still retain gate/client ownership until completion.
+- MainForm/MinimalForm have no readiness or disconnect-state publication callbacks. Existing shutdown/save lifecycle presentation callbacks remain for M6. The old dispatch test's raw failure-status assignment now uses the guarded session command.
+- Thirteen HandySyncConnectionStateTests cases cover absent, hidden, queued and ended view delivery with normal/failure statuses; immediate/stop-budget/hard-request-timeout reporting failures; drain diagnostic failure; and stale retained-status rejection across client replacement.

@@ -12,6 +12,7 @@ internal sealed record HandySyncSessionViewState(
     public long Revision { get; init; }
     public HandySyncConnectionPhase ConnectionPhase { get; init; }
     public bool IsReady { get; init; }
+    public bool IsDisconnectPending { get; init; }
     public bool HasScript { get; init; }
     public string ScriptPath { get; init; } = "";
     public long ScriptVersion { get; init; }

@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M3 and M4.1–M4.2 complete. Remaining M4–M6 extraction and M7 integration/manual trial are pending. Updated: 2026-12-16.
+Status: M1â€“M3 and M4.1â€“M4.4 complete. Remaining M4â€“M6 extraction and M7 integration/manual trial are pending. Updated: 2026-12-16.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -52,8 +52,8 @@ Each implementation milestone must put its extracted boundary into production, m
 
 - [x] Accept current key/pipe inputs explicitly; retain blank-input validation and safe diagnostics. Both forms gather current text at the action and pass it to ConnectHandyAsync(key) / AttachMpvAsync(pipe). Session commands normalize before workflow/transport use; key/pipe host getters and no-argument command paths are removed. Blank input remains rejected without saved-value fallback, and pending commands retain the captured input. Eleven new cases and both full suites pass; see VERIFICATION.md.
 - [x] Move the complete connection workflow and failure/disconnect decisions into session code and a focused connection workflow. HandySyncConnectionWorkflow coordinates client creation, existing preparation, latest-script completion, guarded resume and firmware/error cleanup. Standalone and failure disconnect use session-owned teardown; MainForm connection/disconnect workflow methods and the delegates back to them are removed. Headless workflow and full-suite evidence are in VERIFICATION.md.
-- [ ] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner.
-- [ ] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts.
+- [x] Reuse current preparation, capability adoption, clock sampling and installation operations; retain one client factory and gate owner. Audited the production call graph and added five regression cases proving preparation order, 15-sample clock adoption, slider/no-slider/capability-failure adoption without writes, cached installation, all-request gate ownership and factory/gate/timer reuse across replacement/reconnect. The M4.2 implementation already used these operations; no production changes were needed. See VERIFICATION.md.
+- [x] Publish readiness and pending/completed disconnect state without UI callbacks establishing application facts. Readiness remains session-derived; disconnect admission, retained-work pending state (IsDisconnectPending), availability and completion/status commit through snapshots. Retained failure status is read-only externally and updated through a client/generation-guarded session command. Pending facts and deferred cleanup precede diagnostics; finalization publishes completion even if reporting throws. Thirteen new no-view/hidden/queued/ended-delivery and diagnostic-failure cases pass; see VERIFICATION.md.
 - [ ] Remove MainForm.ConnectHandyAsync, connection/disconnect workflow delegates and superseded host callbacks. The form methods/delegates and MainForm IHandyConnectionHost implementation were removed in M4.2; remaining low-level host contracts/test adapters still need their final audit.
 - [ ] Verify attach/connect independence, no-slider/unsupported control cases, adoption without writes, stale connection completion, disconnect while connecting and deferred teardown blocking reconnect.
 

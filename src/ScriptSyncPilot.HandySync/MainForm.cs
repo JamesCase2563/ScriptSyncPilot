@@ -56,7 +56,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private bool _isClosing { get => SessionController.IsClosing; set => SessionController.IsClosing = value; }
     private bool _allowClose { get => SessionController.AllowClose; set => SessionController.AllowClose = value; }
-    private CancellationTokenSource _lifetimeCts => SessionController.LifetimeCts;
     private readonly MinimalModeStateMachine _minimalMode = new();
     private MinimalForm? _minimalForm;
     private readonly HandySyncSessionState _sessionState = new();
@@ -126,31 +125,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
 
     internal string MpvPipeInput => _mpvPipeBox.Text;
-    bool IHandyPlaybackHost.IsPlaybackClosing => _isClosing;
     void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdatePlaybackView(() => _waveform.SetPlayhead(seconds));
     void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdatePlaybackView(() => _waveform.SetMediaDuration(seconds));
-    long IHandyPlaybackHost.DeviceTimeMs(double positionSeconds) => DeviceTimeMs(positionSeconds);
-    long IHandyPlaybackHost.EstimatedServerTimeMs() => EstimatedServerTimeMs();
-    Task IHandyPlaybackHost.StopPlaybackDeviceAsync(HandyApiClient client) => StopPlaybackDeviceAsync(client);
-    private async Task StopPlaybackDeviceAsync(HandyApiClient client)
-    {
-        await SessionController.DeviceCommandGate.WaitAsync(_lifetimeCts.Token);
-        try
-        {
-            if (ReferenceEquals(SessionController.Handy, client))
-                await client.HsspStopAsync(CancellationToken.None);
-        }
-        finally
-        {
-            SessionController.ReleaseDeviceCommandGate(client);
-        }
-    }
-    void IHandyPlaybackHost.OnMpvDurationChanged(MpvSession session, double seconds)
-    {
-        if (ReferenceEquals(SessionController.Mpv, session))
-            ((IHandyPlaybackHost)this).SetPlaybackDuration(seconds);
-    }
-    void IHandyPlaybackHost.OnMpvDisconnected(MpvSession session) => SessionController.OnMpvDisconnected(session);
     void IHandyPlaybackHost.Log(string message) => Log(message);
 
     private void UpdatePlaybackView(Action update)
@@ -494,25 +470,8 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
     private void OnWaveformSeekRequested(double seconds)
     {
-        if (SessionController.Mpv is null) return;
-        _ = SeekMpvAsync(seconds);
+        _ = SessionController.SeekVideoAbsoluteAsync(seconds);
     }
-
-    private async Task SeekMpvAsync(double seconds)
-    {
-        try
-        {
-            await SessionController.Mpv!.SeekAsync(seconds, _lifetimeCts.Token);
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or TaskCanceledException)
-        {
-            Log("Could not seek mpv video; check that the player is still attached.");
-        }
-    }
-
-    private long EstimatedServerTimeMs() =>
-        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + SessionController.ClockOffsetMs;
-    private long DeviceTimeMs(double mpvPositionSeconds) => (long)(mpvPositionSeconds * 1000);
 
     private void UpdateOffsetLabel() => _offsetValue.Text = $"{_offsetSlider.LowerValue:+#;-#;0} ms";
 

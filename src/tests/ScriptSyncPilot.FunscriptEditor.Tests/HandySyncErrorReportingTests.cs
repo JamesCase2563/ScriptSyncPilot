@@ -118,7 +118,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        PumpTask((Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("SeekMpvAsync", PrivateInstance)!.Invoke(form, [12.5])!);
+        PumpTask(form.SessionController.SeekVideoAbsoluteAsync(12.5));
 
         const string expectedMessage = "Could not seek mpv video; check that the player is still attached.";
         var log = GetField<TextBox>(form, "_log").Text;

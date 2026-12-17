@@ -340,12 +340,6 @@ public sealed class HandySyncScriptSafetyTests
         public List<HandySyncSessionViewState> States { get; } = [];
         public AppSettings Settings { get; } = new();
         public void Log(string message) => Logs.Enqueue(message);
-        public bool IsPlaybackClosing => false;
-        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
-        public void OnMpvDisconnected(MpvSession session) { }
-        public Task StopPlaybackDeviceAsync(HandyApiClient client) => throw new AssertFailedException();
-        public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
-        public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);

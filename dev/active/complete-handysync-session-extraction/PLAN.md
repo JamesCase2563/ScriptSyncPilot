@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M4 complete. M5–M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-17.
+Status: M1–M4 and M5.1 complete. M5.2–M5.5, M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-17.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -59,7 +59,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M5 - Finish playback and device presentation boundaries
 
-- [ ] Move absolute seek, device-stop callbacks, time calculations and remaining mpv event forwarding into the session layer. Script restoration moved directly into the session in M3.5.
+- [x] Move absolute seek, device-stop callbacks, time calculations and remaining mpv event forwarding into the session layer. Waveform input calls SeekVideoAbsoluteAsync; the session captures the player and suppresses obsolete/closing seek failures. Detach owns its device-gated stop; play/seek/sync use session time calculations. Duration/disconnect events route directly to session handlers. Removed lifecycle/stop/time/event-forwarding host members and form implementations; IHandyPlaybackHost retains only waveform presentation/logging for later cleanup. Script restoration remains in the M3 workflow. Four new cases, migrated privacy/stale-event tests, 183 focused regressions and all 611 full-suite tests pass; see [VERIFICATION.md](VERIFICATION.md).
 - [ ] Replace polling/write host mutations with session state commits and snapshot rendering.
 - [ ] Remove migrated host interfaces and compatibility members; retain no second playback implementation or command counter.
 - [ ] Audit transition/device gate acquisition and cleanup ownership after the move.

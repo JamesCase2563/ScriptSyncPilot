@@ -2,7 +2,7 @@
 
 Updated: 2026-12-17. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M4 complete. The final M4.6 results and requirement-to-test map are recorded below; M5–M7 remain pending.
+Current milestone: M1–M4 and M5.1 complete. The M5.1 playback workflow results are recorded below; M5.2–M5.5 and M6–M7 remain pending.
 
 ## Pre-change baseline
 
@@ -713,3 +713,51 @@ git diff --cached --check
 ```
 
 All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-connection-verification/`. These are automated HTTP and named-pipe test doubles; no real mpv or physical Handy trial was performed. M4 is complete; M5-M7 remain pending.
+
+
+## M5.1 - Session-owned playback workflow (2026-12-17)
+
+Starting commit: `7add12c` (`feat: Add M4 code/test update review; confirm no regressions and validate solution build`), with a clean working tree.
+
+The production waveform action now calls `SeekVideoAbsoluteAsync(seconds)`. The session owns transport/lifecycle admission, the captured player, IPC cancellation and fixed safe seek diagnostics. A delayed failed seek cannot log against a replacement player or a closing session. The private form seek workflow and its unused lifetime-token forwarding property are removed. Relative seeking retains its existing command and admission behavior.
+
+Detach now performs its device-stop operation directly through the session's existing device gate. It retains lifetime-aware gate admission, a current-client recheck after waiting, non-cancelable admitted stop, and retained-request-aware gate release. Existing script restoration follows the stop through the M3 workflow. Play, seek-resync and periodic synchronization calculate milliseconds and server timestamps from session-owned mpv observations and clock offset, preserving device-side HSTP offset semantics.
+
+Duration and disconnect events are wired directly to session handlers. Duration rejects obsolete/closing players; disconnect posts through the session dispatcher and rechecks the originating player before detaching. The captured presentation host is used directly for automatic detach, so event handling also works without a registered MainForm. Removed host lifecycle, stop, clock and event-forwarding members from IHandyPlaybackHost, MainForm and all four test adapters. The remaining contract has only position/duration presentation and logging. MainForm retains waveform drawing and UI delivery through the registered-view dispatcher with its captured-player guard; later M5 work covers that presentation boundary and the remaining host cleanup. Permanent [architecture](../../HandySync/ARCHITECTURE.md) is updated.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Absolute seeking and direct mpv event handling | New `SessionHandlesPlayerEventsSeeksClockAndDisconnectWithoutAForm` uses a real local named pipe with an IPC player double, no form/view. It verifies observed position/duration without a Handy, the exact absolute+exact seek command, speed/pause event handling, and automatic device stop/detach when the pipe closes. |
+| Session-owned time calculations | The same case verifies 12.345 seconds becomes 12345 milliseconds in both HSSP play and synctime requests, with server_time bounded by UTC plus the session's 7000 ms clock offset. |
+| Late seek failures and privacy | Three new `DelayedAbsoluteSeekFailureIsReportedOnlyForTheCurrentLivePlayer` cases queue an IPC write, then retain/replace/close the player before failure. Only the current live player logs the fixed message. Existing `FailedMpvSeekLogsFixedMessageWithoutPipePath` cases now call the session command directly and retain connected-write/disconnected-pipe privacy coverage. |
+| Session stop before restoration and lifecycle safety | Existing detach restoration cases now assert the actual stop request precedes installation/later playback. The complete DeviceControlPollingTests fixture covers queued-detach shutdown cancellation, cancellation-ignoring stop, hard request timeouts, stop-before-dispose and retained gate ownership. Existing stale restoration, script-ordering and queued pause/rate checks pass. |
+| Queued stale presentation and shared views | Migrated `HandySync_DropsQueuedNotificationsAfterSessionReplacement` calls session duration/disconnect handlers directly. Existing waveform, speed-command and MinimalForm tests retain rendering, stale-event and one-player input coverage. |
+
+New fixture: [HandySyncPlaybackWorkflowTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncPlaybackWorkflowTests.cs). Migrated/strengthened fixtures include [HandySyncSessionBoundaryTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncSessionBoundaryTests.cs), [HandySyncErrorReportingTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncErrorReportingTests.cs), and [MpvSessionReplacementTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/MpvSessionReplacementTests.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Existing playback-focused regressions after migration | 179 passed; 0 failed/skipped; 13 s |
+| New workflow and strengthened session-boundary cases, final harness | 39 passed; 0 failed/skipped; 418 ms |
+| Combined final playback/workflow/boundary/privacy/stale-event/polling/connection/script-ordering/speed/minimal-form selection | 183 passed; 0 failed/skipped; 13 s |
+| Solution build | Passed; 0 warnings, 0 errors; 2.21 s; final build after removing the unused form token property also passed, 2.66 s |
+| Complete application suite | 511 passed; 0 failed/skipped; 22 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 611 passed; 0 failed/skipped |
+| Source audit / working and staged whitespace / changed documentation links / changed-file UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncPlaybackWorkflowTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandySyncErrorReportingTests|FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~PlaybackSpeedCommandTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m5-1-focused-final.trx" --results-directory artifacts/issue-86-playback-workflow
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-playback-workflow
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-playback-workflow
+dotnet build src/ScriptSyncPilot.slnx --no-restore -m:1 --verbosity minimal
+git diff --check
+git diff --cached --check
+```
+
+Intermediate test-harness results: the initial new IPC case timed out awaiting attachment before draining the fake player's command pipe; the next attempt hung at the same ordering problem for seek and was stopped by 30-second hang diagnostics. The final harness drains IPC writes concurrently and uses an STA message pump for session timers. A subsequent run exposed double disposal of a leave-open writer after its pipe closed; giving the writer pipe ownership fixed cleanup. These harness corrections required no production workaround. The final 39-case and 183-case selections and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-playback-workflow/`.
+
+No real mpv or physical Handy trial was performed. M5.1 is complete; M5.2-M5.5 and M6-M7 remain pending.

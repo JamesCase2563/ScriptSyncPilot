@@ -484,12 +484,6 @@ public sealed class HandySyncConnectionWorkflowTests
     }
     private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
     {
-        public bool IsPlaybackClosing => false;
-        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
-        public void OnMpvDisconnected(MpvSession session) { }
-        public Task StopPlaybackDeviceAsync(HandyApiClient client) => throw new AssertFailedException("No device stop callback expected for a detached Handy.");
-        public long DeviceTimeMs(double seconds) => 0;
-        public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }
         public AppSettings Settings { get; } = new();

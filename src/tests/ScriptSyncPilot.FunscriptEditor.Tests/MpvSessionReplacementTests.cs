@@ -121,9 +121,9 @@ public sealed class MpvSessionReplacementTests
         var initialStatus = status.Text;
 
         form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 42d).GetAwaiter().GetResult();
-        ((IHandyPlaybackHost)form).OnMpvDurationChanged(staleSession, 120d);
+        form.SessionController.OnMpvDurationChanged(form, staleSession, 120d);
         _ = form.SessionController.HandleMpvSpeedChangedAsync(form, staleSession);
-        ((IHandyPlaybackHost)form).OnMpvDisconnected(staleSession);
+        form.SessionController.OnMpvDisconnected(staleSession);
         // State commits before presentation; only work arriving after replacement is stale.
         initialStatus = status.Text;
         form.SessionController.Mpv = currentSession;

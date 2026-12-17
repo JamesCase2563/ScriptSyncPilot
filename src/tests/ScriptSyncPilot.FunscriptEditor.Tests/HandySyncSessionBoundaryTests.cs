@@ -46,6 +46,7 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsNull(controller.Mpv);
         Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
         Assert.AreEqual(1, controller.SessionTransitionGate.CurrentCount);
+        Assert.AreEqual("/api/hssp/stop", device.Paths.First(), "Detach must stop through the session before restoration or later playback.");
         if (failurePath is not null) StringAssert.Contains(host.LastLog, "Could not install the selected script after stopping");
         else
         {
@@ -529,12 +530,6 @@ public sealed class HandySyncSessionBoundaryTests
     private sealed class TestPlaybackHost : IHandyPlaybackHost
     {
         public string? LastLog { get; private set; }
-        public bool IsPlaybackClosing => false;
-        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
-        public void OnMpvDisconnected(MpvSession session) { }
-        public Task StopPlaybackDeviceAsync(HandyApiClient client) => Task.CompletedTask;
-        public long DeviceTimeMs(double positionSeconds) => (long)(positionSeconds * 1000);
-        public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }
         public void Log(string message) => LastLog = message;

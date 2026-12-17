@@ -186,12 +186,6 @@ public sealed class HandySyncConnectionInputTests
         public AppSettings Settings { get; } = new() { ConnectionKey = "synthetic-saved-key", MpvIpcPipe = "synthetic-saved-pipe" };
         public List<string> Messages { get; } = [];
         public void Log(string message) => Messages.Add(message);
-        public bool IsPlaybackClosing => false;
-        public void OnMpvDurationChanged(MpvSession session, double seconds) { }
-        public void OnMpvDisconnected(MpvSession session) { }
-        public Task StopPlaybackDeviceAsync(HandyApiClient client) => throw new AssertFailedException();
-        public long DeviceTimeMs(double seconds) => 0;
-        public long EstimatedServerTimeMs() => 0;
         public void SetPlaybackPosition(double seconds) { }
         public void SetPlaybackDuration(double seconds) { }
     }

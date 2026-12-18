@@ -90,7 +90,7 @@ All members have active production callers in the controller. MainForm subscribe
 
 ### IHandyDisconnectHost and IHandyShutdownHost
 
-Definitions: [IHandyDisconnectHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDisconnectHost.cs), [IHandyShutdownHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyShutdownHost.cs). MainForm implementations: lines 222–240.
+Definitions: [IHandyDisconnectHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDisconnectHost.cs), historical IHandyShutdownHost.cs (removed in M6.2). MainForm implementations: lines 222–240.
 
 | Contract/member | Production consumers |
 | --- | --- |
@@ -317,3 +317,11 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Removed the form's direct close-time settings assignments and stored _saveSettings delegate, compact-window LocationChanged settings writes and color-dialog settings writes. Current UI preferences remain in the view until gathering; unopened compact geometry uses existing saved coordinates.
 - The existing AppSettings instance/protector/protected-key collection, serializer, missing-script retention and in-memory failed-save behavior are preserved. MainForm still owns load-error skip policy, save-error presentation/retry and close admission for M6.2-M6.3; composition/disposal remains M6.4.
 - Six new HandySyncSettingsPersistenceTests cases cover accepted-state versus stale controls, current UI preferences in full/minimal mode, optional geometry, protected key metadata/round trip and fresh-input retry. Existing settings protection/failure, workflow characterization, compact geometry and dispatch tests are retained; results are in VERIFICATION.md.
+
+
+## M6.2 session-owned save/retry/close admission - 2026-12-18
+
+- RequestCloseAsync is the only production close-workflow entry. It consumes explicit preferences/key/pipe inputs, prepares/saves through the injected adapter, enforces startup skip-save permission, rolls back admission/status on SettingsException and returns a typed close/error/duplicate result. Duplicate and reentrant attempts cannot overwrite the accepted attempt's inputs or save twice.
+- MainForm's FormClosing handler now gathers input, presents SettingsError and calls final Close only for a permitted result. Removed form-owned settings-adapter state, writable closing/allow-close aliases, save/retry/skip policy, shutdown budgets and direct shutdown call. The session owns adapter/configuration and final close permission.
+- ShutdownAsync is private; the old public host/budget signature and IHandyShutdownHost are removed. Shutdown diagnostics and the common disconnect stop reporter use the shared session logger. MainForm no longer implements IHandyDisconnectHost; its active low-level teardown/test callers remain for the later contract audit.
+- Seven new HandySyncCloseCommandTests cover failed save then fresh retry, reentrant save/rollback, concurrent save admission, unreadable-startup skip, save-before-stop/duplicate pending stop and cleanup/reporting failure. Existing form/compact/save-protection/teardown tests retain their behavior. The poll admission test now sets closing state on the session rather than the removed form setter.

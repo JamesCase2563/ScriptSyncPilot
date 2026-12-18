@@ -11,11 +11,8 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDisconnectHost, IHandyShutdownHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView
 {
-    private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan ShutdownSessionTransitionTimeout = TimeSpan.FromSeconds(2);
     private readonly TextBox _connectionKeyBox = new() { PlaceholderText = "Device connection key" };
     private readonly TextBox _mpvPipeBox = new() { PlaceholderText = @"mpv IPC pipe, e.g. \\.\pipe\vrheadtrack" };
     private readonly TextBox _scriptPathBox = new() { ReadOnly = true };
@@ -49,13 +46,10 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private readonly ScriptWaveformControl _waveform = new() { Dock = DockStyle.Bottom, Height = 90 };
 
     private readonly AppSettings _settings;
-    private readonly HandySyncSettingsPersistence _settingsPersistence;
     private readonly Action<string> _reportSettingsError;
-    private readonly TimeSpan _disconnectDrainTimeout;
     private readonly string? _settingsLoadError;
 
-    private bool _isClosing { get => SessionController.IsClosing; set => SessionController.IsClosing = value; }
-    private bool _allowClose { get => SessionController.AllowClose; set => SessionController.AllowClose = value; }
+    private bool _isClosing => SessionController.IsClosing;
     private readonly MinimalModeStateMachine _minimalMode = new();
     private MinimalForm? _minimalForm;
     private readonly HandySyncSessionState _sessionState = new();
@@ -121,9 +115,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
     internal string ConnectionKeyInput => _connectionKeyBox.Text;
 
-    void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => SessionController.ReportDeviceStopFailure(error);
-    void IHandyShutdownHost.SetShutdownPendingState() => Log("Shutdown is waiting for in-flight session work to finish.");
-    void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
 
     internal string MpvPipeInput => _mpvPipeBox.Text;
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -203,15 +194,15 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         IHandySyncSessionDispatcher? dispatcher = null)
     {
         _settings = settings;
-        _settingsPersistence = new(settings, saveSettings ?? (value => value.Save()));
         _reportSettingsError = reportSettingsError ?? (message => ReportSettingsErrorInline(message));
-        _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
         _settingsLoadError = settingsLoadError;
         if (dispatcher is null) dispatcher = _ownedSessionDispatcher = HandySyncSessionDispatcher.ForApplicationThread();
         _sessionController = new HandySyncSessionController(
             this,
             _sessionState,
-            createHandyClient, dispatcher, disconnectDrainTimeout: _disconnectDrainTimeout);
+            createHandyClient, dispatcher, disconnectDrainTimeout: disconnectDrainTimeout,
+            settingsPersistence: new(settings, saveSettings ?? (value => value.Save())),
+            settingsCanBeSaved: settingsLoadError is null);
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
         _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
@@ -331,47 +322,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
 
         FormClosing += async (_, e) =>
         {
-            if (_allowClose) return;
+            if (SessionController.AllowClose) return;
             e.Cancel = true;
-            if (_isClosing) return;
-            _isClosing = true;
-
-            _settingsPersistence.Prepare(SessionController.State.Current, CaptureUiPreferences(),
+            var result = await SessionController.RequestCloseAsync(CaptureUiPreferences(),
                 ConnectionKeyInput, MpvPipeInput);
-            if (_settingsLoadError is null)
-            {
-                try
-                {
-                    _settingsPersistence.Save();
-                }
-                catch (SettingsException ex)
-                {
-                    _isClosing = false;
-                    SetStatus("Settings not saved; see log");
-                    _reportSettingsError($"Settings not saved: {ex.Message}");
-                    return;
-                }
-            }
-            else Log("Settings were not saved because the existing settings could not be loaded.");
-
-            try
-            {
-                await SessionController.ShutdownAsync(
-                    (IHandyShutdownHost)this,
-                    (IHandyDisconnectHost)this,
-                    ShutdownSessionTransitionTimeout,
-                    _disconnectDrainTimeout,
-                    DisconnectStopWaitTimeout);
-            }
-            catch (Exception)
-            {
-                Log("Session shutdown cleanup failed; closing the application.");
-            }
-            finally
-            {
-                _allowClose = true;
-                Close();
-            }
+            if (result.SettingsError is { } error) _reportSettingsError(error);
+            else if (result.ShouldClose) Close();
         };
         FormClosed += (_, _) =>
         {

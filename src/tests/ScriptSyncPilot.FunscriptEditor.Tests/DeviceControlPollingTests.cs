@@ -1210,7 +1210,7 @@ public sealed class DeviceControlPollingTests
         form.SessionController.HandyDisconnecting = true;
         form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
         form.SessionController.HandyDisconnecting = false;
-        SetPrivateField(form, "_isClosing", true);
+        form.SessionController.IsClosing = true;
         form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(0, handler.Requests.Count);

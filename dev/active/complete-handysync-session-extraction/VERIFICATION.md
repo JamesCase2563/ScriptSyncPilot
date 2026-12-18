@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 and M6.1 complete. The M6.1 explicit preferences/persistence adapter results are recorded below; M6.2–M6.6 and M7 remain pending.
+Current milestone: M1–M5 and M6.1–M6.2 complete. The M6.2 session close-command results are recorded below; M6.3–M6.6 and M7 remain pending.
 
 ## Pre-change baseline
 
@@ -970,3 +970,47 @@ git diff --cached --check
 ```
 
 Intermediate results: the first focused run passed 108 cases and failed the two new round-trip cases because they compared reference identity of deserialized ProtectedConnectionKey objects. Comparing persisted label/version/ciphertext fields (with IDs and decrypted secondary key independently asserted) corrected that test assumption. The final 110-case selection and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-settings-preferences/`. No manual player/device trial was performed. M6.1 is complete; M6.2-M6.6 and M7 remain pending.
+
+
+## M6.2 - Session-owned save/retry and close admission (2026-12-18)
+
+Baseline: `d102b41` (`Added explicit UI preferences and a persistence adapter that combines them with accepted session values`). M6.1 was initially present as working-tree changes on `5166e42` and was committed during this task; those changes were preserved.
+
+RequestCloseAsync now owns its injected persistence adapter and startup save permission, reserves an active close attempt through the session dispatcher, and publishes closing availability before preparing/saving settings. It does not stop timers or cancel lifetime before a successful save or permitted skip. Duplicate/concurrent/reentrant attempts return AlreadyRequested without preparing new inputs or saving again. On SettingsException it restores closing availability and the existing safe status before returning SettingsError. The active-attempt guard remains held through rollback notifications, then clears before error presentation can pump a genuine retry.
+
+Successful save or the unreadable-startup skip policy enters the private idempotent shutdown engine with the existing transition/drain/stop budgets and retained/deferred cleanup. Final close permission is session-owned and read-only to views. Shutdown/reporting failure still returns permission for the final window close, preserving the old form workflow's completion policy. MainForm now only captures explicit inputs, presents a returned settings error, and performs Close for a permitted result; its writable closing aliases, save/retry policy, adapter field and direct shutdown invocation are removed.
+
+Deleted IHandyShutdownHost and removed MainForm's disconnect/shutdown diagnostic implementations. Those diagnostics use the shared session logger; IHandyDisconnectHost retains its active low-level teardown/test callers for the later contract audit. No timer, gate, client or cancellation owner was duplicated. Permanent [architecture](../../HandySync/ARCHITECTURE.md), [design](DESIGN.md) and [inventory](INVENTORY.md) are updated. M6.3-M6.6 preservation/composition/final-cleanup verification remain explicit subsequent tasks.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Save failure leaves session alive and retryable | New `FailedSaveRestoresAdmissionBeforeReturningAndRetryUsesFreshInputs` verifies error/status/availability before returning, live client/readiness and uncanceled lifetime, no stop on failure, then fresh preferences/key/pipe/session values and one stop on successful retry. Existing form characterization verifies live timers and error presentation pumping after rollback. |
+| Reject duplicate/reentrant attempts | Two `ReentrantCloseCannotPrepareOrSaveAnotherAttempt` cases cover save and rollback notifications. `ConcurrentCloseWhileSavingRejectsNewInputsWithoutAnotherSave` covers another thread while the writer is blocked. Each verifies one save and unchanged accepted input values. |
+| Save before shutdown and one final stop | `SavePrecedesStopAndPendingStopRejectsDuplicateClose` verifies closing availability before save, uncanceled lifetime during save, save-before-stop, rejection while stop holds the gate, one client disposal/release, and terminal idempotency without resaving. |
+| Preserve startup skip policy | `UnreadableStartupSkipsWriterAndStillClosesThroughSession` forbids the writer, retains preparation of current in-memory values, checks the existing safe skip diagnostic and permits shutdown. Existing file/protection and form-failure regressions pass. |
+| Final close on cleanup/reporting failure | `CleanupAndDiagnosticFailureStillPermitFinalWindowClose` exercises a failed device stop and throwing diagnostic logger; the client/gate still finalize and the returned result/session permission allow window closure. |
+| Form/minimal/lifecycle compatibility | Existing persistence, settings failure/protection, workflow characterization, compact mode/shutdown, polling, HTTP timeout, queued transition and gate-ownership cases pass. The poll admission test now targets session closing state instead of writing the removed form setter through reflection. |
+
+New fixture: [HandySyncCloseCommandTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncCloseCommandTests.cs), seven cases. Close result: [HandySyncCloseResult.cs](../../../src/ScriptSyncPilot.HandySync/HandySyncCloseResult.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Final close/persistence/characterization/settings failure/protection/minimal/polling/timeout/gate selection | 180 passed; 0 failed/skipped; 16 s |
+| Solution build | Passed; 0 warnings, 0 errors; 0.66 s |
+| Complete application suite | 557 passed; 0 failed/skipped; 25 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 657 passed; 0 failed/skipped |
+| No form save/admission/shutdown policy or removed shutdown host; private shutdown path; working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncCloseCommandTests|FullyQualifiedName~HandySyncSettingsPersistenceTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~ProtectedSettingsTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~HandyApiTimeoutTests|FullyQualifiedName~HandySyncGateOwnershipTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-2-focused-final.trx" --results-directory artifacts/issue-86-session-close
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-session-close
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-session-close
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: the migrated selection passed 172 cases and failed the existing poll test's reflection write to the now-read-only form closing alias. Adding the seven new close-command cases produced 179 passes with that same outstanding migration failure. Updating the test to set session closing state preserved its poll-admission assertion; the final 180-case selection and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-session-close/`. No manual player/device trial was performed. M6.2 is complete; M6.3-M6.6 and M7 remain pending.

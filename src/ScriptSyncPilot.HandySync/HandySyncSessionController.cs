@@ -54,6 +54,9 @@ internal sealed class HandySyncSessionController : IDisposable
     private readonly AppSettings _settings;
     private readonly HandySyncScriptWorkflow _scripts;
     private readonly TimeSpan _disconnectDrainTimeout;
+    private readonly HandySyncSettingsPersistence _settingsPersistence;
+    private readonly bool _settingsCanBeSaved;
+    private bool _closeAttemptInProgress;
     private sealed class SessionDisconnectHost(HandySyncSessionController owner) : IHandyDisconnectHost
     {
         public void ReportDisconnectFailure(Exception error) => owner.ReportDeviceStopFailure(error);
@@ -95,12 +98,16 @@ internal sealed class HandySyncSessionController : IDisposable
         Func<string, HandyApiClient> createHandyClient,
         IHandySyncSessionDispatcher? dispatcher = null,
         Func<string, Funscript>? loadScript = null,
-        TimeSpan? disconnectDrainTimeout = null)
+        TimeSpan? disconnectDrainTimeout = null,
+        HandySyncSettingsPersistence? settingsPersistence = null,
+        bool settingsCanBeSaved = true)
     {
         _dispatcher = dispatcher ?? new HandySyncSessionDispatcher();
         _ownsDispatcher = dispatcher is null;
         Host = host ?? throw new ArgumentNullException(nameof(host));
         _settings = Host.Settings;
+        _settingsPersistence = settingsPersistence ?? new(_settings, value => value.Save());
+        _settingsCanBeSaved = settingsCanBeSaved;
         State = state ?? throw new ArgumentNullException(nameof(state));
         _createHandyClient = createHandyClient ?? throw new ArgumentNullException(nameof(createHandyClient));
         _connection = new HandySyncConnectionWorkflow(this);
@@ -575,7 +582,7 @@ internal sealed class HandySyncSessionController : IDisposable
     private long _playbackTransitionGeneration;
     private bool _isClosing;
     public bool IsClosing { get => _isClosing; set => CommitState(() => _isClosing = value); }
-    public bool AllowClose { get; set; }
+    public bool AllowClose { get; private set; }
     private bool _handyDisconnecting;
     public bool HandyDisconnecting { get => _handyDisconnecting; set => CommitState(() => _handyDisconnecting = value); }
 
@@ -1080,29 +1087,65 @@ internal sealed class HandySyncSessionController : IDisposable
         }
     }
 
-    public Task<HandySyncShutdownResult> ShutdownAsync(
-        IHandyShutdownHost shutdownHost,
-        IHandyDisconnectHost disconnectHost,
-        TimeSpan transitionTimeout,
-        TimeSpan drainTimeout,
-        TimeSpan stopTimeout)
+    private enum CloseAdmission { Accepted, AlreadyRequested, Complete }
+
+    public async Task<HandySyncCloseResult> RequestCloseAsync(HandySyncUiPreferences preferences,
+        string connectionKey, string mpvPipe)
     {
-        ArgumentNullException.ThrowIfNull(shutdownHost);
-        ArgumentNullException.ThrowIfNull(disconnectHost);
+        ArgumentNullException.ThrowIfNull(preferences);
+        var admitted = _dispatcher.Invoke(() =>
+        {
+            if (AllowClose) return CloseAdmission.Complete;
+            if (_disposed != 0 || IsClosing || _closeAttemptInProgress) return CloseAdmission.AlreadyRequested;
+            _closeAttemptInProgress = true;
+            _isClosing = true;
+            PublishViewStateCore();
+            return CloseAdmission.Accepted;
+        });
+        if (admitted == CloseAdmission.Complete) return new(true);
+        if (admitted == CloseAdmission.AlreadyRequested) return new(false, AlreadyRequested: true);
+        try
+        {
+            try
+            {
+                _settingsPersistence.Prepare(State.Current, preferences, connectionKey, mpvPipe);
+                if (_settingsCanBeSaved) _settingsPersistence.Save();
+                else Host.Log("Settings were not saved because the existing settings could not be loaded.");
+            }
+            catch (SettingsException error)
+            {
+                CommitState(() =>
+                {
+                    _isClosing = false;
+                    _status = "Settings not saved; see log";
+                });
+                return new(false, $"Settings not saved: {error.Message}");
+            }
+
+            try { await ShutdownAsync(); }
+            catch (Exception)
+            {
+                // Cleanup failure still permits the final window close, as the form workflow did.
+                try { Host.Log("Session shutdown cleanup failed; closing the application."); }
+                catch (Exception) { /* Diagnostic failure cannot withhold final close admission. */ }
+            }
+            finally { _dispatcher.Invoke(() => AllowClose = true); }
+            return new(true);
+        }
+        finally { _dispatcher.Invoke(() => _closeAttemptInProgress = false); }
+    }
+
+    private Task<HandySyncShutdownResult> ShutdownAsync()
+    {
         lock (_shutdownGate)
         {
             if (_shutdownTask is not null) return _shutdownTask;
-            _shutdownTask = ShutdownCoreAsync(shutdownHost, disconnectHost, transitionTimeout, drainTimeout, stopTimeout);
+            _shutdownTask = ShutdownCoreAsync();
             return _shutdownTask;
         }
     }
 
-    private async Task<HandySyncShutdownResult> ShutdownCoreAsync(
-        IHandyShutdownHost shutdownHost,
-        IHandyDisconnectHost disconnectHost,
-        TimeSpan transitionTimeout,
-        TimeSpan drainTimeout,
-        TimeSpan stopTimeout)
+    private async Task<HandySyncShutdownResult> ShutdownCoreAsync()
     {
         IsClosing = true;
         SyncTimer.Stop();
@@ -1116,11 +1159,11 @@ internal sealed class HandySyncSessionController : IDisposable
         var transitionAcquired = false;
         try
         {
-            transitionAcquired = await SessionTransitionGate.WaitAsync(transitionTimeout);
+            transitionAcquired = await SessionTransitionGate.WaitAsync(TimeSpan.FromSeconds(2));
             if (!transitionAcquired)
             {
                 timedOut = true;
-                shutdownHost.SetShutdownPendingState();
+                Host.Log("Shutdown is waiting for in-flight session work to finish.");
             }
             else
             {
@@ -1133,19 +1176,19 @@ internal sealed class HandySyncSessionController : IDisposable
         }
         catch (Exception ex)
         {
-            shutdownHost.ReportShutdownFailure(ex);
+            Host.Log($"Shutdown cleanup failed: {ex.Message}");
         }
         finally
         {
             if (transitionAcquired) SessionTransitionGate.Release();
         }
 
-        var disconnected = await DisconnectDeviceAsync(disconnectHost,
-            timedOut ? TimeSpan.Zero : drainTimeout, stopTimeout);
+        var disconnected = await DisconnectDeviceAsync(new SessionDisconnectHost(this),
+            timedOut ? TimeSpan.Zero : _disconnectDrainTimeout, TimeSpan.FromSeconds(2));
         if (!disconnected)
         {
             timedOut = true;
-            shutdownHost.SetShutdownPendingState();
+            Host.Log("Shutdown is waiting for in-flight session work to finish.");
         }
 
         return new(!timedOut, timedOut, false);

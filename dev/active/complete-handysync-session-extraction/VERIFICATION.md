@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 and M6.1–M6.3 complete. The M6.3 real-file overwrite/retry preservation results are recorded below; M6.4–M6.6 and M7 remain pending.
+Current milestone: M1–M5 and M6.1–M6.4 complete. The M6.4 composition/lifetime results are recorded below; M6.5–M6.6 and M7 remain pending.
 
 ## Pre-change baseline
 
@@ -1052,3 +1052,49 @@ git diff --cached --check
 ```
 
 All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-settings-preservation/`. M6.3 is complete; M6.4-M6.6 and M7 remain pending.
+
+
+## M6.4 - One composition and final-disposal path (2026-12-18)
+
+Starting commit: `d809c7b` (`Added six real-file regressions confirming overwrite protection and that save failures leave the session alive and retryable`), with a clean working tree. This implements the requested construction/disposal item (M6.4 in PLAN.md).
+
+Added [HandySyncApplication.cs](../../../src/ScriptSyncPilot.HandySync/HandySyncApplication.cs) as the common composition path. It supplies loaded/fallback settings metadata, one persistence adapter, one session and its private settings/logging host. It preserves settings/client/save/reporting/drain/dispatcher injection, plus injected load and owned-dispatcher factories. Existing injected MainForm constructor signatures remain available and route through this object. Program now runs one using-scoped default MainForm; it no longer loads settings or independently owns a dispatcher.
+
+Default dispatcher creation is lazy in CreateSession after WinForms initialization, without requiring MainForm's handle. This avoids owning a native marshaling context before the form initializes and later sharing that context with UI awaits. Explicit dispatchers remain borrowed; owned dispatchers are disposed once by application disposal. Duplicate session construction and construction after disposal are rejected.
+
+MainForm.Dispose is the only production application-disposal call site, and constructor failure uses that same path. Application disposal invalidates session delivery before view components are destroyed; the form then disposes its compact view, registrations and owned tooltip. FormClosed only resets window-mode presentation. The form no longer implements IHandySyncSessionHost or allocates controller/state/dispatcher. Application disposal is idempotent and requests session disposal once; the existing session finalizer retains transition/device/request drain and client/player/gate disposal. Application.DisposalCompleted exposes that drain without requiring notification delivery or a UI pump. Raw disposal still does not add a second save/stop policy; orderly close remains RequestCloseAsync.
+
+Ten new [HandySyncApplicationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncApplicationTests.cs) cases verify:
+
+- Unused composition does not construct a dispatcher, save settings or create a session during disposal.
+- Owned and borrowed dispatcher cases tolerate repeated form/application disposal, reject another session and preserve borrowed dispatcher usability.
+- Both views share the composed client, gate, timer and injected settings writer; closing saves once, stops once and disposes device/hosting transports and the owned dispatcher once.
+- Credential retrieval failure during form construction disposes the already-created session and only an owned dispatcher.
+- Injected startup load success/failure preserves accepted settings or fallback save protection through the session close command.
+- Disposal while the device gate is held remains pending, retains the client and later completes gate/client disposal without UI pumping, for both owned and borrowed dispatchers.
+
+Existing dispatch, gate, noncooperative HTTP timeout, shutdown deadline, pending teardown, compact close, save protection/retry and first-key injection tests remain in the focused selection. Permanent [architecture](../../HandySync/ARCHITECTURE.md), [design](DESIGN.md) and [inventory](INVENTORY.md) are updated. Remaining contract/helper cleanup and comprehensive close-during-work verification remain M6.5-M6.6.
+
+| Check | Actual result |
+| --- | --- |
+| Final composition/dispatch/gate/timeout/polling/minimal/close/settings failure/persistence/characterization/first-key regressions | 189 passed; 0 failed/skipped; 17 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 2.12 s |
+| Complete application suite | 573 passed; 0 failed/skipped; 26 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 673 passed; 0 failed/skipped |
+| Production creation/disposal/host audit, working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncApplicationTests|FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySyncGateOwnershipTests|FullyQualifiedName~HandyApiTimeoutTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~HandySyncCloseCommandTests|FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~HandySyncSettingsPersistenceTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~FirstKeyConnectionTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-4-focused-final.trx" --results-directory artifacts/issue-86-composition
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-composition
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-composition
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: eager dispatcher creation before WinForms initialization caused the initial migrated run to abort after 21 passes when a late detach continuation posted to a prematurely disposed WindowsFormsSynchronizationContext. Lazy creation in CreateSession restored the context lifetime; the existing shutdown-deadline/noncooperative tests then passed. The new fixture initially needed an explicit HandySync MainForm alias because its namespace also contains the editor MainForm. The corrected nine-case fixture/selection passed 188 cases; adding unused-composition coverage and ordering delivery invalidation before UI destruction produced the final 189-case pass. Both full suites passed on their first final run. Reports remain local under Git-ignored `artifacts/issue-86-composition/`.
+
+No real mpv or physical Handy trial was performed. M6.4 is complete; M6.5-M6.6 and M7 remain pending.

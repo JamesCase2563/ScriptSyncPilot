@@ -50,3 +50,11 @@ Reviewed changes since `0f2cc5b`, covering explicit key/pipe capture, the sessio
 **Findings:** No actionable correctness regressions found in this update. The two earlier findings remain fixed as recorded above.
 
 **Validation:** Solution build passed with 0 warnings/errors. The complete solution test run passed: 507 application tests and 100 Common tests (607 total; 0 failed/skipped). `git diff --check 0f2cc5b..HEAD` passed. No manual mpv or physical-device trial was performed.
+
+## M5 code/test update review (2026-12-18)
+
+Reviewed the four commits after `348c0ae`, covering playback and mpv event ownership, absolute/relative seeking, time/sync calculations, session-owned polling and slider writes, removal of playback/poll host interfaces, transition/device gate ownership, and stale-callback/write ordering.
+
+**Findings:** No actionable correctness regressions found in this update. The earlier two findings remain fixed as recorded above.
+
+**Validation:** Solution build passed with 0 warnings/errors. The complete solution test run passed: 544 application tests and 100 Common tests (644 total; 0 failed/skipped). `git diff --check 348c0ae..HEAD` passed. No manual mpv or physical-device trial was performed.

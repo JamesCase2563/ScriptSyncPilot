@@ -49,7 +49,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private readonly ScriptWaveformControl _waveform = new() { Dock = DockStyle.Bottom, Height = 90 };
 
     private readonly AppSettings _settings;
-    private readonly Action<AppSettings> _saveSettings;
+    private readonly HandySyncSettingsPersistence _settingsPersistence;
     private readonly Action<string> _reportSettingsError;
     private readonly TimeSpan _disconnectDrainTimeout;
     private readonly string? _settingsLoadError;
@@ -153,11 +153,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             _minimalForm = new MinimalForm(this, SessionController) { StartPosition = FormStartPosition.Manual };
             _minimalForm.Location = _settings.MinimalWindowX is int x && _settings.MinimalWindowY is int y
                 ? new Point(x, y) : Location;
-            _minimalForm.LocationChanged += (_, _) =>
-            {
-                _settings.MinimalWindowX = _minimalForm.Left;
-                _settings.MinimalWindowY = _minimalForm.Top;
-            };
         }
         var area = Screen.FromRectangle(_minimalForm.Bounds).WorkingArea;
         _minimalForm.Location = new Point(
@@ -208,7 +203,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         IHandySyncSessionDispatcher? dispatcher = null)
     {
         _settings = settings;
-        _saveSettings = saveSettings ?? (value => value.Save());
+        _settingsPersistence = new(settings, saveSettings ?? (value => value.Save()));
         _reportSettingsError = reportSettingsError ?? (message => ReportSettingsErrorInline(message));
         _disconnectDrainTimeout = disconnectDrainTimeout ?? DisconnectDrainTimeout;
         _settingsLoadError = settingsLoadError;
@@ -341,22 +336,13 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             if (_isClosing) return;
             _isClosing = true;
 
-            _settings.ConnectionKey = _connectionKeyBox.Text;
-            _settings.MpvIpcPipe = _mpvPipeBox.Text;
-            if (SessionController.State.Current.HasScript)
-                _settings.LastScriptPath = SessionController.State.Current.ScriptPath;
-            _settings.DeviceOffsetMs = SessionController.State.Current.OffsetMilliseconds;
-            _settings.StrokeMinPercent = SessionController.State.Current.StrokeMinimumPercent;
-            _settings.StrokeMaxPercent = SessionController.State.Current.StrokeMaximumPercent;
-            _settings.SpeedColoringEnabled = _waveform.SpeedColoringEnabled;
-            _settings.SpeedScaleMode = _waveform.SpeedScaleMode;
-            _settings.ManualSpeedMinimumPpS = _waveform.ManualSpeedRange.Minimum;
-            _settings.ManualSpeedMaximumPpS = _waveform.ManualSpeedRange.Maximum;
+            _settingsPersistence.Prepare(SessionController.State.Current, CaptureUiPreferences(),
+                ConnectionKeyInput, MpvPipeInput);
             if (_settingsLoadError is null)
             {
                 try
                 {
-                    _saveSettings(_settings);
+                    _settingsPersistence.Save();
                 }
                 catch (SettingsException ex)
                 {
@@ -426,10 +412,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             waveform is not null);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-        _settings.SpeedColoringEnabled = dialog.ColoringEnabled;
-        _settings.SpeedScaleMode = dialog.ScaleMode;
-        _settings.ManualSpeedMinimumPpS = dialog.ManualMinimum;
-        _settings.ManualSpeedMaximumPpS = dialog.ManualMaximum;
         _waveform.ConfigureSpeedColoring(
             dialog.ColoringEnabled,
             dialog.ScaleMode,
@@ -441,6 +423,14 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     {
         if (!_isClosing) SessionController.SetStatus(text);
     }
+
+    private HandySyncUiPreferences CaptureUiPreferences() => new(
+        _minimalForm?.Left ?? _settings.MinimalWindowX,
+        _minimalForm?.Top ?? _settings.MinimalWindowY,
+        _waveform.SpeedColoringEnabled,
+        _waveform.SpeedScaleMode,
+        _waveform.ManualSpeedRange.Minimum,
+        _waveform.ManualSpeedRange.Maximum);
 
     private void ReportSettingsErrorInline(string message)
     {

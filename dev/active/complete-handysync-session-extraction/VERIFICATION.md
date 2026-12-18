@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 complete. The M5.5 playback/device regression results and requirement-to-test map are recorded below; M6–M7 remain pending.
+Current milestone: M1–M5 and M6.1 complete. The M6.1 explicit preferences/persistence adapter results are recorded below; M6.2–M6.6 and M7 remain pending.
 
 ## Pre-change baseline
 
@@ -928,3 +928,45 @@ git diff --cached --check
 ```
 
 All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-playback-verification/`. Existing permanent architecture remains accurate; this task adds verification rather than behavior. No real mpv or physical Handy trial was performed. M5 is complete; M6 settings/close/composition extraction and M7 integration/manual trial remain pending.
+
+
+## M6.1 - Explicit UI preferences and settings persistence adapter (2026-12-18)
+
+Starting commit: `5166e42` (`Updated dev\active\complete-handysync-session-extraction\REVIEW.md with the M5 review. No actionable regressions found; build and all 644 tests passed.`), with a clean working tree.
+
+Added [HandySyncSettingsPersistence.cs](../../../src/ScriptSyncPilot.HandySync/HandySyncSettingsPersistence.cs). HandySyncUiPreferences captures optional compact-window coordinates and waveform color/scale/manual range choices. Credentials and the pipe remain separate explicit inputs, absent from the preferences record and session snapshots. The adapter prepares the existing AppSettings model from those inputs and one immutable accepted session snapshot, then invokes the original injected writer without inspecting controls.
+
+MainForm now gathers preferences at the persistence boundary and no longer assigns settings fields during close, compact-window movement or color-dialog acceptance. The window/control retain current UI choices; unopened compact geometry falls back to saved optional coordinates. Session values supply accepted script path and device values even if rendered controls are stale. Without an accepted replacement, the previous saved script path is retained.
+
+The original settings instance, protector, key collection/IDs/labels, nonselected entries, load/reentry metadata, serializer and atomic file-write policy are retained. Preparation updates the in-memory model before a save attempt, preserving the characterized failed-save behavior and allowing fresh inputs on retry. Prepare performs no disk write. The form still handles startup-load-error skip policy, save-error presentation/retry, close admission and shutdown ordering; these remain the subsequent M6 tasks. Permanent [architecture](../../HandySync/ARCHITECTURE.md), [design](DESIGN.md) and [inventory](INVENTORY.md) are updated.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Explicit inputs combined with accepted session state | Two new `AdapterCombinesExplicitInputsAndAcceptedStateWithoutReplacingProtectedSettings` cases verify selected versus retained missing script path, device values, explicit untrimmed key/pipe inputs and all UI preferences. Prepare does not invoke the writer or key protection; Save round-trips the existing serializer and protected-entry metadata without replacing the model. |
+| Save failure and fresh-input retry | New `FailedSaveRetainsPreparedValuesAndRetryUsesFreshInputs` preserves the first prepared in-memory values, propagates the existing SettingsException and verifies the next preparation/save uses fresh preferences/key/pipe/session values. Existing failure/characterization cases retain live clients/timers and retry/stop ordering. |
+| Capture current UI while presentation is delayed | Two new `FormGathersPreferencesAndSavesSessionValuesBeforeQueuedRendering` cases keep the full or minimal form active with undelivered snapshots, so path/slider controls remain stale. The close path saves accepted session values, current edited key/pipe, waveform choices and compact position. Movement/color choices remain UI-owned until preparation; the controlled save failure leaves the form/session alive. |
+| Optional geometry and compatibility | New `UnopenedCompactViewRetainsSavedPosition` preserves saved coordinates when the view was never created. Existing compact tests retain switch/reload/clamping behavior. Existing settings protection, collection, failure-preservation, workflow-characterization and dispatch cases pass, including unreadable-file skip protection and invalid saved-script retention. |
+
+New coverage: [HandySyncSettingsPersistenceTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncSettingsPersistenceTests.cs), six cases. No existing test was removed or weakened.
+
+| Check | Actual result |
+| --- | --- |
+| Final persistence/workflow-characterization/failure/protection/key-collection/minimal/dispatch/settings-characterization/first-key selection | 110 passed; 0 failed/skipped; 5 s |
+| Solution build | Passed; 0 warnings, 0 errors; 2.34 s |
+| Complete application suite | 550 passed; 0 failed/skipped; 25 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 650 passed; 0 failed/skipped |
+| No form settings-field assignments or stored save delegate; adapter has no control reads; working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncSettingsPersistenceTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~ProtectedSettingsTests|FullyQualifiedName~ConnectionKeyCollectionTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySettingsCharacterizationTests|FullyQualifiedName~FirstKeyConnectionTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-1-focused-final.trx" --results-directory artifacts/issue-86-settings-preferences
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-settings-preferences
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-settings-preferences
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: the first focused run passed 108 cases and failed the two new round-trip cases because they compared reference identity of deserialized ProtectedConnectionKey objects. Comparing persisted label/version/ciphertext fields (with IDs and decrypted secondary key independently asserted) corrected that test assumption. The final 110-case selection and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-settings-preferences/`. No manual player/device trial was performed. M6.1 is complete; M6.2-M6.6 and M7 remain pending.

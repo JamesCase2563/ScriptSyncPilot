@@ -302,3 +302,10 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - The complete acquisition/release map is in [GATE-AUDIT.md](GATE-AUDIT.md): four transition and fifteen device acquisitions, one session owner for each semaphore, no production reverse nested acquisition, and explicit retained-request/deferred-teardown/disposal ownership.
 - Added post-transition-wait lifecycle checks to attach/detach and an early attach generation check. Rejected queued work reaches the owning finally without opening IPC or modifying a player after close admission.
 - Thirteen HandySyncGateOwnershipTests cases cover canceled/superseded queued transitions, nine canceled device-wait paths and final disposal blocked behind both permits. Existing transport-timeout, deferred teardown, diagnostic-failure, script cancellation and shutdown tests remain in the executed focused set. Results are in VERIFICATION.md.
+
+
+## M5.5 playback/device boundary verification - 2026-12-18
+
+- M5's complete requirement-to-test map is recorded in VERIFICATION.md. Existing session tests cover queued seek/sync pause/rate rechecks, detach version-aware installation/readiness, stale player/client/revision/generation callbacks and failures, canceled lifecycle work and pending poll recovery through either view.
+- Added six HandySyncWriteOrderingTests cases for both offset and stroke: rapid debounce plus superseding an in-flight write whose transport completes successfully or fails late despite cancellation. They verify accepted values/preferences/health belong to the newest command, retained requests prevent overlap and only one newest confirmation is reported.
+- No production boundary change was needed. M5 is complete; remaining application policy in MainForm is settings/close/composition work under M6, followed by the M7 integration/manual trial. Active disconnect/shutdown diagnostics retain their recorded callers; no removed host or second playback/write workflow was reintroduced.

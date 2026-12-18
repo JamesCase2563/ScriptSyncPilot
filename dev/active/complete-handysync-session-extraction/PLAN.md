@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M4 and M5.1–M5.4 complete. M5.5, M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-18.
+Status: M1–M5 complete. M6 extraction and M7 integration/manual trial remain pending. Updated: 2026-12-18.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -63,7 +63,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Replace polling/write host mutations with session state commits and snapshot rendering. M2 already migrated accepted values, preferences, health and metadata; the remaining diagnostic-only poll host is now removed. The session wires its poll timer and owns hostless refresh/temperature commands. Poll failure counters, recovery flags and health/temperature changes commit together with current-client/lifecycle checks before diagnostics. Eleven new absent/queued-view, write-confirmation, timer and both-form rendering cases pass, alongside 134 focused regressions and all 622 full-suite tests. See [VERIFICATION.md](VERIFICATION.md).
 - [x] Remove migrated host interfaces and compatibility members; retain no second playback implementation or command counter. Deleted IHandyPlaybackHost, its registration/overloads/fakes and the PostToView waveform bridge. Playback position/duration now commit as snapshot facts; MainForm renders changed observations while preserving local seek presentation. SyncTimer is wired once in the session. Write schedulers are private; direct tests use public commands. Removed unused pause/detach arguments and dead playback cleanup statements. Source audit confirms one playback-command generation and no form playback implementation; active disconnect/shutdown diagnostics remain for M6. All 265 focused and 625 full-suite cases pass; see [VERIFICATION.md](VERIFICATION.md).
 - [x] Audit transition/device gate acquisition and cleanup ownership after the move. [GATE-AUDIT.md](GATE-AUDIT.md) accounts for four transition and fifteen device acquisitions, transition-before-device ordering and retained/deferred cleanup ownership. Added post-wait lifecycle checks to attach/detach and early superseded-attach rejection. Thirteen new ownership cases, 187 focused regressions and all 638 full-suite cases pass; the solution builds without warnings/errors. See [VERIFICATION.md](VERIFICATION.md).
-- [ ] Verify queued seek/sync pause/rate rechecks, detach installation readiness, stale callbacks/failures, write debounce/cancellation and pending poll display recovery.
+- [x] Verify queued seek/sync pause/rate rechecks, detach installation readiness, stale callbacks/failures, write debounce/cancellation and pending poll display recovery. The M5.5 evidence matrix in [VERIFICATION.md](VERIFICATION.md) maps all requirements to executed cases. Added six headless offset/stroke ordering cases covering rapid debounce and late success/failure from canceled transport; only the newest write can confirm values/health. No production changes were needed. All 277 focused regressions and 644 full-suite cases pass; the solution builds without warnings/errors. M5 is complete; manual device/player trials remain M7 work.
 
 ### M6 - Complete settings, close and composition ownership
 

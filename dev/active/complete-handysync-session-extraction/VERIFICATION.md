@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M4 and M5.1–M5.4 complete. The M5.4 gate ownership audit/results are recorded below; M5.5 and M6–M7 remain pending.
+Current milestone: M1–M5 complete. The M5.5 playback/device regression results and requirement-to-test map are recorded below; M6–M7 remain pending.
 
 ## Pre-change baseline
 
@@ -890,3 +890,41 @@ git diff --cached --check
 ```
 
 All runs passed on their first attempt. The initial focused run passed 186 cases; adding the superseded-attach case produced the final 187-case pass. Reports remain local under Git-ignored `artifacts/issue-86-gate-audit/`. Automated transport/ownership tests do not imply a real mpv or physical Handy trial. M5.4 is complete; M5.5 and M6-M7 remain pending.
+
+
+## M5.5 - Playback/device boundary regression verification (2026-12-18)
+
+Starting commit: `d6756f1` (`feat: Complete HandySync session extraction with gate ownership audit and lifecycle checks`), with a clean working tree. No production changes were needed. Added six headless [HandySyncWriteOrderingTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncWriteOrderingTests.cs) cases to fill symmetric offset/stroke ordering coverage; all existing regression cases are retained.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Queued seek/sync pause/rate rechecks | Ten `QueuedControllerPlaybackRechecksPauseAndSpeedAfterAcquiringDeviceGate` cases queue behind a held device gate at playing/1x, then change pause/rate before release. Paused, 0.5x, 2x and unknown speed suppress requests and success diagnostics; unchanged playing/1x sends the correct play or synctime request. PlaybackSpeedCommandTests retain rate-stop/resume behavior. |
+| Detach installation readiness | Five `DetachRestoresTheSelectedScriptAndOnlyThenEstablishesReadiness` cases exercise upload/setup failure, stale version, wrong installed client and already-installed success. They assert session stop precedes restoration, only the selected installed version establishes readiness, and later playback cannot start an invalid script. Delayed detach restoration cases preserve a newer ready client's installation/status and reject stale diagnostics. |
+| Stale callbacks/failures and shared command ordering | DeviceControlPollingTests cover queued seek/play/sync from replaced players, replacement position for the first sync, stale successful completions and a failed old command after a newer sync. HandyApiTimeoutTests cover stale seek/play/sync timeout after player or client replacement and silent lifecycle cancellation. HandySyncScriptSafetyTests and HandyScriptSetupOrderingTests cover retained client/revision, canceled or obsolete setup, and failed setup resumes after newer script/seek/sync work. Dispatch/player-replacement tests retain ordered snapshots and stale queued presentation rejection. |
+| Write debounce/cancellation | Six new `LatestWriteOwnsValuesHealthAndConfirmation` cases run offset and stroke through rapid debounce, late successful canceled transport and late failed canceled transport. They verify only the latest value is confirmed, accepted values/preferences stay latest, health stays Pending until the latest response, old completion/failure is silent, requests never overlap and the gate is released. Existing tests retain stroke in-flight follow-up, disconnect cancellation/rejection, firmware rechecks after waiting, failure health and shutdown cancellation. |
+| Pending poll display recovery | `UnchangedPollRecoverySurvivesSuccessfulReadsDuringEitherViewDrag` covers both endpoints and either registered view: successful unchanged reads reset failure streaks but preserve unknown display during adjustment, a new failure restarts at one, and ending adjustment permits Applied recovery without writes. Value-health tests repeat recovery with absent/queued presentation and initial-read failures; adjustment tests cover hidden/unregistered/capture-loss cleanup and read/adjustment races. Both-form polling tests verify silent snapshot rendering. |
+| Lifecycle/ownership after extraction | All HandySyncGateOwnershipTests and the relevant timeout/deferred teardown cases pass, retaining the [M5.4 audit](GATE-AUDIT.md). Compact/full view playback and device cases retain one shared session/client/timer path. |
+
+Principal fixtures: [HandySyncSessionBoundaryTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncSessionBoundaryTests.cs), [DeviceControlPollingTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/DeviceControlPollingTests.cs), [HandySyncScriptSafetyTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncScriptSafetyTests.cs), [HandyApiTimeoutTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandyApiTimeoutTests.cs), [HandySyncValueHealthTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncValueHealthTests.cs), [HandySyncAdjustmentTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncAdjustmentTests.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Focused playback/boundary/script-ordering/write/polling/slider/adjustment/health/timeout/dispatch/stale-player/gate/speed/minimal regressions | 277 passed; 0 failed/skipped; 20 s |
+| Solution build | Passed; 0 warnings, 0 errors; 1.71 s |
+| Complete application suite | 544 passed; 0 failed/skipped; 24 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 644 passed; 0 failed/skipped |
+| Working/staged whitespace, changed documentation links and changed-file UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncWriteOrderingTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~HandySyncAdjustmentTests|FullyQualifiedName~HandySyncValueHealthTests|FullyQualifiedName~HandyApiTimeoutTests|FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~HandySyncPlaybackWorkflowTests|FullyQualifiedName~HandySyncGateOwnershipTests|FullyQualifiedName~PlaybackSpeedCommandTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m5-5-focused.trx" --results-directory artifacts/issue-86-playback-verification
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-playback-verification
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-playback-verification
+git diff --check
+git diff --cached --check
+```
+
+All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-playback-verification/`. Existing permanent architecture remains accurate; this task adds verification rather than behavior. No real mpv or physical Handy trial was performed. M5 is complete; M6 settings/close/composition extraction and M7 integration/manual trial remain pending.

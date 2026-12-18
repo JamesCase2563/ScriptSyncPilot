@@ -1,8 +1,8 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-17. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M4 and M5.1–M5.3 complete. The M5.3 host/compatibility cleanup results are recorded below; M5.4–M5.5 and M6–M7 remain pending.
+Current milestone: M1–M4 and M5.1–M5.4 complete. The M5.4 gate ownership audit/results are recorded below; M5.5 and M6–M7 remain pending.
 
 ## Pre-change baseline
 
@@ -850,3 +850,43 @@ git diff --cached --check
 Intermediate results: the first focused run passed 238 cases and failed two stale-restoration assertions that assumed the removed playback host had a separate logger. Comparing the shared log before/after stale completion preserves the intended rejection check. The expanded 260-case selection then passed. The first full application run passed 524 cases and exposed a waveform regression: unrelated snapshots reset a local cursor because the same observed position was reapplied. Rendering only changed observations fixed it; the final 265-case selection and all 525 application tests passed. Common passed on its first run; its code did not change. Reports remain local under Git-ignored `artifacts/issue-86-playback-host-removal/`.
 
 No real mpv or physical Handy trial was performed. M5.3 is complete; M5.4-M5.5 and M6-M7 remain pending.
+
+
+## M5.4 - Transition/device gate ownership audit (2026-12-18)
+
+Starting commit: `83c608a` (`Refactor tests to remove host parameter from PollDeviceValuesAsync and related methods`), with a clean working tree. The complete source-path ownership map, lock order, retained-request reasoning and finding are in [GATE-AUDIT.md](GATE-AUDIT.md).
+
+Audited all four transition and fifteen device acquisition sites in the session/script workflow and the request-drain contract in HandyApiClient. There is one session owner per semaphore, no production device-to-transition nested acquisition, no release on unsuccessful acquisition, and explicit ownership transfer for retained HTTP work and deferred disconnect. Final disposal acquires transition then device and disposes them only after ownership drains; diagnostic callbacks and view delivery do not own release.
+
+Found and fixed queued transition admission: attach/detach previously entered their body unconditionally after the transition wait. They now recheck closing/cancellation after acquiring the permit, before creating/clearing a player; attach also rejects an obsolete transition generation before opening IPC. Rejected work still reaches its finally to release the acquired permit and clear admission. The uncanceled ordered wait and bounded/deferred shutdown policy are retained.
+
+[HandySyncGateOwnershipTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncGateOwnershipTests.cs) adds thirteen cases:
+
+- Queued attach/detach after lifecycle cancellation leave player creation/disposal to shutdown, without post-close status/log changes, and release their transition permits.
+- A queued attach superseded by detach completes without opening IPC or leaving either gate owned.
+- Nine device-wait paths (preparation connectivity, firmware, clock sampling, initial adoption, script installation, seek-resync, periodic sync, pause/play and detach stop) cancel while another operation owns the permit. Each completes/cancels without HTTP or releasing that owner's permit; detach also releases its own transition permit.
+- Final disposal remains pending behind both held gates, retains the client, and completes client disposal only after both permits are handed over, with no form/view or message pumping.
+
+The focused run also retains existing busy/overlapping polls, debounce/write cancellation, caller-canceled installation waits, stale work, failed diagnostics, repeated disconnect, drain/stop/hard-request timeout, cancellation-ignoring transport, deferred reconnect blocking, shutdown cancellation, stop-before-dispose and cleanup-after-UI-disposal regressions. The permanent [architecture](../../HandySync/ARCHITECTURE.md) and [inventory](INVENTORY.md) are updated.
+
+| Check | Actual result |
+| --- | --- |
+| Final ownership/polling/timeout/disconnect-state/connection/boundary/script-workflow/input selection | 187 passed; 0 failed/skipped; 13 s |
+| Solution build | Passed; 0 warnings, 0 errors; 3.27 s |
+| Complete application suite | 538 passed; 0 failed/skipped; 23 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 638 passed; 0 failed/skipped |
+| Gate-source ownership/count audit, working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncGateOwnershipTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~HandyApiTimeoutTests|FullyQualifiedName~HandySyncConnectionStateTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandySyncConnectionInputTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m5-4-focused-final.trx" --results-directory artifacts/issue-86-gate-audit
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-gate-audit
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-gate-audit
+git diff --check
+git diff --cached --check
+```
+
+All runs passed on their first attempt. The initial focused run passed 186 cases; adding the superseded-attach case produced the final 187-case pass. Reports remain local under Git-ignored `artifacts/issue-86-gate-audit/`. Automated transport/ownership tests do not imply a real mpv or physical Handy trial. M5.4 is complete; M5.5 and M6-M7 remain pending.

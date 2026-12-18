@@ -295,3 +295,10 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - The session constructor wires SyncTimer once, independent of any host/view. Device polling/connection hosts were removed in earlier milestones; IHandySyncSessionHost retains Settings/Log. IHandyDisconnectHost and IHandyShutdownHost still have active teardown diagnostics/failure-order tests; save/close and diagnostic composition remain M6 work.
 - Made ScheduleOffsetWrite/ScheduleStrokeWrite private and migrated direct tests to SetOffset/SetStrokeRange. Removed the unused paused notification argument, detach's unused stop bypass, duplicate attachment-clear calls and an unused transport-completion local.
 - Source audit: exactly one _playbackCommandGeneration declaration, incremented by seek-resync, synchronization and play/stop; post-connection/replacement resumes enter the same play/stop handler with captured client/revision. The separate _playbackTransitionGeneration is solely an attach/detach lifecycle guard; script-load generation protects parse/selection ordering. Neither form has a playback implementation or command counter.
+
+
+## M5.4 gate ownership audit - 2026-12-18
+
+- The complete acquisition/release map is in [GATE-AUDIT.md](GATE-AUDIT.md): four transition and fifteen device acquisitions, one session owner for each semaphore, no production reverse nested acquisition, and explicit retained-request/deferred-teardown/disposal ownership.
+- Added post-transition-wait lifecycle checks to attach/detach and an early attach generation check. Rejected queued work reaches the owning finally without opening IPC or modifying a player after close admission.
+- Thirteen HandySyncGateOwnershipTests cases cover canceled/superseded queued transitions, nine canceled device-wait paths and final disposal blocked behind both permits. Existing transport-timeout, deferred teardown, diagnostic-failure, script cancellation and shutdown tests remain in the executed focused set. Results are in VERIFICATION.md.

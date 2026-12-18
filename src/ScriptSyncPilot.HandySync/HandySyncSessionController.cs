@@ -810,6 +810,8 @@ internal sealed class HandySyncSessionController : IDisposable
         await SessionTransitionGate.WaitAsync();
         try
         {
+            if (IsClosing || LifetimeCts.IsCancellationRequested
+                || transition != Volatile.Read(ref _playbackTransitionGeneration)) return;
             SetStatus("Attaching to mpv video…");
             var session = new MpvSession();
             Mpv = session;
@@ -1033,6 +1035,7 @@ internal sealed class HandySyncSessionController : IDisposable
         await SessionTransitionGate.WaitAsync();
         try
         {
+            if (IsClosing || LifetimeCts.IsCancellationRequested) return;
             SyncTimer.Stop();
             var session = Mpv;
             var client = Handy;

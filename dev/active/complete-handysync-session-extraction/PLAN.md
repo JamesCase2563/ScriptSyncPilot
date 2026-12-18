@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M5 and M6.1–M6.2 complete. M6.3–M6.6 preservation/composition/cleanup and M7 integration/manual trial remain pending. Updated: 2026-12-18.
+Status: M1–M5 and M6.1–M6.3 complete. M6.4–M6.6 composition/cleanup/verification and M7 integration/manual trial remain pending. Updated: 2026-12-18.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -69,7 +69,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 - [x] Gather UI preferences explicitly and combine them with session values through the settings persistence adapter. MainForm captures immutable compact-window/waveform preferences and explicit key/pipe inputs; HandySyncSettingsPersistence combines them with one accepted session snapshot and invokes the injectable writer. Removed form settings-field assignments during close, movement and color-dialog acceptance. Existing protected-key metadata, unreadable-save protection, failed-save in-memory/retry behavior and unopened geometry are preserved. Six new cases, 110 focused regressions and all 650 full-suite tests pass; build has no warnings/errors. Save/retry/close policy remains M6.2 work; see [VERIFICATION.md](VERIFICATION.md).
 - [x] Move save/retry and close admission into one session command; keep dialogs and final window Close in MainForm. RequestCloseAsync owns adapter/save permission, duplicate/reentrant admission, failed-save rollback and private bounded shutdown, returning a typed close/error/duplicate result. MainForm only gathers inputs, presents errors and performs the permitted final Close; final permission is session-owned. Removed the public shutdown host path, IHandyShutdownHost and form disconnect/shutdown reporters. Seven new close-command cases, 180 focused regressions and all 657 full-suite tests pass; build has no warnings/errors. See [VERIFICATION.md](VERIFICATION.md).
-- [ ] Preserve unreadable-settings overwrite protection and save failure leaving the session alive and retryable.
+- [x] Preserve unreadable-settings overwrite protection and save failure leaving the session alive and retryable. Added six real-file/form/session regressions covering malformed, undecryptable and transiently unreadable startup files, plus protection, partial-stage and denied-replacement save failures. Startup fallback never invokes the writer, even after editing; save failure preserves original bytes/key entries and the live player/device/timers, while fresh-input retry saves and stops before disposal. No production changes were needed. All 105 focused and 663 full-suite cases pass; build has no warnings/errors. See [VERIFICATION.md](VERIFICATION.md).
 - [ ] Arrange construction and final disposal through one composition path while retaining injectable dependencies.
 - [ ] Remove remaining form workflow host contracts and obsolete tests/helpers after all callers migrate.
 - [ ] Verify duplicate close requests, save failure then retry, close during attachment/setup/write, bounded stop, cancellation-ignoring transport and stop-before-dispose.

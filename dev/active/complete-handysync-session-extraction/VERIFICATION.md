@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 and M6.1–M6.2 complete. The M6.2 session close-command results are recorded below; M6.3–M6.6 and M7 remain pending.
+Current milestone: M1–M5 and M6.1–M6.3 complete. The M6.3 real-file overwrite/retry preservation results are recorded below; M6.4–M6.6 and M7 remain pending.
 
 ## Pre-change baseline
 
@@ -1014,3 +1014,41 @@ git diff --cached --check
 ```
 
 Intermediate results: the migrated selection passed 172 cases and failed the existing poll test's reflection write to the now-read-only form closing alias. Adding the seven new close-command cases produced 179 passes with that same outstanding migration failure. Updating the test to set session closing state preserved its poll-admission assertion; the final 180-case selection and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-session-close/`. No manual player/device trial was performed. M6.2 is complete; M6.3-M6.6 and M7 remain pending.
+
+
+## M6.3 - Unreadable settings and live-session save retry preservation (2026-12-18)
+
+Starting commit: `c709967` (`One session command now owns save/retry and close admission; MainForm gathers inputs, presents errors and performs the permitted final close.`), with a clean working tree. No production changes were needed: Program retains fallback/load-error composition, the session retains its save-permission guard and failed-save rollback, and AppSettings retains protected atomic writes.
+
+Added six real-file/form/session cases in [SettingsFailurePreservationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/SettingsFailurePreservationTests.cs), complementing existing isolated serializer/file tests and the M6.2 command tests.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Unreadable startup settings must not be overwritten | Three `StartupLoadFailurePreventsFormCloseFromOverwritingOriginalEvenAfterEditing` cases trigger a real load failure for malformed JSON, unavailable protected-key decryption or an exclusively locked file. They reproduce fallback/load-error composition and edit current key/pipe, selected script and accepted offset before closing through MainForm/RequestCloseAsync. The writer is never called, original file bytes stay identical, no temporary file remains and shutdown/final disposal completes. The lock is released before closing, proving startup protection remains latched after a transient read failure. |
+| Real save failure must preserve the original and live session | Three `RealSaveFailurePreservesFileAndLiveSessionThenRetrySavesFreshInputs` cases fail DPAPI protection through a controlled protector, interrupt a staged write halfway, or deny replacement with a read-sharing file handle. Before error presentation/pumping, the session has restored admission/status with an uncanceled lifetime and live timers. After return, the same player/client, attachment/readiness, protected-entry objects, original file bytes and released gate remain; no device request/stop/disposal or staging residue occurred. |
+| Successful retry uses current inputs and orderly shutdown | Each failure case then permits saving and supplies a fresh key/pipe, accepted offset/stroke and waveform preferences. Retry saves/reloads the new values through the real serializer/file path, preserves both key IDs and the secondary ciphertext, reports only the first error, and observes exactly one device stop followed by client disposal. |
+| Retain existing policy/compatibility | Existing settings failure/protection, close command, persistence adapter, workflow characterization, compact mode, key collection and first-key connection tests all pass. They retain missing-file/default behavior, invalid/legacy credential handling, rejected saved-script retention, duplicate admission and save-failure retry behavior. |
+
+Temporary files are isolated per test and cleaned up. The tests use actual Windows credential protection for successful saves and controlled HTTP/player doubles; they do not imply a real mpv or physical Handy trial. Existing permanent architecture remains accurate; this task adds verification rather than behavior.
+
+| Check | Actual result |
+| --- | --- |
+| Focused real-file preservation/close/persistence/protection/characterization/minimal/key collection/first-key regressions | 105 passed; 0 failed/skipped; 6 s |
+| Solution build | Passed; 0 warnings, 0 errors; 1.43 s |
+| Complete application suite | 563 passed; 0 failed/skipped; 26 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 663 passed; 0 failed/skipped |
+| Working/staged whitespace, changed documentation links and changed-file UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~HandySyncCloseCommandTests|FullyQualifiedName~HandySyncSettingsPersistenceTests|FullyQualifiedName~ProtectedSettingsTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~ConnectionKeyCollectionTests|FullyQualifiedName~FirstKeyConnectionTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-3-focused.trx" --results-directory artifacts/issue-86-settings-preservation
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-settings-preservation
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-settings-preservation
+git diff --check
+git diff --cached --check
+```
+
+All runs passed on their first attempt. Reports remain local under Git-ignored `artifacts/issue-86-settings-preservation/`. M6.3 is complete; M6.4-M6.6 and M7 remain pending.

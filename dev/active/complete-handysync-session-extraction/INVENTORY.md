@@ -325,3 +325,11 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - MainForm's FormClosing handler now gathers input, presents SettingsError and calls final Close only for a permitted result. Removed form-owned settings-adapter state, writable closing/allow-close aliases, save/retry/skip policy, shutdown budgets and direct shutdown call. The session owns adapter/configuration and final close permission.
 - ShutdownAsync is private; the old public host/budget signature and IHandyShutdownHost are removed. Shutdown diagnostics and the common disconnect stop reporter use the shared session logger. MainForm no longer implements IHandyDisconnectHost; its active low-level teardown/test callers remain for the later contract audit.
 - Seven new HandySyncCloseCommandTests cover failed save then fresh retry, reentrant save/rollback, concurrent save admission, unreadable-startup skip, save-before-stop/duplicate pending stop and cleanup/reporting failure. Existing form/compact/save-protection/teardown tests retain their behavior. The poll admission test now sets closing state on the session rather than the removed form setter.
+
+
+## M6.3 overwrite/live-session retry preservation - 2026-12-18
+
+- Existing Program load-failure composition, immutable session save permission, RequestCloseAsync rollback and AppSettings atomic/protected save behavior required no production changes.
+- Six new SettingsFailurePreservationTests cases exercise the actual form-to-session close path with real temporary files: malformed JSON, unavailable decryption and a startup lock released before closing; protection failure, partial staged write and denied file replacement followed by successful retry.
+- Startup fallback never invokes the writer despite edited key/pipe/script/device values; original bytes remain unchanged with no staging residue. Real save failures leave protected entries/file bytes, player/client/readiness, timers, lifetime and gate availability intact before error presentation. Fresh-input retry persists new values/key while preserving surviving metadata and observes one stop before client disposal.
+- Verification results and the requirement map are in VERIFICATION.md. Composition/final disposal, remaining contracts and comprehensive close-during-work verification remain M6.4-M6.6 tasks.

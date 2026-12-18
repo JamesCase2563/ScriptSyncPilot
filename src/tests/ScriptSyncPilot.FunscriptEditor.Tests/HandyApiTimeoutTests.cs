@@ -274,7 +274,7 @@ public sealed class HandyApiTimeoutTests
         var gate = form.SessionController.DeviceCommandGate;
         try
         {
-            var operation = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
+            var operation = form.SessionController.HandleMpvPauseChangedAsync(session);
             var stopwatch = Stopwatch.StartNew();
             while (!operation.IsCompleted && stopwatch.Elapsed < TimeSpan.FromSeconds(2))
             {
@@ -378,7 +378,7 @@ public sealed class HandyApiTimeoutTests
         HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.SyncTimer.Start();
 
-        var operation = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
+        var operation = form.SessionController.HandleMpvPauseChangedAsync(session);
         var timer = Stopwatch.StartNew();
         while (!operation.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(3))
         {
@@ -412,7 +412,7 @@ public sealed class HandyApiTimeoutTests
         HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.SyncTimer.Start();
 
-        var operation = form.SessionController.SynchronizePlaybackAsync(form);
+        var operation = form.SessionController.SynchronizePlaybackAsync();
         var timer = Stopwatch.StartNew();
         while (!operation.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(3))
         {
@@ -517,19 +517,19 @@ public sealed class HandyApiTimeoutTests
 
     [STATestMethod]
     public void StaleSeekTimeout_AfterSessionReplaced_DoesNotAlterCurrentSession() =>
-        VerifyStaleTimeoutIgnored((form, session) => form.SessionController.HandleMpvPositionChangedAsync(form, session, 10d), replaceClient: false);
+        VerifyStaleTimeoutIgnored((form, session) => form.SessionController.HandleMpvPositionChangedAsync(session, 10d), replaceClient: false);
 
     [STATestMethod]
     public void StalePlayTimeout_AfterSessionReplaced_DoesNotAlterCurrentSession() =>
-        VerifyStaleTimeoutIgnored((form, session) => form.SessionController.HandleMpvPauseChangedAsync(form, session, false), replaceClient: false);
+        VerifyStaleTimeoutIgnored((form, session) => form.SessionController.HandleMpvPauseChangedAsync(session), replaceClient: false);
 
     [STATestMethod]
     public void StaleSyncTimeout_AfterSessionReplaced_DoesNotAlterCurrentSession() =>
-        VerifyStaleTimeoutIgnored((form, _) => form.SessionController.SynchronizePlaybackAsync(form), replaceClient: false);
+        VerifyStaleTimeoutIgnored((form, _) => form.SessionController.SynchronizePlaybackAsync(), replaceClient: false);
 
     [STATestMethod]
     public void StaleSyncTimeout_AfterClientReplaced_DoesNotAlterCurrentClient() =>
-        VerifyStaleTimeoutIgnored((form, _) => form.SessionController.SynchronizePlaybackAsync(form), replaceClient: true);
+        VerifyStaleTimeoutIgnored((form, _) => form.SessionController.SynchronizePlaybackAsync(), replaceClient: true);
 
     private static void VerifyStaleTimeoutIgnored(Func<ScriptSyncPilot.HandySync.MainForm, MpvSession, Task> run, bool replaceClient)
     {
@@ -598,7 +598,7 @@ public sealed class HandyApiTimeoutTests
     private static void ReportPlaybackFailure(ScriptSyncPilot.HandySync.MainForm form, MpvSession session, HandyApiClient client, Exception error)
     {
         var generation = GetField<long>(form.SessionController, "_playbackCommandGeneration");
-        form.SessionController.ReportPlaybackFailure(form, session, client, "Play/stop failed", error, generation);
+        form.SessionController.ReportPlaybackFailure(session, client, "Play/stop failed", error, generation);
     }
 
     private static void InvokeAndPumpConnect(ScriptSyncPilot.HandySync.MainForm form)

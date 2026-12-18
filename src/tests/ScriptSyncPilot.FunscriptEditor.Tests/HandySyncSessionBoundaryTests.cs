@@ -34,9 +34,9 @@ public sealed class HandySyncSessionBoundaryTests
         controller.SelectScript(script, "");
         controller.InstalledScriptClient = scenario == "wrong-client" ? otherClient : client;
         controller.InstalledScriptVersion = scenario is "wrong-client" or "success" ? 2 : 1;
-        var host = new TestPlaybackHost();
+        var host = (TestHost)controller.Host;
 
-        await controller.DetachMpvAsync(host).WaitAsync(TimeSpan.FromSeconds(2));
+        await controller.DetachMpvAsync().WaitAsync(TimeSpan.FromSeconds(2));
 
         var shouldBeReady = failurePath is null;
         Assert.AreEqual(shouldBeReady, controller.PlaybackReady,
@@ -60,7 +60,7 @@ public sealed class HandySyncSessionBoundaryTests
         typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(nextSession, false);
         typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(nextSession, 1.0);
         controller.Mpv = nextSession;
-        await controller.HandleMpvPauseChangedAsync(host, nextSession, false);
+        await controller.HandleMpvPauseChangedAsync(nextSession);
         Assert.AreEqual(shouldBeReady ? 1 : 0, device.Paths.Count(path => path == "/api/hssp/play"),
             "Subsequent playback must not start a stale or unconfigured script.");
     }).GetAwaiter().GetResult();
@@ -97,13 +97,14 @@ public sealed class HandySyncSessionBoundaryTests
         controller.SelectScript(new Funscript(), "selected");
         controller.InstalledScriptClient = client;
         controller.InstalledScriptVersion = 0;
-        var host = new TestPlaybackHost();
-        var detach = controller.DetachMpvAsync(host);
+        var host = (TestHost)controller.Host;
+        var detach = controller.DetachMpvAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         controller.ReplaceHandyClient(newer);
         controller.InstalledScriptClient = newer;
         controller.InstalledScriptVersion = controller.ScriptVersion;
         Assert.IsTrue(controller.CompleteDevicePreparation(newer));
+        var logBeforeCompletion = host.LastLog;
         release.TrySetResult();
         await detach.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.AreSame(newer, controller.Handy);
@@ -111,7 +112,7 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.AreEqual(controller.ScriptVersion, controller.InstalledScriptVersion);
         Assert.IsTrue(controller.PlaybackReady);
         Assert.AreEqual("Handy ready", controller.State.Current.Status);
-        Assert.IsNull(host.LastLog, "A stale restoration failure must not report against a newer client.");
+        Assert.AreEqual(logBeforeCompletion, host.LastLog, "A stale restoration completion must not report against a newer client.");
         Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
         Assert.AreEqual(1, controller.SessionTransitionGate.CurrentCount);
     }).GetAwaiter().GetResult();
@@ -138,7 +139,7 @@ public sealed class HandySyncSessionBoundaryTests
         using var handler = new PlaybackRecordingHandler();
         using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.invalid/api/"));
         using var session = new MpvSession();
-        var host = new TestPlaybackHost();
+        var host = (TestHost)controller.Host;
         typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, false);
         typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, 1.0);
         controller.ReplaceHandyClient(client);
@@ -150,8 +151,8 @@ public sealed class HandySyncSessionBoundaryTests
         try
         {
             queued = producer == "seek"
-                ? controller.HandleMpvPositionChangedAsync(host, session, 10)
-                : controller.SynchronizePlaybackAsync(host);
+                ? controller.HandleMpvPositionChangedAsync(session, 10)
+                : controller.SynchronizePlaybackAsync();
             Assert.IsFalse(queued.IsCompleted, "The playback update must be queued behind the device command.");
             typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, paused);
             typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, speed);
@@ -329,7 +330,7 @@ public sealed class HandySyncSessionBoundaryTests
         Task detach;
         try
         {
-            detach = controller.DetachMpvAsync(new TestPlaybackHost(), stopDevice: false);
+            detach = controller.DetachMpvAsync();
             Assert.IsFalse(detach.IsCompleted);
             var state = controller.State.Current;
             Assert.IsFalse(state.CanAttach || state.CanDetach || state.CanPlay || state.CanPause);
@@ -492,7 +493,7 @@ public sealed class HandySyncSessionBoundaryTests
     public void PlaybackContextRejectsStaleSessionAndClient()
     {
         using var controller = CreateController();
-        var host = new TestPlaybackHost();
+        var host = (TestHost)controller.Host;
         using var currentSession = new MpvSession();
         using var staleSession = new MpvSession();
         using var currentClient = new HandyApiClient("current");
@@ -501,11 +502,11 @@ public sealed class HandySyncSessionBoundaryTests
         controller.ReplaceHandyClient(currentClient);
         HandySyncTestSession.Ready(controller);
 
-        Assert.IsTrue(controller.IsCurrentPlaybackContext(currentSession, currentClient, host));
-        Assert.IsFalse(controller.IsCurrentPlaybackContext(staleSession, currentClient, host));
-        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, staleClient, host));
+        Assert.IsTrue(controller.IsCurrentPlaybackContext(currentSession, currentClient));
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(staleSession, currentClient));
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, staleClient));
         controller.BeginDisconnect();
-        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, currentClient, host));
+        Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, currentClient));
     }
 
     private static HandySyncSessionController CreateController() => new(
@@ -527,11 +528,4 @@ public sealed class HandySyncSessionBoundaryTests
         public void Log(string message) { LastLog = message; OnLog?.Invoke(message); }
     }
 
-    private sealed class TestPlaybackHost : IHandyPlaybackHost
-    {
-        public string? LastLog { get; private set; }
-        public void SetPlaybackPosition(double seconds) { }
-        public void SetPlaybackDuration(double seconds) { }
-        public void Log(string message) => LastLog = message;
-    }
 }

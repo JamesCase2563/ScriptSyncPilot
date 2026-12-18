@@ -285,13 +285,13 @@ public sealed class HandySyncScriptSafetyTests
         session.Mpv = mpv;
         var resume = newerWork switch
         {
-            "newer-script-seek" => session.HandleMpvPositionChangedAsync(host, mpv, 10),
-            "newer-script-sync" => session.SynchronizePlaybackAsync(host),
+            "newer-script-seek" => session.HandleMpvPositionChangedAsync(mpv, 10),
+            "newer-script-sync" => session.SynchronizePlaybackAsync(),
             _ => session.ResumeAfterScriptSetupAsync(client, session.ScriptVersion)
         };
         await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Task sync = Task.CompletedTask;
-        if (newerWork == "newer-sync") sync = session.SynchronizePlaybackAsync(host);
+        if (newerWork == "newer-sync") sync = session.SynchronizePlaybackAsync();
         else
         {
             session.SelectScript(Script(), "latest");
@@ -325,7 +325,6 @@ public sealed class HandySyncScriptSafetyTests
     private static HandySyncSessionController Create(Host host)
     {
         var session = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(), loadScript: _ => Script());
-        session.AttachPlaybackHost(host);
         return session;
     }
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -334,14 +333,12 @@ public sealed class HandySyncScriptSafetyTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost, IHandySyncSessionView
+    private sealed class Host : IHandySyncSessionHost, IHandySyncSessionView
     {
         public ConcurrentQueue<string> Logs { get; } = new();
         public List<HandySyncSessionViewState> States { get; } = [];
         public AppSettings Settings { get; } = new();
         public void Log(string message) => Logs.Enqueue(message);
-        public void SetPlaybackPosition(double seconds) { }
-        public void SetPlaybackDuration(double seconds) { }
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
         public void OnSessionLogMessage(string message) { }
     }

@@ -13,7 +13,7 @@ public sealed class HandySyncAdjustmentTests
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [TestMethod]
-    public async Task DifferentViewsSuppressOnlyTheirOwnAdjustedValues()
+    public void DifferentViewsSuppressOnlyTheirOwnAdjustedValues() => Task.Run(async () =>
     {
         using var fixture = new Fixture();
         using var first = fixture.Controller.AttachView(new View());
@@ -30,12 +30,12 @@ public sealed class HandySyncAdjustmentTests
         second.SetAdjusting(HandySyncSlider.Stroke, false);
         await fixture.Poll();
         Assert.AreEqual(20, fixture.Controller.State.Current.StrokeMinimumPercent);
-    }
+    }).GetAwaiter().GetResult();
 
     [DataTestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task EndingOneViewDoesNotEndAnotherViewsAdjustmentOfTheSameValue(bool stroke)
+    public void EndingOneViewDoesNotEndAnotherViewsAdjustmentOfTheSameValue(bool stroke) => Task.Run(async () =>
     {
         using var fixture = new Fixture();
         using var first = fixture.Controller.AttachView(new View());
@@ -49,13 +49,13 @@ public sealed class HandySyncAdjustmentTests
         second.SetAdjusting(slider, false);
         await fixture.Poll();
         Assert.AreEqual(stroke ? 20 : 250, stroke ? fixture.Controller.State.Current.StrokeMinimumPercent : fixture.Controller.State.Current.OffsetMilliseconds);
-    }
+    }).GetAwaiter().GetResult();
 
     [DataTestMethod]
     [DataRow("hide")]
     [DataRow("unregister")]
     [DataRow("dispose")]
-    public async Task CleanupClearsBothInputsAndOldRegistrationsCannotRearmThem(string cleanup)
+    public void CleanupClearsBothInputsAndOldRegistrationsCannotRearmThem(string cleanup) => Task.Run(async () =>
     {
         using var fixture = new Fixture();
         var view = new View();
@@ -85,10 +85,10 @@ public sealed class HandySyncAdjustmentTests
         replacement.SetAdjusting(HandySyncSlider.Offset, false);
         await fixture.Poll();
         Assert.AreEqual(400, fixture.Controller.State.Current.OffsetMilliseconds);
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
-    public async Task PollUsesAdjustmentNotificationsThatArriveWhileTheReadIsPending()
+    public void PollUsesAdjustmentNotificationsThatArriveWhileTheReadIsPending() => Task.Run(async () =>
     {
         using var fixture = new Fixture();
         using var registration = fixture.Controller.AttachView(new View());
@@ -104,7 +104,7 @@ public sealed class HandySyncAdjustmentTests
         registration.SetAdjusting(HandySyncSlider.Offset, false);
         await fixture.Poll();
         Assert.AreEqual(250, fixture.Controller.State.Current.OffsetMilliseconds);
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
     public void InputNotificationsAfterSessionDisposalAreIgnored()
@@ -186,7 +186,7 @@ public sealed class HandySyncAdjustmentTests
         var slider = Descendants(surface).OfType<DeviceSliderControl>().Single(control => control.IsRange == stroke);
         Mouse(slider, "OnMouseDown", stroke ? 0 : -1000);
         Assert.IsTrue(slider.IsBeingAdjusted);
-        controller.PollDeviceValuesAsync(fixture.Host).GetAwaiter().GetResult();
+        controller.PollDeviceValuesAsync().GetAwaiter().GetResult();
         Assert.AreEqual(stroke ? 0 : -1000, stroke ? controller.State.Current.StrokeMinimumPercent : controller.State.Current.OffsetMilliseconds);
         Assert.AreEqual(0, stroke ? controller.StrokeEditVersion : controller.OffsetEditVersion, "The stationary drag must not depend on a value-change event.");
 
@@ -197,7 +197,7 @@ public sealed class HandySyncAdjustmentTests
         else form.EnterMinimalMode();
 
         Assert.IsFalse(slider.IsBeingAdjusted);
-        controller.PollDeviceValuesAsync(fixture.Host).GetAwaiter().GetResult();
+        controller.PollDeviceValuesAsync().GetAwaiter().GetResult();
         Assert.AreEqual(stroke ? 20 : 250, stroke ? controller.State.Current.StrokeMinimumPercent : controller.State.Current.OffsetMilliseconds);
         if (cleanup == "hide")
         {
@@ -205,7 +205,7 @@ public sealed class HandySyncAdjustmentTests
             Assert.IsFalse(slider.IsBeingAdjusted, "A queued input for a hidden control must not restart a drag.");
             surface.Show();
             fixture.RemoteOffset = 400;
-            controller.PollDeviceValuesAsync(fixture.Host).GetAwaiter().GetResult();
+            controller.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Assert.AreEqual(400, controller.State.Current.OffsetMilliseconds, "Showing a view must not restore its old drag.");
         }
         Assert.IsTrue(fixture.Methods.All(method => method == HttpMethod.Get));
@@ -252,7 +252,7 @@ public sealed class HandySyncAdjustmentTests
             Controller.AcceptOffset(-1000, HandySyncValueHealth.Applied);
             Controller.AcceptStroke(0, 100, HandySyncValueHealth.Applied);
         }
-        public Task Poll() => Controller.PollDeviceValuesAsync(Host);
+        public Task Poll() => Controller.PollDeviceValuesAsync();
         public void Dispose() { _controller?.Dispose(); Client.Dispose(); }
     }
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
@@ -264,10 +264,12 @@ public sealed class HandySyncAdjustmentTests
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
         public void OnSessionLogMessage(string message) { }
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyDevicePollHost
+    private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
-        public void Log(string message) { }
-        public void ReportPollFailure(string endpoint, Exception error, int failureCount) => Assert.Fail(error.Message);
+        public void Log(string message)
+        {
+            if (message.StartsWith("Device value polling failed:", StringComparison.Ordinal)) Assert.Fail(message);
+        }
     }
 }

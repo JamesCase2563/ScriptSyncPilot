@@ -37,7 +37,7 @@ public sealed class HandySyncConnectionInputTests
         var host = new Host();
         using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException("No Handy client expected."));
         controller.SelectScript(new Funscript(), "selected");
-        await controller.AttachMpvAsync(host, pipe);
+        await controller.AttachMpvAsync(pipe);
         Assert.AreEqual("mpv attach failed; see log", controller.State.Current.Status);
         Assert.AreEqual("Could not attach to mpv; check that it is running and the configured IPC pipe is available.", host.Messages.Single());
         Assert.IsNull(controller.Mpv);
@@ -181,12 +181,10 @@ public sealed class HandySyncConnectionInputTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") };
         }
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
+    private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new() { ConnectionKey = "synthetic-saved-key", MpvIpcPipe = "synthetic-saved-pipe" };
         public List<string> Messages { get; } = [];
         public void Log(string message) => Messages.Add(message);
-        public void SetPlaybackPosition(double seconds) { }
-        public void SetPlaybackDuration(double seconds) { }
     }
 }

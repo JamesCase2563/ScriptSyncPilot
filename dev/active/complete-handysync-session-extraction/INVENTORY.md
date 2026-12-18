@@ -54,7 +54,7 @@ Entry paths to these consumers: MainForm.ConnectHandyAsync → TryCreateHandyCli
 
 ### IHandyPlaybackHost
 
-Definition: [IHandyPlaybackHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyPlaybackHost.cs). MainForm implementation: lines 242–301.
+Historical definition: IHandyPlaybackHost.cs (removed in M5.3). MainForm implementation: lines 242–301.
 
 | Member(s) | Production consumer and effect |
 | --- | --- |
@@ -74,7 +74,7 @@ AttachPlaybackHost stores MainForm and hooks SyncTimer.Tick once. Controller no-
 
 ### IHandyDevicePollHost
 
-Definition: [IHandyDevicePollHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDevicePollHost.cs). MainForm implementation: lines 132–187.
+Historical definition: IHandyDevicePollHost.cs (removed in M5.2). MainForm implementation: lines 132–187.
 
 | Member(s) | Production consumer and effect |
 | --- | --- |
@@ -277,3 +277,21 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Removed the error-reporting tests' method-name shim for the deleted MainForm.ConnectHandyAsync; connection cases call the session command directly. Migrated the callback-order test to the shared session logger and strengthened its assertion inside the diagnostic callback. No fake workflow or connection-host compatibility adapter remains.
 - Retained contracts have real callers: IHandyDevicePollHost (poll/temperature diagnostics), IHandyDisconnectHost (teardown/shutdown error diagnostics), IHandyPlaybackHost (active timing/stop/render observations, M5), and IHandyShutdownHost (pending/failure diagnostics, M6).
 - Five async value-health tests run on worker threads to avoid inheriting a UI fixture's synchronization context. Their assertions are preserved. No new cases or test-count reduction was needed.
+
+
+## M5.2 polling/write boundary audit - 2026-12-17
+
+- M2 already moved accepted offset/stroke values, device preferences, value health, physical bounds and temperature into session commits and immutable snapshots. Both forms render those facts; polling and write confirmation have no form mutation callbacks.
+- Deleted the remaining diagnostic-only IHandyDevicePollHost and both test adapters. PollDeviceValuesAsync() and UpdateTemperatureAsync(client) now use the shared session logger. First-failure streak suppression and temperature-transition reporting retain their existing text/policy.
+- DevicePollTimer.Tick is wired once in the session constructor. MainForm.Activated remains a refresh input that invokes the hostless session command; neither the hidden MainForm nor a form handle owns timer workflow wiring.
+- Poll admission captures its client and busy flag on the session dispatcher. Failure counters, recovery-pending flags, health and temperature unavailability commit together with current-client/lifecycle rejection before diagnostics. Successful adoption and debounced write confirmation retain existing version/adjustment/cancellation checks and commit values/settings/health before observers.
+- DeviceControlPollingTests, HandySyncAdjustmentTests and HandySyncValueHealthTests use the hostless poll/temperature signatures. Four async adjustment methods run on worker threads to avoid inheriting WinForms synchronization contexts; case counts/assertions are preserved. New absent/queued-view, timer-only and both-form rendering cases are recorded in VERIFICATION.md.
+
+
+## M5.3 migrated host/compatibility audit - 2026-12-17
+
+- Deleted IHandyPlaybackHost, MainForm's implementation, the standalone TestPlaybackHost, all fake presentation members and AttachPlaybackHost registration. Position/duration are session-owned snapshot facts; MainForm only renders them. The obsolete PostToView/UpdatePlaybackView callback bridge and its callback-only test expectations are removed; registration, ordering, disposal and stale-player coverage now exercise snapshots.
+- Removed host-bearing playback/attachment/transport/context/failure signatures and their forwarding overloads. Setup resumes, timer ticks, both views and direct tests invoke the same session implementation. Shutdown no longer takes a playback host just to clear presentation; clearing the current player resets observation state.
+- The session constructor wires SyncTimer once, independent of any host/view. Device polling/connection hosts were removed in earlier milestones; IHandySyncSessionHost retains Settings/Log. IHandyDisconnectHost and IHandyShutdownHost still have active teardown diagnostics/failure-order tests; save/close and diagnostic composition remain M6 work.
+- Made ScheduleOffsetWrite/ScheduleStrokeWrite private and migrated direct tests to SetOffset/SetStrokeRange. Removed the unused paused notification argument, detach's unused stop bypass, duplicate attachment-clear calls and an unused transport-completion local.
+- Source audit: exactly one _playbackCommandGeneration declaration, incremented by seek-resync, synchronization and play/stop; post-connection/replacement resumes enter the same play/stop handler with captured client/revision. The separate _playbackTransitionGeneration is solely an attach/detach lifecycle guard; script-load generation protects parse/selection ordering. Neither form has a playback implementation or command counter.

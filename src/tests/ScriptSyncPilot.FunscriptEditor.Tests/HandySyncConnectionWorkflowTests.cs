@@ -52,7 +52,7 @@ public sealed class HandySyncConnectionWorkflowTests
             MpvSession? attached = null;
             if (order == "attach-first")
             {
-                Complete(session.AttachMpvAsync(host, pipe));
+                Complete(session.AttachMpvAsync(pipe));
                 attached = session.Mpv;
                 Assert.IsNotNull(attached);
                 Assert.IsNull(session.Handy);
@@ -80,7 +80,7 @@ public sealed class HandySyncConnectionWorkflowTests
                     Assert.IsTrue(session.PlaybackReady);
                     Assert.IsTrue(session.State.Current.CanAttach);
                 }
-                Complete(session.AttachMpvAsync(host, pipe));
+                Complete(session.AttachMpvAsync(pipe));
                 attached = session.Mpv;
             }
             release.TrySetResult();
@@ -105,7 +105,7 @@ public sealed class HandySyncConnectionWorkflowTests
             Assert.IsTrue(session.State.Current.CanTogglePlayback);
             Assert.IsTrue(session.State.Current.CanConnect);
             Assert.IsTrue(server.IsConnected);
-            Complete(session.DetachMpvAsync(host));
+            Complete(session.DetachMpvAsync());
             Assert.IsFalse(session.State.Current.IsAttached);
             Assert.IsNull(session.Mpv);
         }
@@ -482,10 +482,8 @@ public sealed class HandySyncConnectionWorkflowTests
             base.Dispose(disposing);
         }
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
+    private sealed class Host : IHandySyncSessionHost
     {
-        public void SetPlaybackPosition(double seconds) { }
-        public void SetPlaybackDuration(double seconds) { }
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();
         public Action<string>? OnLog { get; set; }

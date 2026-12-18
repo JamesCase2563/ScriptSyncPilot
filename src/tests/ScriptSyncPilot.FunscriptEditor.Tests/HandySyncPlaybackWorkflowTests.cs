@@ -15,6 +15,31 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class HandySyncPlaybackWorkflowTests
 {
     [STATestMethod]
+    public void SessionSyncTimerUsesTheSharedPlaybackPathWithoutAHostOrView()
+    {
+        var host = new Host();
+        using var controller = Create(host);
+        using var transport = new Transport();
+        using var client = new HandyApiClient("synthetic", transport, new Uri("https://example.invalid/api/"));
+        using var player = new MpvSession();
+        typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(player, false);
+        typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(player, 1d);
+        typeof(MpvSession).GetProperty(nameof(MpvSession.PositionSeconds))!.SetValue(player, 12.345);
+        controller.Mpv = player;
+        controller.ReplaceHandyClient(client);
+        HandySyncTestSession.Ready(controller);
+        controller.SyncTimer.Interval = 10;
+        controller.SyncTimer.Start();
+        PumpUntil(() => transport.Requests.Any(request => request.Path.EndsWith("/synctime")));
+        controller.SyncTimer.Stop();
+        var request = transport.Requests.First(request => request.Path.EndsWith("/synctime"));
+        using var body = JsonDocument.Parse(request.Body!);
+        Assert.AreEqual(12345L, body.RootElement.GetProperty("current_time").GetInt64());
+        Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
+        Assert.IsTrue(controller.PlaybackReady);
+    }
+
+    [STATestMethod]
     public void SessionHandlesPlayerEventsSeeksClockAndDisconnectWithoutAForm()
     {
         var pipeName = $"ssp-playback-workflow-{Guid.NewGuid():N}";
@@ -27,7 +52,7 @@ public sealed class HandySyncPlaybackWorkflowTests
         using var controller = Create(host);
         controller.SelectScript(new Funscript(), "selected");
         var connected = pipe.WaitForConnectionAsync(timeout.Token);
-        var attach = controller.AttachMpvAsync(host, pipeName);
+        var attach = controller.AttachMpvAsync(pipeName);
         Complete(connected);
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         using var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
@@ -39,10 +64,9 @@ public sealed class HandySyncPlaybackWorkflowTests
         Complete(attach);
         Complete(Observe("duration", 120d));
         Complete(Observe("time-pos", 12.345));
-        Complete(host.Duration.Task);
-        Complete(host.Position.Task);
-        Assert.AreEqual(120d, host.Duration.Task.Result);
-        Assert.AreEqual(12.345, host.Position.Task.Result);
+        PumpUntil(() => controller.State.Current.PlaybackDurationSeconds == 120d && controller.State.Current.PlaybackPositionSeconds == 12.345);
+        Assert.AreEqual(120d, controller.State.Current.PlaybackDurationSeconds);
+        Assert.AreEqual(12.345, controller.State.Current.PlaybackPositionSeconds);
         Assert.IsTrue(controller.State.Current.IsAttached);
         Assert.IsNull(controller.Handy, "Waveform observations must work without a device.");
 
@@ -65,7 +89,7 @@ public sealed class HandySyncPlaybackWorkflowTests
         PumpUntil(() => host.Logs.Contains("Playback paused; device stopped."));
         Complete(Observe("pause", false));
         PumpUntil(() => host.Logs.Contains("Playback resumed; device started."));
-        Complete(controller.SynchronizePlaybackAsync(host));
+        Complete(controller.SynchronizePlaybackAsync());
         var after = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + controller.ClockOffsetMs;
         foreach (var request in transport.Requests.Where(request => request.Path.EndsWith("/play") || request.Path.EndsWith("/synctime")))
         {
@@ -84,7 +108,7 @@ public sealed class HandySyncPlaybackWorkflowTests
         PumpUntil(() => controller.Mpv is null && controller.State.Current.CanAttach);
         Assert.IsFalse(controller.State.Current.IsAttached);
         Assert.IsTrue(controller.PlaybackReady, "Detach must retain a correctly installed device script.");
-        Assert.AreEqual(0d, host.LastDuration);
+        Assert.AreEqual(0d, controller.State.Current.PlaybackDurationSeconds);
         Assert.AreEqual(2, transport.Requests.Count(request => request.Path.EndsWith("/stop")),
             "The session must stop the device on speed confirmation and again on player disconnect.");
         Assert.IsFalse(transport.Requests.Any(request => request.Path.EndsWith("/setup")), "Cached installation must not repeat setup.");
@@ -146,15 +170,10 @@ public sealed class HandySyncPlaybackWorkflowTests
         Assert.IsTrue(condition(), "Timed out waiting for the controlled player scenario.");
     }
 
-    private sealed class Host : IHandySyncSessionHost, IHandyPlaybackHost
+    private sealed class Host : IHandySyncSessionHost
     {
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();
-        public TaskCompletionSource<double> Duration { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<double> Position { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public double LastDuration { get; private set; }
-        public void SetPlaybackPosition(double seconds) => Position.TrySetResult(seconds);
-        public void SetPlaybackDuration(double seconds) { LastDuration = seconds; Duration.TrySetResult(seconds); }
         public void Log(string message) => Logs.Enqueue(message);
     }
 

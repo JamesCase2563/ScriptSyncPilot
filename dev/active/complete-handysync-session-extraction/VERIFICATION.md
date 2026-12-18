@@ -2,7 +2,7 @@
 
 Updated: 2026-12-17. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M4 and M5.1 complete. The M5.1 playback workflow results are recorded below; M5.2–M5.5 and M6–M7 remain pending.
+Current milestone: M1–M4 and M5.1–M5.3 complete. The M5.3 host/compatibility cleanup results are recorded below; M5.4–M5.5 and M6–M7 remain pending.
 
 ## Pre-change baseline
 
@@ -761,3 +761,92 @@ git diff --cached --check
 Intermediate test-harness results: the initial new IPC case timed out awaiting attachment before draining the fake player's command pipe; the next attempt hung at the same ordering problem for seek and was stopped by 30-second hang diagnostics. The final harness drains IPC writes concurrently and uses an STA message pump for session timers. A subsequent run exposed double disposal of a leave-open writer after its pipe closed; giving the writer pipe ownership fixed cleanup. These harness corrections required no production workaround. The final 39-case and 183-case selections and both full suites passed. Reports remain local under Git-ignored `artifacts/issue-86-playback-workflow/`.
 
 No real mpv or physical Handy trial was performed. M5.1 is complete; M5.2-M5.5 and M6-M7 remain pending.
+
+
+## M5.2 - Polling/write commits and snapshot rendering (2026-12-17)
+
+Starting commit: `3fc14bb` (`Refactor HandySync session management and playback workflow`), with a clean working tree.
+
+Audit confirmed that M2 already moved accepted offset/stroke values, in-memory device preferences, value health, physical bounds and temperature into session commits and snapshots. Debounced write completion/failure commits these facts before diagnostics. Both forms render snapshot values with silent control setters; their input handlers translate user changes into session commands. No polling/write form mutation callback remained to migrate.
+
+Removed the residual diagnostic-only IHandyDevicePollHost and its MainForm/test implementations. PollDeviceValuesAsync() and UpdateTemperatureAsync(client) now use session dependencies directly. The session constructor wires DevicePollTimer.Tick once; MainForm activation remains only an explicit refresh input. First-failure streak suppression and temperature-transition messages keep their existing behavior. Poll admission captures the client and busy state through the dispatcher. Failure counters, pending recovery flags, affected health and temperature unavailability now commit together under current-client/lifecycle checks before diagnostic reporting. Existing gate ownership, adjustment/edit-version guards, debounce and cancellation behavior are retained.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Polling works without presentation and commits health before reporting | Six new `PollFailureAndRecoveryCommitWithoutPresentation` cases cover offset, stroke and temperature failures with no view or queued snapshot delivery. They verify first-failure-only logging, failure counters, unknown/temperature-unavailable state, unchanged-value recovery, committed preferences, released gate/busy state and GET-only behavior after draining presentation. |
+| Write confirmation/failure precedes rendering | Two new `StrokeWriteCommitsConfirmationAndPhysicalBoundsBeforeQueuedRendering` cases verify accepted values/preferences, Applied or NotConfirmed health and success-only physical bounds inside diagnostics before any snapshot is delivered. Draining queued snapshots performs no extra write. Existing offset confirmation/failure cases retain the corresponding coverage. |
+| Timer workflow belongs to session | New `SessionPollTimerRunsWithoutAFormOrRegisteredView` starts the real session timer with an STA message pump and fake HTTP only. It adopts the remote offset/preferences/health without a form, view registration or external tick wiring. |
+| Both forms only render polled values | Two new `PolledValuesRenderInBothFormsWithoutSchedulingWrites` cases keep the main or minimal view active, invoke the hostless poll command, and verify both surfaces display accepted offset/stroke snapshots. Edit versions stay zero, no pending write source is created and no device writes occur. |
+| Preserve existing ordering/health/control behavior | Migrated DeviceControlPollingTests, HandySyncAdjustmentTests and HandySyncValueHealthTests retain stale-client rejection, overlap/busy-gate handling, adjustment cleanup, pending unknown recovery, debounce/cancellation, unsupported/no-slider behavior, temperature policy, external adoption and write-failure coverage. Existing MinimalForm/device-slider cases retain shared-session input/render wiring. |
+
+New and strengthened coverage is in [HandySyncValueHealthTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncValueHealthTests.cs) and [MinimalFormTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/MinimalFormTests.cs). The [inventory](INVENTORY.md) and permanent [architecture](../../HandySync/ARCHITECTURE.md) describe the resulting boundary. Playback presentation and close/settings responsibilities remain under the later M5/M6 tasks.
+
+| Check | Actual result |
+| --- | --- |
+| Final polling/adjustment/health/device-slider/minimal-form selection | 134 passed; 0 failed/skipped; 14 s |
+| Solution build | Passed; 0 warnings, 0 errors; 1.41 s |
+| Complete application suite | 522 passed; 0 failed/skipped; 23 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 622 passed; 0 failed/skipped |
+| Removed-host/signature/timer ownership audit, working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncValueHealthTests|FullyQualifiedName~HandySyncAdjustmentTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m5-2-focused-final.trx" --results-directory artifacts/issue-86-polling-snapshots
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-polling-snapshots
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-polling-snapshots
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: the first combined selection passed 76 cases before hang diagnostics stopped the existing `PollUsesAdjustmentNotificationsThatArriveWhileTheReadIsPending` case after it inherited a WinForms synchronization context from preceding UI tests. The four headless async adjustment methods now run on worker threads, preserving all cases/assertions and their unexpected-poll-failure assertion through the shared logger. The same selection then passed 132 cases; adding the two explicit both-form polling/rendering cases produced the final 134-case pass. Both complete suites passed on their first run. Reports remain local under Git-ignored `artifacts/issue-86-polling-snapshots/`.
+
+No real mpv or physical Handy trial was performed. M5.2 is complete; M5.3-M5.5 and M6-M7 remain pending.
+
+
+## M5.3 - Remove migrated playback hosts and compatibility paths (2026-12-17)
+
+Starting commit: `3fc14bb` (`Refactor HandySync session management and playback workflow`), with the verified M5.2 changes already present in the working tree. Those changes are retained.
+
+Deleted IHandyPlaybackHost, its form/fake implementations, playback-host registration and all host-bearing playback signatures/forwarding overloads. Commands, notifications, setup resumes and error/context checks use the session's shared dependencies directly. Shutdown no longer accepts a playback host solely to clear the waveform. SyncTimer is wired once in the session constructor instead of waiting for form registration. All playback diagnostics use the existing session logger.
+
+PlaybackPositionSeconds and PlaybackDurationSeconds are immutable snapshot facts. Session commits reject obsolete/closing players before changing them; replacing/detaching a player resets them. MainForm renders them through its existing registration/revision channel. The old PostToView/UpdatePlaybackView callback bridge is removed. MainForm applies playhead changes only when the observed position changes, preserving local seek-cursor presentation on status/slider snapshots and the existing waveform-reset behavior. Drawing and this rendering detail remain in the view.
+
+Made write schedulers private and migrated direct tests to SetOffset/SetStrokeRange. Removed the unused pause-observation argument and test-only detach stop bypass, plus duplicate attachment-clear calls and an unused transport local. There is one _playbackCommandGeneration declaration, shared by seek-resync, play/stop, sync and guarded setup resumes. The distinct _playbackTransitionGeneration only protects attach/detach; script-load generation protects parsing/selection. Neither form has a playback implementation or command counter.
+
+IHandySyncSessionHost still supplies composition Settings/Log. IHandyDisconnectHost and IHandyShutdownHost retain active diagnostics and error-order tests; settings/close/diagnostic composition remains M6 work. Their remaining callbacks do not establish playback/device state. The [inventory](INVENTORY.md) and permanent [architecture](../../HandySync/ARCHITECTURE.md) document the resulting boundary.
+
+| Verification | Executed evidence |
+| --- | --- |
+| Playback facts commit independently of presentation and reject replaced players | Two new `PlaybackSnapshotsCommitBeforeDeliveryAndRejectReplacedPlayerObservations` cases verify position/duration before any queued delivery, strict snapshot revision order, reset on replacement, stale observation rejection and deferred stale disconnect rejection. |
+| Hostless periodic synchronization | New `SessionSyncTimerUsesTheSharedPlaybackPathWithoutAHostOrView` exercises the real session timer without a form/view or playback-host registration and verifies the HSSP synctime request, milliseconds and released gate. |
+| Existing workflow/lifecycle/ordering/privacy coverage | Migrated all production and test callers to hostless signatures. Existing real named-pipe, unsupported-rate, late timeout/failure, script-replacement resume, detach restoration, pending stop/shutdown, both-form and shortcut cases pass. Stale restoration tests compare logs before/after completion now that diagnostics share one logger. |
+| Snapshot registration and rendering | Registration replacement/disposal tests retain their snapshot assertions; obsolete callback-bridge assertions are removed. Existing waveform tests verify unchanged observations do not reset local cursors, and existing player-replacement tests verify stale queued events cannot overwrite current rendering. |
+
+New coverage is in [HandySyncDispatchTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncDispatchTests.cs) and [HandySyncPlaybackWorkflowTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncPlaybackWorkflowTests.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Final focused dispatch/playback/boundary/script-safety/waveform/privacy/stale-event/polling/slider/connection/input/ordering/speed/minimal/timeout selection | 265 passed; 0 failed/skipped; 16 s |
+| Final solution build | Passed; 0 warnings, 0 errors; 0.59 s |
+| Complete application suite, final rendering | 525 passed; 0 failed/skipped; 22 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 625 passed; 0 failed/skipped |
+| Removed-host/overload/callback/counter/timer audit; working/staged whitespace; changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySyncPlaybackWorkflowTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandySyncWaveformSnapshotTests|FullyQualifiedName~HandySyncErrorReportingTests|FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~DeviceSliderControlTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncConnectionInputTests|FullyQualifiedName~HandyScriptSetupOrderingTests|FullyQualifiedName~PlaybackSpeedCommandTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~HandyApiTimeoutTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m5-3-focused-final.trx" --results-directory artifacts/issue-86-playback-host-removal
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-playback-host-removal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-playback-host-removal
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: the first focused run passed 238 cases and failed two stale-restoration assertions that assumed the removed playback host had a separate logger. Comparing the shared log before/after stale completion preserves the intended rejection check. The expanded 260-case selection then passed. The first full application run passed 524 cases and exposed a waveform regression: unrelated snapshots reset a local cursor because the same observed position was reapplied. Rendering only changed observations fixed it; the final 265-case selection and all 525 application tests passed. Common passed on its first run; its code did not change. Reports remain local under Git-ignored `artifacts/issue-86-playback-host-removal/`.
+
+No real mpv or physical Handy trial was performed. M5.3 is complete; M5.4-M5.5 and M6-M7 remain pending.

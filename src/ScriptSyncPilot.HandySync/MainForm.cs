@@ -11,7 +11,7 @@ namespace ScriptSyncPilot.HandySync;
 /// independent: the session runs and the waveform tracks playback with no
 /// device present, and a Handy can be connected or dropped mid-session.
 /// </summary>
-public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDevicePollHost, IHandyDisconnectHost, IHandyPlaybackHost, IHandyShutdownHost
+public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionView, IHandyDisconnectHost, IHandyShutdownHost
 {
     private static readonly TimeSpan DisconnectDrainTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DisconnectStopWaitTimeout = TimeSpan.FromSeconds(2);
@@ -62,6 +62,7 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     private HandySyncSessionController? _sessionController;
     private readonly IHandySyncSessionDispatcher? _ownedSessionDispatcher;
     private long _renderedRevision = -1;
+    private double _renderedPlaybackPositionSeconds = double.NaN;
     private readonly HandySyncSliderInputs? _sliderInputs;
 
     public MainForm() : this(AppSettings.Load(), key => new HandyApiClient(key)) { }
@@ -84,6 +85,12 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _status.Text = state.Status;
         if (state.HasScript) _scriptPathBox.Text = state.ScriptPath;
         _waveform.SetWaveform(state.Waveform);
+        _waveform.SetMediaDuration(state.PlaybackDurationSeconds);
+        if (!_renderedPlaybackPositionSeconds.Equals(state.PlaybackPositionSeconds))
+        {
+            _renderedPlaybackPositionSeconds = state.PlaybackPositionSeconds;
+            _waveform.SetPlayhead(state.PlaybackPositionSeconds);
+        }
         _connectButton.Enabled = state.CanConnect;
         _disconnectButton.Enabled = state.CanDisconnect;
         _attachMpvButton.Enabled = state.CanAttach;
@@ -112,12 +119,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     }
 
     void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
-    void IHandyDevicePollHost.ReportPollFailure(string endpoint, Exception error, int failureCount)
-    {
-        if (failureCount == 1) Log($"Device value polling failed: {endpoint}: {error.Message}");
-    }
-    void IHandyDevicePollHost.Log(string message) => Log(message);
-
     internal string ConnectionKeyInput => _connectionKeyBox.Text;
 
     void IHandyDisconnectHost.ReportDisconnectFailure(Exception error) => SessionController.ReportDeviceStopFailure(error);
@@ -125,19 +126,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
     void IHandyShutdownHost.ReportShutdownFailure(Exception error) => Log($"Shutdown cleanup failed: {error.Message}");
 
     internal string MpvPipeInput => _mpvPipeBox.Text;
-    void IHandyPlaybackHost.SetPlaybackPosition(double seconds) => UpdatePlaybackView(() => _waveform.SetPlayhead(seconds));
-    void IHandyPlaybackHost.SetPlaybackDuration(double seconds) => UpdatePlaybackView(() => _waveform.SetMediaDuration(seconds));
-    void IHandyPlaybackHost.Log(string message) => Log(message);
-
-    private void UpdatePlaybackView(Action update)
-    {
-        var session = SessionController.Mpv;
-        SessionController.PostToView(this, () =>
-        {
-            if (ReferenceEquals(SessionController.Mpv, session)) update();
-        });
-    }
-
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (keyData == (Keys.Control | Keys.Shift | Keys.M))
@@ -232,7 +220,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         _sessionController.AcceptOffset(_settings.DeviceOffsetMs);
         _sessionController.AcceptStroke(_settings.StrokeMinPercent, _settings.StrokeMaxPercent);
         _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
-        _sessionController.AttachPlaybackHost((IHandyPlaybackHost)this);
         _waveform.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -337,16 +324,15 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
         Shown += (_, _) => FunscriptFileDrop.Attach(this, OpenDroppedScript, () => !_isClosing && !IsDisposed);
 
         _attachMpvButton.Click += async (_, _) => await SessionController.AttachMpvAsync(MpvPipeInput);
-        _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync((IHandyPlaybackHost)this);
-        _playVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync((IHandyPlaybackHost)this, false);
-        _pauseVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync((IHandyPlaybackHost)this, true);
+        _detachMpvButton.Click += async (_, _) => await SessionController.DetachMpvAsync();
+        _playVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(false);
+        _pauseVideoButton.Click += async (_, _) => await SessionController.SetVideoPausedAsync(true);
         _connectButton.Click += async (_, _) => await SessionController.ConnectHandyAsync(ConnectionKeyInput);
         _disconnectButton.Click += async (_, _) => await SessionController.DisconnectHandyAsync();
         _waveform.SeekRequested += OnWaveformSeekRequested;
         _offsetSlider.ValuesChanged += (_, _) => SessionController.SetOffset(_offsetSlider.LowerValue);
         _strokeSlider.ValuesChanged += (_, _) => SessionController.SetStrokeRange(_strokeSlider.LowerValue, _strokeSlider.UpperValue);
-        SessionController.DevicePollTimer.Tick += async (_, _) => await SessionController.PollDeviceValuesAsync(this);
-        Activated += async (_, _) => await SessionController.PollDeviceValuesAsync(this);
+        Activated += async (_, _) => await SessionController.PollDeviceValuesAsync();
 
         FormClosing += async (_, e) =>
         {
@@ -386,7 +372,6 @@ public sealed class MainForm : Form, IHandySyncSessionHost, IHandySyncSessionVie
             {
                 await SessionController.ShutdownAsync(
                     (IHandyShutdownHost)this,
-                    (IHandyPlaybackHost)this,
                     (IHandyDisconnectHost)this,
                     ShutdownSessionTransitionTimeout,
                     _disconnectDrainTimeout,

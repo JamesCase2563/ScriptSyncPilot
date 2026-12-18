@@ -83,7 +83,7 @@ public sealed class HandySyncErrorReportingTests
         form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form, form.MpvPipeInput));
+        PumpTask(form.SessionController.AttachMpvAsync(form.MpvPipeInput));
         Application.DoEvents();
 
         Assert.AreEqual("mpv attach failed; see log", GetField<Label>(form, "_status").Text);
@@ -157,7 +157,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        PumpTask(form.SessionController.SetVideoPausedAsync(form, paused));
+        PumpTask(form.SessionController.SetVideoPausedAsync(paused));
 
         var expectedMessage = $"Could not {action} mpv video; the player may have disconnected.";
         var log = GetField<TextBox>(form, "_log").Text;
@@ -196,7 +196,7 @@ public sealed class HandySyncErrorReportingTests
         form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form, form.MpvPipeInput));
+        PumpTask(form.SessionController.AttachMpvAsync(form.MpvPipeInput));
         connection.GetAwaiter().GetResult();
         Assert.IsTrue(form.SessionController.State.Current.IsAttached);
 
@@ -205,7 +205,7 @@ public sealed class HandySyncErrorReportingTests
         try
         {
             server.Dispose();
-            PumpTask(form.SessionController.SetVideoPausedAsync(form, false));
+            PumpTask(form.SessionController.SetVideoPausedAsync(false));
         }
         finally
         {

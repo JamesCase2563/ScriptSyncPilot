@@ -33,13 +33,13 @@ public sealed class PlaybackSpeedCommandTests
 
         form.SessionController.Mpv = session;
         form.SessionController.SetAttachmentObserved(true);
-        form.SessionController.HandleMpvPauseChangedAsync(form, session, session.IsPaused).GetAwaiter().GetResult();
+        form.SessionController.HandleMpvPauseChangedAsync(session).GetAwaiter().GetResult();
         Assert.IsTrue(detach.Enabled);
         Assert.IsTrue(play.Enabled);
         Assert.IsFalse(pause.Enabled);
 
         Observe(session, "pause", "false");
-        form.SessionController.HandleMpvPauseChangedAsync(form, session, session.IsPaused).GetAwaiter().GetResult();
+        form.SessionController.HandleMpvPauseChangedAsync(session).GetAwaiter().GetResult();
         Assert.IsFalse(play.Enabled);
         Assert.IsTrue(pause.Enabled);
     }
@@ -76,7 +76,7 @@ public sealed class PlaybackSpeedCommandTests
         _ = form.Handle;
 
         Observe(session, "pause", "false");
-        form.SessionController.HandleMpvPauseChangedAsync(form, session, false).GetAwaiter().GetResult();
+        form.SessionController.HandleMpvPauseChangedAsync(session).GetAwaiter().GetResult();
         Assert.AreEqual("hssp/stop", handler.Paths.Last());
 
         foreach (var rate in new[] { "0.5", "2", "3" })
@@ -85,8 +85,8 @@ public sealed class PlaybackSpeedCommandTests
             InvokeHandySpeedUpdate(form, session);
             Assert.AreEqual("hssp/stop", handler.Paths.Last());
             var count = handler.Paths.Count;
-            form.SessionController.HandleMpvPositionChangedAsync(form, session, 10.0).GetAwaiter().GetResult();
-            form.SessionController.SynchronizePlaybackAsync(form).GetAwaiter().GetResult();
+            form.SessionController.HandleMpvPositionChangedAsync(session, 10.0).GetAwaiter().GetResult();
+            form.SessionController.SynchronizePlaybackAsync().GetAwaiter().GetResult();
             Assert.AreEqual(count, handler.Paths.Count);
         }
 
@@ -129,7 +129,7 @@ public sealed class PlaybackSpeedCommandTests
         Observe(session, "speed", "1");
         var gate = form.SessionController.DeviceCommandGate;
         gate.Wait();
-        var seek = form.SessionController.HandleMpvPositionChangedAsync(form, session, 100.0);
+        var seek = form.SessionController.HandleMpvPositionChangedAsync(session, 100.0);
         Assert.IsFalse(seek.IsCompleted);
         Observe(session, "speed", "0.5");
         gate.Release();
@@ -159,7 +159,7 @@ public sealed class PlaybackSpeedCommandTests
 
     private static void InvokeHandySpeedUpdate(HandyForm form, MpvSession session)
     {
-        form.SessionController.HandleMpvSpeedChangedAsync(form, session).GetAwaiter().GetResult();
+        form.SessionController.HandleMpvSpeedChangedAsync(session).GetAwaiter().GetResult();
         Application.DoEvents();
     }
 

@@ -271,9 +271,9 @@ public sealed class DeviceSliderControlTests
         var slider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
 
         slider.SetValues(10, 90);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
         slider.SetValues(25, 75);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
 
         var wait = Stopwatch.StartNew();
         while (handler.WriteCount == 0 && wait.Elapsed < TimeSpan.FromSeconds(3))

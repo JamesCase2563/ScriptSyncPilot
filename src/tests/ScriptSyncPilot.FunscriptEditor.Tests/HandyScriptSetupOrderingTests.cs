@@ -68,7 +68,7 @@ public sealed class HandyScriptSetupOrderingTests
             var resume = workflow == "script-replacement"
                 ? form.SessionController.LoadScript(scriptPath)!.SetupCompletion : form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput);
             PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
-            var sync = form.SessionController.SynchronizePlaybackAsync(form);
+            var sync = form.SessionController.SynchronizePlaybackAsync();
             Assert.IsFalse(sync.IsCompleted, "The newer controller command must queue behind the workflow resume.");
             releasePlay.TrySetResult();
             PumpUntil(() => resume.IsCompleted && sync.IsCompleted, TimeSpan.FromSeconds(3));

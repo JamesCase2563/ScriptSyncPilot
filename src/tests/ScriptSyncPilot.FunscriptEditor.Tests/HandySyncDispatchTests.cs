@@ -9,6 +9,42 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class HandySyncDispatchTests
 {
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PlaybackSnapshotsCommitBeforeDeliveryAndRejectReplacedPlayerObservations(bool replacePlayer)
+    {
+        var context = new QueuedContext();
+        using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
+        using var controller = CreateController(dispatcher);
+        using var original = new MpvSession();
+        using var replacement = new MpvSession();
+        var view = new RecordingView();
+        controller.AttachView(view);
+        controller.Mpv = original;
+        controller.SetAttachmentObserved(true);
+        controller.HandleMpvPositionChangedAsync(original, 42).GetAwaiter().GetResult();
+        controller.OnMpvDurationChanged(original, 120);
+        Assert.AreEqual(42d, controller.State.Current.PlaybackPositionSeconds);
+        Assert.AreEqual(120d, controller.State.Current.PlaybackDurationSeconds);
+        Assert.AreEqual(0, view.States.Count);
+        if (replacePlayer)
+        {
+            controller.Mpv = replacement;
+            var revision = controller.State.Current.Revision;
+            controller.HandleMpvPositionChangedAsync(original, 99).GetAwaiter().GetResult();
+            controller.OnMpvDurationChanged(original, 240);
+            controller.OnMpvDisconnected(original);
+            Assert.AreEqual(revision, controller.State.Current.Revision);
+        }
+        context.Drain();
+        Assert.AreSame(replacePlayer ? replacement : original, controller.Mpv);
+        Assert.AreEqual(replacePlayer ? 0d : 42d, view.States[^1].PlaybackPositionSeconds);
+        Assert.AreEqual(replacePlayer ? 0d : 120d, view.States[^1].PlaybackDurationSeconds);
+        Assert.AreEqual(controller.State.Current, view.States[^1]);
+        AssertIncreasing(view.States);
+    }
+
     [TestMethod]
     public async Task WorkerCommitsCompleteWithoutPumpingAndSnapshotsArriveInRevisionOrder()
     {
@@ -67,22 +103,19 @@ public sealed class HandySyncDispatchTests
     }
 
     [TestMethod]
-    public void DetachAndReattachInvalidateOldRegistrationSnapshotsAndPostedCallbacks()
+    public void DetachAndReattachInvalidateOldRegistrationSnapshots()
     {
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
         using var controller = CreateController(dispatcher);
         var view = new RecordingView();
-        var callbacks = 0;
         controller.AttachView(view);
         controller.SetStatus("Before reattach");
-        controller.PostToView(view, () => callbacks++);
         controller.DetachView(view);
         controller.AttachView(view);
         controller.SetStatus("After reattach");
         context.Drain();
 
-        Assert.AreEqual(0, callbacks);
         CollectionAssert.AreEqual(new[] { "Before reattach", "After reattach" }, view.States.Select(state => state.Status).ToArray());
         AssertIncreasing(view.States);
         controller.DetachView(view);
@@ -114,9 +147,7 @@ public sealed class HandySyncDispatchTests
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
         var controller = CreateController(dispatcher);
         var view = new RecordingView();
-        var callbacks = 0;
         controller.AttachView(view);
-        controller.PostToView(view, () => callbacks++);
         controller.SetStatus("Pending");
         controller.Dispose();
         Assert.IsTrue(controller.DisposalCompleted.IsCompletedSuccessfully, "Disposal must not wait for notification delivery.");
@@ -125,7 +156,6 @@ public sealed class HandySyncDispatchTests
         Assert.AreEqual("Late cleanup commit", controller.State.Current.Status);
         Assert.IsTrue(controller.State.Current.IsClosing);
         context.Drain();
-        Assert.AreEqual(0, callbacks);
         Assert.AreEqual(0, view.States.Count);
     }
 

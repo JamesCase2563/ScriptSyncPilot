@@ -58,3 +58,11 @@ Reviewed the four commits after `348c0ae`, covering playback and mpv event owner
 **Findings:** No actionable correctness regressions found in this update. The earlier two findings remain fixed as recorded above.
 
 **Validation:** Solution build passed with 0 warnings/errors. The complete solution test run passed: 544 application tests and 100 Common tests (644 total; 0 failed/skipped). `git diff --check 348c0ae..HEAD` passed. No manual mpv or physical-device trial was performed.
+
+## M6 code/test update review (2026-12-19)
+
+Reviewed the six commits after `ba8df79`, covering settings preferences/persistence, close admission and retry, save-failure rollback, close during attachment/connection/replacement/writes/stop, composition ownership, host-contract removal, and final disposal.
+
+**Findings:** No actionable correctness regressions found in this update. The earlier findings remain fixed as recorded above.
+
+**Validation:** Solution build passed with 0 warnings/errors. M6-focused close/settings tests passed: 49 tests. The complete solution test run passed: 585 application tests and 100 Common tests (685 total; 0 failed/skipped). `git diff --check ba8df79..HEAD` passed. No manual mpv or physical-device trial was performed.

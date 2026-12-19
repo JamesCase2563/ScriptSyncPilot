@@ -175,12 +175,12 @@ public sealed class HandySyncCloseCommandTests
     }).GetAwaiter().GetResult();
 
     private static HandySyncSessionController Create(Host host, Action<AppSettings> save, bool canSave = true) =>
-        new(host, new(), _ => throw new AssertFailedException(),
+        new(host.Settings, host.Log, new(), _ => throw new AssertFailedException(),
             settingsPersistence: new(host.Settings, save), settingsCanBeSaved: canSave);
     private static HandySyncUiPreferences Preferences() => new(1, 2, true, SegmentSpeedScaleMode.FitToScript, 0, 400);
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static HandyApiClient Client(HttpMessageHandler handler) => new("synthetic", handler, new Uri("https://example.invalid/api/"));
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();

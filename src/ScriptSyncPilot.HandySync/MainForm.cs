@@ -62,7 +62,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
 
     internal bool IsMinimalMode => _minimalMode.IsMinimal;
     internal MinimalForm? MinimalView => _minimalForm;
-    internal HandySyncSessionState SessionState => SessionController.State;
     internal HandySyncSessionController SessionController =>
         _sessionController ?? throw new InvalidOperationException("The session controller is not initialized.");
 
@@ -108,7 +107,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
               $"speed {settings.MinimumSpeedMmPerSecond:F0}-{settings.MaximumSpeedMmPerSecond:F0} mm/s." : string.Empty);
     }
 
-    void IHandySyncSessionView.OnSessionLogMessage(string message) => Log(message);
     internal string ConnectionKeyInput => _connectionKeyBox.Text;
 
 
@@ -145,7 +143,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
         _minimalForm.Location = new Point(
             Math.Clamp(_minimalForm.Left, area.Left, Math.Max(area.Left, area.Right - _minimalForm.Width)),
             Math.Clamp(_minimalForm.Top, area.Top, Math.Max(area.Top, area.Bottom - _minimalForm.Height)));
-        SessionController.PublishViewState();
         Hide();
         _minimalForm.TopMost = true;
         _minimalForm.Show(this);
@@ -328,7 +325,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
             {
                 _minimalMode.Reset(out _);
             };
-            SessionController.PublishViewState();
         }
         catch
         {

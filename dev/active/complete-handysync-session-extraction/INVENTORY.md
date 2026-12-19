@@ -23,7 +23,7 @@ Tests have one no-MainForm controller factory in HandySyncSessionBoundaryTests.C
 
 ### IHandySyncSessionHost
 
-Definition: [IHandySyncSessionHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandySyncSessionHost.cs). MainForm implementation: lines 78–112. The controller retains this interface as Host from construction.
+Historical definition: IHandySyncSessionHost.cs (removed in M6.5). MainForm implementation: lines 78–112. The controller retains this interface as Host from construction.
 
 | Member(s) | Production consumer and effect |
 | --- | --- |
@@ -90,7 +90,7 @@ All members have active production callers in the controller. MainForm subscribe
 
 ### IHandyDisconnectHost and IHandyShutdownHost
 
-Definitions: [IHandyDisconnectHost.cs](../../../src/ScriptSyncPilot.HandySync/IHandyDisconnectHost.cs), historical IHandyShutdownHost.cs (removed in M6.2). MainForm implementations: lines 222–240.
+Definitions: historical IHandyDisconnectHost.cs (removed in M6.5), historical IHandyShutdownHost.cs (removed in M6.2). MainForm implementations: lines 222–240.
 
 | Contract/member | Production consumers |
 | --- | --- |
@@ -342,3 +342,12 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - MainForm.Dispose is the only production call site for application disposal; constructor failure also uses it. Removed the FormClosed session-disposal request and the form's owned-dispatcher field. Application.Dispose is idempotent and is the only application-level caller of Session.Dispose; the session remains responsible for retained-operation/gate/client/player finalization.
 - Session delivery is invalidated before view components are destroyed. MainForm now explicitly disposes its owned tooltip as well as compact view/input registrations. Borrowed dispatcher lifetime is preserved, and application DisposalCompleted exposes the session drain for verification without pumping.
 - Ten HandySyncApplicationTests cases cover unused composition, owned/borrowed disposal, single client/save resources across both views, constructor-failure cleanup, injected load/skip-save policy and deferred finalization after UI teardown. Results and the context-lifetime correction are recorded in VERIFICATION.md.
+
+
+## M6.5 final host/obsolete-helper audit - 2026-12-18
+
+- Removed IHandySyncSessionHost, IHandyDisconnectHost, the composition Host and SessionDisconnectHost forwarder. Session construction now receives settings and Action<string> logging directly; disconnect helpers take an Action<Exception> reporter. Production uses the same session stop diagnostic, while failure-order tests retain explicit throwing/observing callbacks.
+- Migrated every production/test constructor and reporting caller. Deleted unused no-op settings/logging fixture hosts and disconnect/reporter wrapper classes. Remaining recording fixtures hold settings and diagnostic observations; they implement no application host contract.
+- Removed DetachView in favor of registration-token disposal, redundant form PublishViewState calls, the unused MainForm.SessionState alias, PublishLog/OnSessionLogMessage broadcast surface, unused shutdown-result record and a dead timeout assignment. The snapshot view contract has one callback. Existing snapshot/registration/delivery/cleanup assertions remain.
+- Removed ValidateFirmwareAndGateAsync; firmware/diagnostic/gate tests call the same ReadFirmwareGateAsync operation as connection preparation, with its typed result. Removed an unused value-health fixture controller back-reference.
+- Three headless async dispatch methods now use worker-thread execution to avoid inheriting a WinForms synchronization context; all cases/assertions are preserved. Source audit confirms no IHandy*Host, SessionDisconnectHost, obsolete log/registration/result/wrapper symbols, form publication request, duplicate playback implementation or additional resource owner remains. Actual build/test results are in VERIFICATION.md.

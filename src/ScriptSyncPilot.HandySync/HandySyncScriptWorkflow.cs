@@ -47,7 +47,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             if (session.ReadScriptState(() => session.CanLoadScript && request == _loadGeneration))
-                session.Host.Log("Could not load script. Check that the file is accessible and contains valid funscript data.");
+                session.Log("Could not load script. Check that the file is accessible and contains valid funscript data.");
             return null;
         }
 
@@ -73,7 +73,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
             return new HandySyncScriptLoadResult(path, Version, completion);
         });
         if (result is null) return null;
-        try { session.Host.Log($"Loaded funscript with {script.Actions.Count} actions."); }
+        try { session.Log($"Loaded funscript with {script.Actions.Count} actions."); }
         finally { if (start is not null) _ = RunReplacementAsync(client!, start); }
         return result;
     }
@@ -97,14 +97,14 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 session.SetStatus("Uploading script…");
                 var url = await client.UploadScriptCsvAsync(script.ToCsv(), token);
                 if (!session.IsCurrentHandyClient(client)) return;
-                session.Host.Log("Script upload complete; configuring HSSP.");
+                session.Log("Script upload complete; configuring HSSP.");
                 token.ThrowIfCancellationRequested();
                 if (!IsSelected(script, selected.Version)) continue;
 
                 await client.HsspSetupAsync(url, token);
                 token.ThrowIfCancellationRequested();
                 if (!session.RecordInstalledScript(client, selected.Version, token)) return;
-                session.Host.Log("HSSP setup complete.");
+                session.Log("HSSP setup complete.");
                 token.ThrowIfCancellationRequested();
                 if (IsSelected(script, selected.Version)) return;
             }
@@ -165,7 +165,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
             {
                 if (session.CanLoadScript && session.IsCurrentHandyClient(client))
                 {
-                    session.Host.Log($"Could not push new script to device: {error.Message}");
+                    session.Log($"Could not push new script to device: {error.Message}");
                     await session.DisconnectAfterScriptFailureAsync(client);
                 }
                 completion.TrySetResult();

@@ -324,7 +324,7 @@ public sealed class HandySyncScriptSafetyTests
     }
     private static HandySyncSessionController Create(Host host)
     {
-        var session = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(), loadScript: _ => Script());
+        var session = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException(), loadScript: _ => Script());
         return session;
     }
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -333,13 +333,12 @@ public sealed class HandySyncScriptSafetyTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
     }
-    private sealed class Host : IHandySyncSessionHost, IHandySyncSessionView
+    private sealed class Host : IHandySyncSessionView
     {
         public ConcurrentQueue<string> Logs { get; } = new();
         public List<HandySyncSessionViewState> States { get; } = [];
         public AppSettings Settings { get; } = new();
         public void Log(string message) => Logs.Enqueue(message);
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
-        public void OnSessionLogMessage(string message) { }
     }
 }

@@ -64,7 +64,7 @@ public sealed class HandySyncAdjustmentTests
         registration.SetAdjusting(HandySyncSlider.Offset, true);
         registration.SetAdjusting(HandySyncSlider.Stroke, true);
         if (cleanup == "hide") registration.SetVisible(false);
-        else if (cleanup == "unregister") fixture.Controller.DetachView(view);
+        else if (cleanup == "unregister") registration.Dispose();
         else registration.Dispose();
 
         registration.SetAdjusting(HandySyncSlider.Offset, true);
@@ -246,7 +246,7 @@ public sealed class HandySyncAdjustmentTests
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
             }), new Uri("https://example.invalid/api/"));
             if (!createController) return;
-            _controller = new HandySyncSessionController(Host, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."));
+            _controller = new HandySyncSessionController(Host.Settings, Host.Log, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."));
             Controller.ReplaceHandyClient(Client);
             Controller.DeviceControlsSupported = true;
             Controller.AcceptOffset(-1000, HandySyncValueHealth.Applied);
@@ -262,9 +262,8 @@ public sealed class HandySyncAdjustmentTests
     private sealed class View : IHandySyncSessionView
     {
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
-        public void OnSessionLogMessage(string message) { }
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public void Log(string message)

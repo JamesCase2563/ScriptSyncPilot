@@ -18,7 +18,7 @@ public sealed class HandySyncConnectionInputTests
     public void BlankExplicitKeyRejectsConnectionWithoutUsingSavedCredentials(string key) => Task.Run(async () =>
     {
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(),
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(),
             _ => throw new AssertFailedException("Blank input must not reach the client factory."));
         controller.SelectScript(new Funscript(), "selected");
         Assert.IsFalse(await controller.ConnectHandyAsync(key));
@@ -35,7 +35,7 @@ public sealed class HandySyncConnectionInputTests
     public void BlankExplicitPipeRejectsAttachmentWithoutUsingSavedPipe(string pipe) => Task.Run(async () =>
     {
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException("No Handy client expected."));
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException("No Handy client expected."));
         controller.SelectScript(new Funscript(), "selected");
         await controller.AttachMpvAsync(pipe);
         Assert.AreEqual("mpv attach failed; see log", controller.State.Current.Status);
@@ -52,7 +52,7 @@ public sealed class HandySyncConnectionInputTests
         string? supplied = null;
         var host = new Host();
         using var handler = new DisconnectedHandler(release.Task);
-        using var controller = new HandySyncSessionController(host, new(), key =>
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), key =>
         {
             supplied = key;
             return new HandyApiClient(key, handler);
@@ -181,7 +181,7 @@ public sealed class HandySyncConnectionInputTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") };
         }
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new() { ConnectionKey = "synthetic-saved-key", MpvIpcPipe = "synthetic-saved-pipe" };
         public List<string> Messages { get; } = [];

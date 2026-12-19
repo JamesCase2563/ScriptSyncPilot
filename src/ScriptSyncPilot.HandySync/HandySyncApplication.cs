@@ -65,7 +65,7 @@ internal sealed class HandySyncApplication : IDisposable
             if (_session is not null) throw new InvalidOperationException("The application session has already been created.");
             _dispatcher ??= _dispatcherFactory()
                 ?? throw new InvalidOperationException("The dispatcher factory did not create a dispatcher.");
-            _session = new(new Host(Settings, log), new(), _createHandyClient, _dispatcher,
+            _session = new(Settings, log, new(), _createHandyClient, _dispatcher,
                 disconnectDrainTimeout: _disconnectDrainTimeout, settingsPersistence: _persistence,
                 settingsCanBeSaved: SettingsLoadError is null);
             _session.AcceptOffset(Settings.DeviceOffsetMs);
@@ -85,9 +85,4 @@ internal sealed class HandySyncApplication : IDisposable
         }
     }
 
-    private sealed class Host(AppSettings settings, Action<string> log) : IHandySyncSessionHost
-    {
-        public AppSettings Settings { get; } = settings;
-        public void Log(string message) => log(message);
-    }
 }

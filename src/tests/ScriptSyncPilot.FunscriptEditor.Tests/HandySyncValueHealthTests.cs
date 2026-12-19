@@ -22,7 +22,7 @@ public sealed class HandySyncValueHealthTests
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: -1);
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(), dispatcher);
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException(), dispatcher);
         var view = new RecordingView();
         using var registration = queuedView ? controller.AttachView(view) : null;
         var fail = false;
@@ -88,7 +88,7 @@ public sealed class HandySyncValueHealthTests
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: -1);
         var host = new Host();
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException(), dispatcher);
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException(), dispatcher);
         var view = new RecordingView();
         using var registration = controller.AttachView(view);
         var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -161,7 +161,6 @@ public sealed class HandySyncValueHealthTests
     {
         public List<HandySyncSessionViewState> States { get; } = [];
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
-        public void OnSessionLogMessage(string message) { }
     }
 
     [TestMethod]
@@ -309,7 +308,7 @@ public sealed class HandySyncValueHealthTests
         Assert.IsNull(state.SliderSettings);
         Assert.IsNull(state.MotorTemperature);
         Assert.IsFalse(state.IsTemperatureUnavailable);
-        await controller.DisconnectDeviceAsync(host, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        await controller.DisconnectDeviceAsync(host.ReportDisconnectFailure, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         Assert.AreEqual(HandySyncConnectionPhase.Disconnected, controller.State.Current.ConnectionPhase);
         Assert.IsTrue(controller.State.Current.CanEditOffset);
     }).GetAwaiter().GetResult();
@@ -361,8 +360,7 @@ public sealed class HandySyncValueHealthTests
 
     private static HandySyncSessionController Create(Host host)
     {
-        var controller = new HandySyncSessionController(host, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."));
-        host.Controller = controller;
+        var controller = new HandySyncSessionController(host.Settings, host.Log, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."));
         return controller;
     }
     private static HandyApiClient Client(HttpMessageHandler handler) => new("synthetic-key", handler, new Uri("https://example.invalid/api/"));
@@ -383,11 +381,9 @@ public sealed class HandySyncValueHealthTests
     private sealed class View : IHandySyncSessionView
     {
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
-        public void OnSessionLogMessage(string message) { }
     }
-    private sealed class Host : IHandySyncSessionHost, IHandyDisconnectHost
+    private sealed class Host
     {
-        public HandySyncSessionController Controller { get; set; } = null!;
         public AppSettings Settings { get; } = new();
         public Action<string>? OnLog { get; set; }
         public void Log(string message) => OnLog?.Invoke(message);

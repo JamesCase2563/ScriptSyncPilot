@@ -15,7 +15,8 @@ public sealed class HandySyncSessionBoundaryTests
     [DataRow("success")]
     public void DetachRestoresTheSelectedScriptAndOnlyThenEstablishesReadiness(string scenario) => Task.Run(async () =>
     {
-        using var controller = CreateController();
+        var host = new TestHost();
+        using var controller = CreateController(host);
         var failurePath = scenario switch
         {
             "upload" => "/api/hosting/v2/upload",
@@ -34,7 +35,6 @@ public sealed class HandySyncSessionBoundaryTests
         controller.SelectScript(script, "");
         controller.InstalledScriptClient = scenario == "wrong-client" ? otherClient : client;
         controller.InstalledScriptVersion = scenario is "wrong-client" or "success" ? 2 : 1;
-        var host = (TestHost)controller.Host;
 
         await controller.DetachMpvAsync().WaitAsync(TimeSpan.FromSeconds(2));
 
@@ -90,14 +90,14 @@ public sealed class HandySyncSessionBoundaryTests
         });
         using var client = new HandyApiClient("old", transport, new Uri("https://example.invalid/api/"), transport);
         using var newer = new HandyApiClient("newer");
-        using var controller = CreateController();
+        var host = new TestHost();
+        using var controller = CreateController(host);
         using var mpv = new MpvSession();
         controller.ReplaceHandyClient(client);
         controller.Mpv = mpv;
         controller.SelectScript(new Funscript(), "selected");
         controller.InstalledScriptClient = client;
         controller.InstalledScriptVersion = 0;
-        var host = (TestHost)controller.Host;
         var detach = controller.DetachMpvAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         controller.ReplaceHandyClient(newer);
@@ -135,11 +135,11 @@ public sealed class HandySyncSessionBoundaryTests
     [DataRow("sync", false, 1.0)]
     public void QueuedControllerPlaybackRechecksPauseAndSpeedAfterAcquiringDeviceGate(string producer, bool paused, double? speed) => Task.Run(async () =>
     {
-        using var controller = CreateController();
+        var host = new TestHost();
+        using var controller = CreateController(host);
         using var handler = new PlaybackRecordingHandler();
         using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.invalid/api/"));
         using var session = new MpvSession();
-        var host = (TestHost)controller.Host;
         typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(session, false);
         typeof(MpvSession).GetProperty(nameof(MpvSession.Speed))!.SetValue(session, 1.0);
         controller.ReplaceHandyClient(client);
@@ -208,8 +208,8 @@ public sealed class HandySyncSessionBoundaryTests
     {
         using var controller = CreateController();
         var view = new TestView();
-        controller.AttachView(view);
-        controller.DetachView(view);
+        var registration = controller.AttachView(view);
+        registration.Dispose();
         controller.State.Publish(new HandySyncSessionViewState(false, true, true, false, "Playing"));
 
         Assert.AreEqual(1, view.States.Count);
@@ -286,7 +286,7 @@ public sealed class HandySyncSessionBoundaryTests
             await pending.Task;
             return new(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"result\":{\"connected\":false}}") };
         });
-        using var controller = new HandySyncSessionController(new TestHost(), new HandySyncSessionState(),
+        using var controller = new HandySyncSessionController(new AppSettings(), _ => { }, new HandySyncSessionState(),
             key => { attempts++; return new HandyApiClient(key, handler); });
         controller.SelectScript(new Funscript(), "selected");
         var connect = controller.ConnectHandyAsync("synthetic-key");
@@ -345,7 +345,7 @@ public sealed class HandySyncSessionBoundaryTests
     public void ConnectionFailureStatusIsCommittedBeforeReportingToTheHostLog()
     {
         var host = new TestHost();
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException());
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException());
         host.OnLog = _ => Assert.AreEqual("Handy error; see log", controller.State.Current.Status);
         var status = controller.ReportConnectionFailure(new IOException("Synthetic safe connection failure."));
         Assert.AreEqual("Handy error; see log", status);
@@ -456,17 +456,17 @@ public sealed class HandySyncSessionBoundaryTests
     public void LateFirmwareReadCannotEnableControlsForReplacementClient() => Task.Run(async () =>
     {
         var host = new TestHost();
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException());
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException());
         using var transport = new DelayedFirmwareHandler();
         using var original = new HandyApiClient("old", transport, new Uri("https://example.test/api/"));
         controller.ReplaceHandyClient(original);
 
-        var validation = controller.ValidateFirmwareAndGateAsync(original);
+        var validation = controller.ReadFirmwareGateAsync(original);
         await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         controller.ReplaceHandyClient(new HandyApiClient("replacement"));
         transport.Complete.TrySetResult();
 
-        Assert.IsFalse(await validation.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.AreEqual(HandySyncSessionController.FirmwareGateState.Unknown, await validation.WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.IsFalse(controller.DeviceControlsSupported);
         Assert.IsNull(host.LastLog);
         Assert.AreEqual(1, controller.DeviceCommandGate.CurrentCount);
@@ -493,7 +493,6 @@ public sealed class HandySyncSessionBoundaryTests
     public void PlaybackContextRejectsStaleSessionAndClient()
     {
         using var controller = CreateController();
-        var host = (TestHost)controller.Host;
         using var currentSession = new MpvSession();
         using var staleSession = new MpvSession();
         using var currentClient = new HandyApiClient("current");
@@ -509,18 +508,20 @@ public sealed class HandySyncSessionBoundaryTests
         Assert.IsFalse(controller.IsCurrentPlaybackContext(currentSession, currentClient));
     }
 
-    private static HandySyncSessionController CreateController() => new(
-        new TestHost(), new HandySyncSessionState(),
-        _ => throw new AssertFailedException("No Handy client expected."));
+    private static HandySyncSessionController CreateController(TestHost? host = null)
+    {
+        host ??= new TestHost();
+        return new(host.Settings, host.Log, new HandySyncSessionState(),
+            _ => throw new AssertFailedException("No Handy client expected."));
+    }
 
     private sealed class TestView : IHandySyncSessionView
     {
         public List<HandySyncSessionViewState> States { get; } = [];
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
-        public void OnSessionLogMessage(string message) { }
     }
 
-    private sealed class TestHost : IHandySyncSessionHost
+    private sealed class TestHost
     {
         public AppSettings Settings { get; } = new();
         public string? LastLog { get; private set; }

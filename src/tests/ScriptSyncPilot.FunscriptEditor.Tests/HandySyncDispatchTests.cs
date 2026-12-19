@@ -46,7 +46,7 @@ public sealed class HandySyncDispatchTests
     }
 
     [TestMethod]
-    public async Task WorkerCommitsCompleteWithoutPumpingAndSnapshotsArriveInRevisionOrder()
+    public void WorkerCommitsCompleteWithoutPumpingAndSnapshotsArriveInRevisionOrder() => Task.Run(async () =>
     {
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
@@ -65,7 +65,7 @@ public sealed class HandySyncDispatchTests
         AssertIncreasing(view.States);
         Assert.AreEqual(controller.State.Current, view.States[^1]);
         Assert.IsTrue(view.Threads.All(thread => thread == deliveryThread));
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
     public void EqualSnapshotsDoNotAdvanceRevisionOrNotifyAgain()
@@ -109,16 +109,16 @@ public sealed class HandySyncDispatchTests
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
         using var controller = CreateController(dispatcher);
         var view = new RecordingView();
-        controller.AttachView(view);
+        var registration = controller.AttachView(view);
         controller.SetStatus("Before reattach");
-        controller.DetachView(view);
-        controller.AttachView(view);
+        registration.Dispose();
+        registration = controller.AttachView(view);
         controller.SetStatus("After reattach");
         context.Drain();
 
         CollectionAssert.AreEqual(new[] { "Before reattach", "After reattach" }, view.States.Select(state => state.Status).ToArray());
         AssertIncreasing(view.States);
-        controller.DetachView(view);
+        registration.Dispose();
         controller.SetStatus("Detached");
         context.Drain();
         Assert.AreEqual(2, view.States.Count);
@@ -205,7 +205,7 @@ public sealed class HandySyncDispatchTests
     }
 
     [TestMethod]
-    public async Task DisconnectCommitsFailureStatusAndReleasesClientWithoutPumpingDelivery()
+    public void DisconnectCommitsFailureStatusAndReleasesClientWithoutPumpingDelivery() => Task.Run(async () =>
     {
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
@@ -214,7 +214,7 @@ public sealed class HandySyncDispatchTests
         controller.ReplaceHandyClient(client);
         controller.SetControlAvailability(false, false);
         Assert.IsTrue(controller.RetainDisconnectFailureStatus(client, controller.HandyGeneration, "Handy error; see log"));
-        var host = new DisconnectHost();
+        var host = new Action<Exception>(error => Assert.Fail(error.ToString()));
         var view = new RecordingView();
         controller.AttachView(view);
 
@@ -228,17 +228,17 @@ public sealed class HandySyncDispatchTests
         Assert.AreEqual(0, view.States.Count);
         context.Drain();
         Assert.AreEqual(controller.State.Current, view.States[^1]);
-    }
+    }).GetAwaiter().GetResult();
 
     [TestMethod]
-    public async Task QueuedDisconnectSnapshotsCannotOverwriteAReplacementConnection()
+    public void QueuedDisconnectSnapshotsCannotOverwriteAReplacementConnection() => Task.Run(async () =>
     {
         var context = new QueuedContext();
         using var dispatcher = new HandySyncSessionDispatcher(context, deliveryThreadId: 0);
         using var controller = CreateController(dispatcher);
         using var first = new HandyApiClient("synthetic-first");
         using var replacement = new HandyApiClient("synthetic-replacement");
-        var host = new DisconnectHost();
+        var host = new Action<Exception>(error => Assert.Fail(error.ToString()));
         var view = new RecordingView();
         controller.AttachView(view);
         controller.ReplaceHandyClient(first);
@@ -250,10 +250,10 @@ public sealed class HandySyncDispatchTests
         Assert.AreEqual("Replacement connection", controller.State.Current.Status);
         Assert.AreEqual(controller.State.Current, view.States[^1]);
         AssertIncreasing(view.States);
-    }
+    }).GetAwaiter().GetResult();
 
     private static HandySyncSessionController CreateController(IHandySyncSessionDispatcher dispatcher) =>
-        new(new Host(), new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."), dispatcher);
+        new(new AppSettings(), _ => { }, new HandySyncSessionState(), _ => throw new AssertFailedException("No Handy client expected."), dispatcher);
 
     private static void AssertIncreasing(IReadOnlyList<HandySyncSessionViewState> states) =>
         Assert.IsTrue(states.Zip(states.Skip(1)).All(pair => pair.First.Revision < pair.Second.Revision));
@@ -282,17 +282,7 @@ public sealed class HandySyncDispatchTests
             Threads.Add(Environment.CurrentManagedThreadId);
             onState?.Invoke(state);
         }
-        public void OnSessionLogMessage(string message) { }
     }
 
-    private sealed class DisconnectHost : IHandyDisconnectHost
-    {
-        public void ReportDisconnectFailure(Exception error) => Assert.Fail(error.Message);
-    }
 
-    private sealed class Host : IHandySyncSessionHost
-    {
-        public AppSettings Settings { get; } = new();
-        public void Log(string message) { }
-    }
 }

@@ -21,7 +21,7 @@ public sealed class HandySyncWriteOrderingTests
         var host = new Host();
         using var transport = new Transport(stroke, scenario);
         using var client = new HandyApiClient("synthetic", transport, new Uri("https://example.invalid/api/"));
-        using var controller = new HandySyncSessionController(host, new(), _ => throw new AssertFailedException());
+        using var controller = new HandySyncSessionController(host.Settings, host.Log, new(), _ => throw new AssertFailedException());
         controller.ReplaceHandyClient(client);
         controller.DeviceControlsSupported = true;
         controller.HasDeviceSlider = true;
@@ -83,7 +83,7 @@ public sealed class HandySyncWriteOrderingTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         while (!condition()) await Task.Delay(5, timeout.Token);
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();

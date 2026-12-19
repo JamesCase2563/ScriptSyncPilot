@@ -47,7 +47,7 @@ public sealed class ScriptDiagnosticsTests
             _ = form.Handle;
             form.SessionController.ReplaceHandyClient(client);
 
-            var check = form.SessionController.ValidateFirmwareAndGateAsync(client);
+            var check = form.SessionController.ReadFirmwareGateAsync(client);
             Complete(check);
 
             Assert.AreEqual(1, requestCount, "Hardware logging should reuse the firmware info request.");
@@ -100,7 +100,7 @@ public sealed class ScriptDiagnosticsTests
         _ = form.Handle;
         form.SessionController.ReplaceHandyClient(client);
 
-        var check = form.SessionController.ValidateFirmwareAndGateAsync(client);
+        var check = form.SessionController.ReadFirmwareGateAsync(client);
         Complete(check);
 
         var log = GetField<TextBox>(form, "_log").Text;

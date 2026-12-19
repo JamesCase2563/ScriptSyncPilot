@@ -94,7 +94,7 @@ public sealed class HandySyncGateOwnershipTests
             Task command = operation switch
             {
                 "prepare" => controller.PrepareDeviceAsync(client),
-                "firmware" => controller.ValidateFirmwareAndGateAsync(client),
+                "firmware" => controller.ReadFirmwareGateAsync(client),
                 "clock" => controller.EstimateClockOffsetAsync(client),
                 "adoption" => controller.ReadAndAdoptDeviceControlsAsync(client),
                 "installation" => controller.EnsureCurrentScriptInstalledAsync(client),
@@ -150,8 +150,8 @@ public sealed class HandySyncGateOwnershipTests
         }
     }).GetAwaiter().GetResult();
 
-    private static HandySyncSessionController Create(Host host) => new(host, new(), _ => throw new AssertFailedException());
-    private sealed class Host : IHandySyncSessionHost
+    private static HandySyncSessionController Create(Host host) => new(host.Settings, host.Log, new(), _ => throw new AssertFailedException());
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public List<string> Logs { get; } = [];

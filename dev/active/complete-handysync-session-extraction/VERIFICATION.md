@@ -2,7 +2,7 @@
 
 Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 and M6.1–M6.4 complete. The M6.4 composition/lifetime results are recorded below; M6.5–M6.6 and M7 remain pending.
+Current milestone: M1–M5 and M6.1–M6.5 complete. The M6.5 final host/helper cleanup results are recorded below; M6.6 and M7 remain pending.
 
 ## Pre-change baseline
 
@@ -1098,3 +1098,46 @@ git diff --cached --check
 Intermediate results: eager dispatcher creation before WinForms initialization caused the initial migrated run to abort after 21 passes when a late detach continuation posted to a prematurely disposed WindowsFormsSynchronizationContext. Lazy creation in CreateSession restored the context lifetime; the existing shutdown-deadline/noncooperative tests then passed. The new fixture initially needed an explicit HandySync MainForm alias because its namespace also contains the editor MainForm. The corrected nine-case fixture/selection passed 188 cases; adding unused-composition coverage and ordering delivery invalidation before UI destruction produced the final 189-case pass. Both full suites passed on their first final run. Reports remain local under Git-ignored `artifacts/issue-86-composition/`.
 
 No real mpv or physical Handy trial was performed. M6.4 is complete; M6.5-M6.6 and M7 remain pending.
+
+
+## M6.5 - Remove remaining workflow hosts and obsolete helpers (2026-12-18)
+
+Starting commit: `00e6488` (`Construction and final disposal now use one composition path, with injectable dependencies and explicit owned/borrowed dispatcher lifetimes.`), with a clean working tree. The supplied construction/disposal description was already complete under M6.4; this executes the next M6.5 item in PLAN.md.
+
+Removed IHandySyncSessionHost and IHandyDisconnectHost, the private composition Host and SessionDisconnectHost forwarding class. HandySyncApplication now passes the existing AppSettings object and Action<string> logger directly to the session. Script/session diagnostics use that same sink. Disconnect helpers accept an explicit Action<Exception>; production uses the same stop diagnostic method, and tests retain their observing/throwing callbacks without reporter wrapper objects. All production and direct test constructors/callers are migrated; there is no compatibility host overload.
+
+Removed the unused shutdown-result record/dead timeout assignment, DetachView alias (tests now dispose registration tokens), redundant form snapshot-publication requests, unused MainForm.SessionState alias, and the never-called PublishLog/OnSessionLogMessage surface. The view interface contains only immutable snapshot delivery; actual logging remains on the injected logger. Firmware tests now call the same typed ReadFirmwareGateAsync operation as connection preparation, so the test-only boolean wrapper is removed. Unused no-op/reporter fixtures and a value-health fixture back-reference are gone; active recording fixtures still collect settings/log observations without implementing host contracts.
+
+No functional test cases were removed, no second workflow or resource owner was introduced, and settings format, diagnostic policy, gate cleanup, command ordering and close/save policy are unchanged. Permanent [architecture](../../HandySync/ARCHITECTURE.md), [design](DESIGN.md) and the final [inventory audit](INVENTORY.md) describe the implemented boundaries.
+
+| Migration / verification | Executed evidence |
+| --- | --- |
+| Explicit dependencies instead of workflow hosts | All session/script/connection/close/health/input/write/waveform/gate fixtures instantiate the real session with settings and logging dependencies. Application composition uses that signature; forms retain only snapshot/input/window presentation. |
+| Reporting behavior and resource finalization | Existing connection-state diagnostic-failure cases preserve before-report state assertions, deliberately throwing callbacks, pending request/client/gate retention and final cleanup. Close-command, script failure/disconnect and dispatch cases call the same delegate-based production operations. |
+| Registration/snapshot cleanup | Existing unregister/re-register, detached-view delivery, adjustment lifetime, hidden-view and queued stale rendering tests now use token disposal. Their state/revision/cleanup assertions remain. Both forms retain snapshot rendering without publication or write callbacks. |
+| Firmware/diagnostic behavior | Existing hardware/firmware privacy and gate-cancellation/stale-client cases now call production ReadFirmwareGateAsync directly; the stale read asserts typed Unknown rather than an adapter boolean. |
+| Obsolete helper/test audit | No IHandy*Host, SessionDisconnectHost, unused reporter wrapper, Host property, DetachView, PublishLog, OnSessionLogMessage, ValidateFirmwareAndGateAsync or HandySyncShutdownResult remains in source. Existing functional case count remains 573 application + 100 Common. |
+
+| Check | Actual result |
+| --- | --- |
+| Final migrated session/workflow/health/state/playback/boundary/write/input/gate/close/connection/dispatch/adjustment/polling/minimal/composition/waveform/diagnostics selection | 320 passed; 0 failed/skipped; 19 s |
+| Solution build | Passed; 0 warnings, 0 errors; 0.82 s |
+| Complete application suite | 573 passed; 0 failed/skipped; 26 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 673 passed; 0 failed/skipped; no cases removed |
+| Removed-contract/caller/publication/counter/resource audit, working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandySyncScriptSafetyTests|FullyQualifiedName~HandySyncValueHealthTests|FullyQualifiedName~HandySyncConnectionStateTests|FullyQualifiedName~HandySyncPlaybackWorkflowTests|FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncWriteOrderingTests|FullyQualifiedName~HandySyncConnectionInputTests|FullyQualifiedName~HandySyncGateOwnershipTests|FullyQualifiedName~HandySyncCloseCommandTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySyncAdjustmentTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~MinimalFormTests|FullyQualifiedName~HandySyncApplicationTests|FullyQualifiedName~HandySyncWaveformSnapshotTests|FullyQualifiedName~ScriptDiagnosticsTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-5-focused-final.trx" --results-directory artifacts/issue-86-contract-cleanup
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-contract-cleanup
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-contract-cleanup
+git diff --check
+git diff --cached --check
+```
+
+Intermediate results: the first focused selection passed 141 cases before hang diagnostics stopped WorkerCommitsCompleteWithoutPumpingAndSnapshotsArriveInRevisionOrder after it inherited a WinForms synchronization context from preceding UI cases. The fixture's three headless async tests now run on worker threads, preserving all cases/assertions; that same selection passed 295 cases. Completing unused-surface cleanup and including ScriptDiagnosticsTests produced the final 320-case pass. Both full suites passed on their first run. Reports remain local under Git-ignored `artifacts/issue-86-contract-cleanup/`.
+
+No real mpv or physical Handy trial was performed. M6.5 is complete; M6.6 and M7 remain pending.

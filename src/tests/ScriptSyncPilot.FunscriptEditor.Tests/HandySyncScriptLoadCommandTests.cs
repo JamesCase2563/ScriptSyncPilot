@@ -152,7 +152,7 @@ public sealed class HandySyncScriptLoadCommandTests
         Assert.AreSame(form.SessionController.State.Current.Waveform, waveform.GetType().GetField("_waveform", flags)!.GetValue(waveform));
     }
 
-    private static HandySyncSessionController Create(Host host) => new(host, new HandySyncSessionState(),
+    private static HandySyncSessionController Create(Host host) => new(host.Settings, host.Log, new HandySyncSessionState(),
         _ => throw new AssertFailedException("No Handy client expected."));
 
     private sealed class Scripts : IDisposable
@@ -171,7 +171,7 @@ public sealed class HandySyncScriptLoadCommandTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(respond(request)) });
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public Action<string>? OnLog { get; set; }

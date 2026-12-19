@@ -1094,7 +1094,7 @@ public sealed class DeviceControlPollingTests
         Assert.AreEqual(25, stroke.LowerValue);
         Assert.AreEqual(75, stroke.UpperValue);
         Assert.IsTrue(handler.Requests.All(request => request.Method == "GET"));
-        form.SessionController.DetachView(view);
+        secondView.Dispose();
 
         void Poll()
         {
@@ -1106,7 +1106,6 @@ public sealed class DeviceControlPollingTests
     private sealed class AdjustingPollView : IHandySyncSessionView
     {
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
-        public void OnSessionLogMessage(string message) { }
     }
 
     [STATestMethod]

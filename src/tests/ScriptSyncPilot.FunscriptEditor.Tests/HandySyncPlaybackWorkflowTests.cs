@@ -147,7 +147,7 @@ public sealed class HandySyncPlaybackWorkflowTests
             Assert.AreEqual("Could not seek mpv video; check that the player is still attached.", host.Logs.Single());
     }).GetAwaiter().GetResult();
 
-    private static HandySyncSessionController Create(Host host) => new(host, new(),
+    private static HandySyncSessionController Create(Host host) => new(host.Settings, host.Log, new(),
         _ => throw new AssertFailedException("No client factory expected."));
 
     private static T Complete<T>(Task<T> task)
@@ -170,7 +170,7 @@ public sealed class HandySyncPlaybackWorkflowTests
         Assert.IsTrue(condition(), "Timed out waiting for the controlled player scenario.");
     }
 
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();

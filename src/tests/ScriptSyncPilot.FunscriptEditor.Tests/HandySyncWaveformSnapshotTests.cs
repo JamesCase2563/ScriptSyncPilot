@@ -134,17 +134,11 @@ public sealed class HandySyncWaveformSnapshotTests
         script.ReplaceActionsAtomically([new(0, 10), new(1000, 90), new(10000, 20)]);
         return script;
     }
-    private static HandySyncSessionController Create(Func<string, Funscript> parse) => new(new Host(), new(),
+    private static HandySyncSessionController Create(Func<string, Funscript> parse) => new(new AppSettings(), _ => { }, new(),
         _ => throw new AssertFailedException(), loadScript: parse);
     private sealed class View : IHandySyncSessionView
     {
         public List<HandySyncSessionViewState> States { get; } = [];
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
-        public void OnSessionLogMessage(string message) { }
-    }
-    private sealed class Host : IHandySyncSessionHost
-    {
-        public AppSettings Settings { get; } = new();
-        public void Log(string message) { }
     }
 }

@@ -116,7 +116,6 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         HandyPlaybackShortcuts.TryHandle(this, _controller, ref m, (Keys)(int)m.WParam | ModifierKeys)
         || base.ProcessKeyPreview(ref m);
 
-    void IHandySyncSessionView.OnSessionLogMessage(string message) { }
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
     {

@@ -41,7 +41,7 @@ public sealed class HandySyncConnectionStateTests
         Assert.AreEqual(0, view.States.Count);
         if (failureStatus) Assert.IsTrue(session.RetainDisconnectFailureStatus(client, session.HandyGeneration, "Handy error; see log"));
         var reports = 0;
-        var reporter = new Reporter(_ =>
+        var reporter = new Action<Exception>(_ =>
         {
             reports++;
             Assert.IsTrue(session.State.Current.IsDisconnectPending, "Pending facts must precede diagnostic reporting.");
@@ -112,7 +112,7 @@ public sealed class HandySyncConnectionStateTests
         {
             if (state.ConnectionPhase == HandySyncConnectionPhase.Disconnected) completed.TrySetResult();
         };
-        var reporter = new Reporter(_ =>
+        var reporter = new Action<Exception>(_ =>
         {
             Assert.IsFalse(session.State.Current.IsReady);
             Assert.AreEqual(retained, session.State.Current.IsDisconnectPending);
@@ -161,7 +161,7 @@ public sealed class HandySyncConnectionStateTests
         try
         {
             await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => session.DisconnectDeviceAsync(
-                new Reporter(_ => Assert.Fail("Stop should succeed.")), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20)));
+                new Action<Exception>(_ => Assert.Fail("Stop should succeed.")), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20)));
             Assert.IsTrue(session.State.Current.IsDisconnectPending);
             Assert.IsFalse(transport.Disposed.Task.IsCompleted);
         }
@@ -195,7 +195,7 @@ public sealed class HandySyncConnectionStateTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static HttpResponseMessage Json() => new(HttpStatusCode.OK) { Content = new StringContent("{}") };
     private static HandySyncSessionController Create(Host host, IHandySyncSessionDispatcher? dispatcher = null) =>
-        new(host, new(), _ => throw new AssertFailedException("No factory work expected."), dispatcher);
+        new(host.Settings, host.Log, new(), _ => throw new AssertFailedException("No factory work expected."), dispatcher);
     private static async Task Ready(HandySyncSessionController session, HandyApiClient client)
     {
         var script = new Funscript();
@@ -212,10 +212,6 @@ public sealed class HandySyncConnectionStateTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send();
         protected override void Dispose(bool disposing) { if (disposing) Disposed.TrySetResult(); base.Dispose(disposing); }
     }
-    private sealed class Reporter(Action<Exception> report) : IHandyDisconnectHost
-    {
-        public void ReportDisconnectFailure(Exception error) => report(error);
-    }
     private sealed class QueuedContext(bool ended) : SynchronizationContext
     {
         private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _pending = new();
@@ -230,9 +226,8 @@ public sealed class HandySyncConnectionStateTests
     {
         public List<HandySyncSessionViewState> States { get; } = [];
         public void OnSessionStateChanged(HandySyncSessionViewState state) => States.Add(state);
-        public void OnSessionLogMessage(string message) { }
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public Action<string>? OnLog { get; set; }

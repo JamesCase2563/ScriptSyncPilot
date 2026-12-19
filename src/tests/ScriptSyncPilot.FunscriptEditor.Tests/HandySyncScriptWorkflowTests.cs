@@ -94,7 +94,7 @@ public sealed class HandySyncScriptWorkflowTests
         await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Task disconnect = Task.CompletedTask;
         if (scenario == "disconnect")
-            disconnect = session.DisconnectDeviceAsync(new DisconnectHost(), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1));
+            disconnect = session.DisconnectDeviceAsync(new Action<Exception>(error => Assert.Fail(error.ToString())), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1));
         else if (scenario == "replacement-client") session.ReplaceHandyClient(newer);
         release.TrySetResult();
         await Task.WhenAll(selected.SetupCompletion, disconnect).WaitAsync(TimeSpan.FromSeconds(3));
@@ -156,7 +156,7 @@ public sealed class HandySyncScriptWorkflowTests
             {
                 if (!session.HandyDisconnecting && session.Handy is null) teardown.TrySetResult();
             };
-            var disconnect = session.DisconnectDeviceAsync(new DisconnectHost(), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1));
+            var disconnect = session.DisconnectDeviceAsync(new Action<Exception>(error => Assert.Fail(error.ToString())), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1));
             Assert.IsFalse(await disconnect.WaitAsync(TimeSpan.FromSeconds(3)), "Teardown must remain pending for the retained transport.");
             await selected.SetupCompletion.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.IsTrue(session.HandyDisconnecting);
@@ -210,20 +210,11 @@ public sealed class HandySyncScriptWorkflowTests
         session.CompleteDevicePreparation();
     }
     private static Funscript Script() { var script = new Funscript(); script.ReplaceActionsAtomically([new(0, 50)]); return script; }
-    private static HandySyncSessionController Create(Func<string, Funscript>? parse = null) => new(new Host(), new(),
+    private static HandySyncSessionController Create(Func<string, Funscript>? parse = null) => new(new AppSettings(), _ => { }, new(),
         _ => throw new AssertFailedException("No Handy client expected."), loadScript: parse ?? (_ => Script()));
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
-    }
-    private sealed class DisconnectHost : IHandyDisconnectHost
-    {
-        public void ReportDisconnectFailure(Exception error) => Assert.Fail(error.ToString());
-    }
-    private sealed class Host : IHandySyncSessionHost
-    {
-        public AppSettings Settings { get; } = new();
-        public void Log(string message) { }
     }
 }

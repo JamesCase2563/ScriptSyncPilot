@@ -388,7 +388,7 @@ public sealed class HandySyncConnectionWorkflowTests
         using var first = Client("first", firstTransport);
         using var second = Client("second", secondTransport);
         var factoryKeys = new List<string>();
-        using var session = new HandySyncSessionController(new Host(), new(), key =>
+        using var session = new HandySyncSessionController(new AppSettings(), _ => { }, new(), key =>
         {
             factoryKeys.Add(key);
             return factoryKeys.Count == 1 ? first : second;
@@ -430,7 +430,7 @@ public sealed class HandySyncConnectionWorkflowTests
     private static HandyApiClient Client(string key, HttpMessageHandler transport) =>
         new(key, transport, new Uri("https://example.invalid/api/"), transport);
     private static HandySyncSessionController Create(Host host, Func<string, HandyApiClient> factory) =>
-        new(host, new(), factory, disconnectDrainTimeout: TimeSpan.FromMilliseconds(20));
+        new(host.Settings, host.Log, new(), factory, disconnectDrainTimeout: TimeSpan.FromMilliseconds(20));
     private static void Select(HandySyncSessionController session)
     {
         session.SelectScript(Script(), "selected");
@@ -482,7 +482,7 @@ public sealed class HandySyncConnectionWorkflowTests
             base.Dispose(disposing);
         }
     }
-    private sealed class Host : IHandySyncSessionHost
+    private sealed class Host
     {
         public AppSettings Settings { get; } = new();
         public ConcurrentQueue<string> Logs { get; } = new();

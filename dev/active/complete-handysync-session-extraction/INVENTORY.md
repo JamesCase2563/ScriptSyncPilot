@@ -359,3 +359,9 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Twelve new HandySyncCloseDuringWorkTests cases call RequestCloseAsync during active named-pipe attachment, initial connection setup, replacement upload/setup, debounced/in-flight offset/stroke writes and a cancellation-ignoring final stop. Setup completions include late success and failure.
 - The tests verify save-before-shutdown-stop, prompt attachment unwind, retained transport/client/gate ownership, no late installation/readiness/play/write confirmation, deadline-based close permission, deferred cleanup after session delivery ends and actual stop-before-dispose ordering. Initial canceled setup retains the existing no-installed-client stop admission rule.
 - M6 is complete. M7 still owns the final form responsibility audit, integrated verification/manual trial, permanent documentation wrap-up and PR/archive outcome.
+
+## M7.1 form ownership audit - 2026-12-19
+
+- [FORM-OWNERSHIP-AUDIT.md](FORM-OWNERSHIP-AUDIT.md) inventories every nontrivial responsibility in MainForm and MinimalForm, including StateCircleButton, constructors, event handlers, diagnostics, local pending/render state, registration helpers and disposal wiring. It compares them with each row of the target ownership table and identifies why retained view responsibilities belong there.
+- Remaining startup exceptions: MainForm chooses and publishes settings/key-reentry status (F1), and uses a textbox/file-existence check to admit or skip the saved script load (F2). Redundant settings-to-slider normalization after session initialization is recorded as F3. The audit proposes behavior-preserving ownership changes; it does not implement them or declare the final boundary checks passed.
+- No production/test code changed. Source, documentation-link, UTF-8 and whitespace checks are recorded in VERIFICATION.md. M7.2 and later integration/manual/permanent-documentation tasks remain pending.

@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M6 complete. M7 integration/audit/manual trial remain pending. Updated: 2026-12-19.
+Status: M1–M6 and M7.1 complete. Form audit records two startup ownership exceptions and redundant slider initialization; remaining M7 checks/integration/manual trial are pending. Updated: 2026-12-19.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -76,7 +76,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 ### M7 - Integrate and verify
 
-- [ ] Audit both forms against the target ownership table; document every remaining nontrivial form responsibility.
+- [x] Audit both forms against the target ownership table; document every remaining nontrivial form responsibility. [FORM-OWNERSHIP-AUDIT.md](FORM-OWNERSHIP-AUDIT.md) maps both complete files and delegated helpers to the target owners. MainForm still chooses startup status and saved-script load admission, and redundantly initializes normalized slider values. These are recorded follow-ups, not silently treated as completed extraction. No production changes were made; M7.2 and later verification remain pending.
 - [ ] Confirm command availability never reads Enabled/text/slider properties as session facts, and no core operation routes through a form callback.
 - [ ] Run the full solution build and both test projects; record results, failures and any environment limitations.
 - [ ] Manually trial full/minimal transitions during playback and connection, script drops/replacement, sliders and external changes, shortcuts, geometry, tooltips and opacity.

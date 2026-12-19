@@ -1183,3 +1183,20 @@ git diff --cached --check
 ```
 
 All runs passed on their first attempt. The initial ten new cases/selection passed 184 cases; adding late success/failure during initial connection setup produced the final twelve new cases and 186-case pass. Reports remain local under Git-ignored `artifacts/issue-86-close-verification/`. No real mpv or physical Handy trial was performed. M6 is complete; M7 remains pending.
+
+## M7.1 form ownership audit - 2026-12-19
+
+Starting revision: `921f9da`, clean working tree. Compared the complete MainForm.cs and MinimalForm.cs (including StateCircleButton) with the DESIGN.md target ownership table and dev/README.md convention. Traced their registration, shortcut, window-state and composition helpers, and checked session value initialization. The complete responsibility inventory and source anchors are in [FORM-OWNERSHIP-AUDIT.md](FORM-OWNERSHIP-AUDIT.md).
+
+The audit records two residual ownership exceptions: form-selected startup status and saved-script startup admission. It also records redundant initial slider normalization. All other listed form responsibilities are classified with their view/composition purpose, including the form diagnostic callback and local command-pending flag. These findings are documented, not fixed by this audit; M7.2 availability/callback confirmation remains pending.
+
+| Check | Actual result |
+| --- | --- |
+| Complete form/member/event inventory versus target table | Completed; both forms and delegated view helpers accounted for |
+| Startup fact/command trace | Confirmed F1/F2 exceptions and F3 duplication against composition/session initialization |
+| Changed documentation relative links and UTF-8 | Passed |
+| Working/staged whitespace checks | Passed |
+| Runtime build/tests | Not rerun for documentation-only changes; prior M6.6 results above remain historical evidence (685 full-suite cases), not a new M7 run |
+| Physical Handy / real mpv trial | Not performed; remains an explicit later M7 task |
+
+Only M7.1 is marked complete. No production or test files changed, and permanent architecture completion/PR/archive remain pending.

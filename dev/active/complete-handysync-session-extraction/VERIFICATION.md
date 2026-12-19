@@ -2,7 +2,7 @@
 
 Updated: 2026-12-19. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M6 complete. The M6.6 final close/lifecycle results and requirement-to-test map are recorded below; M7 integration/audit/manual trial remains pending.
+Current milestone: M1–M6 and M7.1–M7.4 complete. The M6.6 final close/lifecycle results, M7 audits, full automated verification and manual full/minimal trial are recorded below; M7.5–M7.6 remain.
 
 ## Pre-change baseline
 
@@ -1255,3 +1255,11 @@ Reports are local and Git-ignored: artifacts/issue-86-integration-verification/m
 Environment: Windows x64, OS version 10.0.26300; .NET SDK 11.0.100, MSBuild 18.12.2-1.26529.118. No global.json pins the SDK, so the installed SDK selected by dotnet was used. Projects target net10.0/net10.0-windows; test output confirms .NETCoreApp v10.0. Installed .NET 10 runtime and Windows Desktop runtime permit execution on this machine. No missing workload, restore or environment error occurred.
 
 Limitations: this run covers the default Debug configuration on this Windows environment. It is not a Release/publish/package or other-OS verification. No real mpv playback, physical Handy connection, cloud interoperability or manual full/minimal window trial was performed. Those manual checks remain later M7 work. Passing automation does not resolve M7.1's startup status/load-admission ownership findings or redundant slider initialization; those remain documented follow-ups. Permanent architecture completion and PR/archive outcome remain pending. M7.3 alone is newly marked complete.
+
+## M7.4 manual full/minimal trial
+
+Result: all requested manual checks passed, including full/minimal transitions during playback and connection, script drops/replacement, sliders and external value changes, shortcuts, geometry, tooltips and opacity.
+
+Observation: once, the tooltip for a slider in the minimal window remained attached to the mouse pointer as it moved across other applications and back to the main form. Restarting the application cleared it. The behavior could not be reproduced afterward. No other failures were observed.
+
+This is a manual user-reported trial; no automated test or real-device evidence is implied beyond the user's report. M7.4 is complete; permanent architecture documentation and PR/archive outcome remain pending.

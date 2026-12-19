@@ -1200,3 +1200,26 @@ The audit records two residual ownership exceptions: form-selected startup statu
 | Physical Handy / real mpv trial | Not performed; remains an explicit later M7 task |
 
 Only M7.1 is marked complete. No production or test files changed, and permanent architecture completion/PR/archive remain pending.
+
+## M7.2 availability and callback boundary confirmation - 2026-12-19
+
+Starting revision: `80db8c9`, clean working tree. The [M7.2 source audit](FORM-OWNERSHIP-AUDIT.md#m72---availability-and-callback-boundary-confirmation) records all eleven flag inputs, control-read classifications and production callback/dependency targets. Availability is independent of rendered controls, and no core operation is implemented through a form callback. Snapshot delivery and the existing form diagnostic sink remain permitted output callbacks; UI input adapters and explicit key/pipe/slider arguments are distinguished from session facts. M7.1 startup ownership findings remain open.
+
+Expanded FormControlPropertiesCannotOverwriteSessionFacts into BothFormsControlPropertiesCannotOverwriteSessionFactsOrAvailability with seven scenarios. Both forms' controls are deliberately changed away from published values. Equal-state publication and an actual new projection retain all session facts/flags despite those changes. Existing headless workflow, command-admission, dispatch and registration tests provide complementary evidence.
+
+| Check | Actual result |
+| --- | --- |
+| Boundary/dispatch/adjustment/connection/script/input/settings/close selection | 146 passed, 0 failed/skipped; 3 s; first attempt |
+| Test build of application dependencies and test project | Passed during focused test command |
+| Core source audit for form references, host contracts and Enabled/Text/slider reads | Passed; view input helpers excluded and inspected separately |
+| Changed documentation relative links/UTF-8; working/staged whitespace | Passed |
+| Full solution build and both complete test projects | Not rerun in M7.2; remains M7.3 |
+| Real mpv / physical Handy trial | Not performed; remains later M7 |
+
+Command from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncSessionBoundaryTests|FullyQualifiedName~HandySyncDispatchTests|FullyQualifiedName~HandySyncAdjustmentTests|FullyQualifiedName~HandySyncConnectionWorkflowTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandySyncScriptLoadCommandTests|FullyQualifiedName~HandySyncConnectionInputTests|FullyQualifiedName~HandySyncSettingsPersistenceTests|FullyQualifiedName~HandySyncCloseCommandTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m7-2-boundary.trx" --results-directory artifacts/issue-86-boundary-verification
+```
+
+TRX evidence remains local under Git-ignored artifacts/issue-86-boundary-verification/. Seven cases replace the earlier single main-form mutation case (six additional cases). Production code is unchanged. Only M7.2 is newly marked complete; later integration/manual/permanent-documentation tasks and the recorded startup follow-ups remain pending.

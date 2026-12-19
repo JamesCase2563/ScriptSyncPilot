@@ -302,22 +302,62 @@ public sealed class HandySyncSessionBoundaryTests
     }).GetAwaiter().GetResult();
 
     [STATestMethod]
-    public void FormControlPropertiesCannotOverwriteSessionFacts()
+    [DataRow("offline")]
+    [DataRow("controls-disabled")]
+    [DataRow("stroke-unavailable")]
+    [DataRow("paused")]
+    [DataRow("playing")]
+    [DataRow("disconnecting")]
+    [DataRow("closing")]
+    public void BothFormsControlPropertiesCannotOverwriteSessionFactsOrAvailability(string scenario)
     {
-        using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { DeviceOffsetMs = 140 },
+        using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings
+            { DeviceOffsetMs = 140, StrokeMinPercent = 20, StrokeMaxPercent = 80 },
             _ => throw new AssertFailedException("No client expected."), _ => { });
+        using var minimal = new MinimalForm(form, form.SessionController);
+        var controller = form.SessionController;
+        if (scenario is "paused" or "playing")
+        {
+            var player = new MpvSession(); // Ownership is transferred to the session.
+            typeof(MpvSession).GetProperty(nameof(MpvSession.IsPaused))!.SetValue(player, scenario == "paused");
+            controller.Mpv = player;
+            controller.SetAttachmentObserved(true);
+        }
+        if (scenario == "controls-disabled") controller.SetControlAvailability(false, false);
+        if (scenario == "stroke-unavailable") controller.SetControlAvailability(true, false);
+        if (scenario == "disconnecting") controller.HandyDisconnecting = true;
+        if (scenario == "closing") controller.IsClosing = true;
+        var expected = controller.State.Current;
         var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var type = typeof(ScriptSyncPilot.HandySync.MainForm);
-        ((Button)type.GetField("_connectButton", flags)!.GetValue(form)!).Enabled = false;
-        ((Button)type.GetField("_disconnectButton", flags)!.GetValue(form)!).Enabled = true;
-        ((Label)type.GetField("_status", flags)!.GetValue(form)!).Text = "presentation only";
-        ((DeviceSliderControl)type.GetField("_offsetSlider", flags)!.GetValue(form)!).SetValues(999, 0);
-        form.SessionController.PublishViewState();
-        var state = form.SessionController.State.Current;
-        Assert.IsTrue(state.CanConnect);
-        Assert.IsFalse(state.CanDisconnect || state.IsConnected);
-        Assert.AreEqual("Idle", state.Status);
-        Assert.AreEqual(140, state.OffsetMilliseconds);
+        foreach (var (view, buttons, offsetName, strokeName) in new[]
+        {
+            ((Form)form, new[] { "_connectButton", "_disconnectButton", "_attachMpvButton", "_detachMpvButton", "_playVideoButton", "_pauseVideoButton" }, "_offsetSlider", "_strokeSlider"),
+            ((Form)minimal, new[] { "_attached", "_connected", "_playing" }, "_offset", "_stroke")
+        })
+        {
+            foreach (var name in buttons)
+            {
+                var button = (Button)view.GetType().GetField(name, flags)!.GetValue(view)!;
+                button.Enabled = !button.Enabled;
+                button.Text = "presentation only";
+            }
+            var offset = (DeviceSliderControl)view.GetType().GetField(offsetName, flags)!.GetValue(view)!;
+            var stroke = (DeviceSliderControl)view.GetType().GetField(strokeName, flags)!.GetValue(view)!;
+            offset.Enabled = !offset.Enabled;
+            stroke.Enabled = !stroke.Enabled;
+            offset.SetValues(999, 0);
+            stroke.SetValues(5, 95);
+        }
+        foreach (var name in new[] { "_status", "_scriptPathBox", "_connectionKeyBox", "_mpvPipeBox" })
+            ((Control)form.GetType().GetField(name, flags)!.GetValue(form)!).Text = "presentation only";
+
+        controller.PublishViewState();
+        Assert.AreSame(expected, controller.State.Current,
+            "Republishing must not adopt any rendered control property, even while both views are hidden.");
+
+        controller.SetStatus("Session status"); // Force a new snapshot rather than relying only on deduplication.
+        Assert.AreEqual(expected with { Status = "Session status", Revision = expected.Revision + 1 }, controller.State.Current,
+            "Every fact and availability flag must survive a new projection independently of both views.");
     }
 
     [TestMethod]

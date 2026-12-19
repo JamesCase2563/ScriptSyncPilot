@@ -71,4 +71,52 @@ Source: [MinimalForm.cs](../../../src/ScriptSyncPilot.HandySync/MinimalForm.cs),
 | F2 | **Open: saved-script startup admission remains in MainForm.** Lines 225-228 read the path back from a textbox and use File.Exists before issuing LoadScript. Interactive browse/drop already delegate validation to the script workflow. Missing startup paths are silently retained today; blindly removing the check could change behavior. | Move the startup attempt/skip policy to session/script code with an explicit saved path and preserved missing-file behavior; keep path display in the view. |
 | F3 | **Redundant presentation initialization; no independent accepted state.** Lines 229-234 clamp/normalize saved device values into controls after CreateSession already called AcceptOffset/AcceptStroke and normalized the same settings. Interactive rendering uses snapshots. This duplication is unnecessary coupling, rather than a separate write/adoption implementation. | Initialize device widgets from the initial session snapshot and retain only UI range/step configuration in the form. |
 
-M7.1 records these findings without changing startup behavior. F1/F2 remain ownership exceptions to resolve before declaring the complete extraction finished; F3 is a cleanup candidate. M7.2 remains unchecked: it must audit availability producers and callback call chains beyond these form files. Full integration build/tests, real mpv/Handy trial, permanent architecture wrap-up and archive/PR outcome remain their separate M7 tasks.
+M7.1 records these findings without changing startup behavior. F1/F2 remain ownership exceptions to resolve before declaring the complete extraction finished; F3 is a cleanup candidate. The subsequent M7.2 audit is recorded below. Full integration build/tests, real mpv/Handy trial, permanent architecture wrap-up and archive/PR outcome remain their separate M7 tasks.
+
+## M7.2 - Availability and callback boundary confirmation
+
+Audited 2026-12-19 at starting revision `80db8c9`, clean working tree. Traced projection inputs, command entry/admission, workflow dependencies and production callback registrations. No production changes were needed. This confirms the specific availability/workflow-callback boundary; it does not close the startup findings F1-F3 above.
+
+### Availability producers and consumers
+
+All eleven flags originate in HandySyncSessionController.PublishViewStateCore (lines 265-296). HandySyncSessionState only deduplicates, assigns revisions and publishes the immutable projection; it does not infer facts from views.
+
+| Flags | Session-owned inputs |
+| --- | --- |
+| CanConnect / CanDisconnect | IsClosing, connecting/disconnecting state and current Handy client identity |
+| CanAttach / CanDetach | IsClosing, attachment/detachment in progress and current mpv identity |
+| CanPlay / CanPause | Transport availability above, pending video command and the current MpvSession.IsPaused observation |
+| CanEditOffset / CanEditStroke | IsClosing, disconnecting state and session-owned offset/stroke capability availability; offline editing remains available |
+| CanToggleConnection / CanToggleAttachment / CanTogglePlayback | OR of the corresponding two command flags above |
+
+Readiness in the same projection uses current selected script/client and installed revision, session readiness and lifecycle constraints. Neither readiness nor availability reads a button's Enabled/Text or a slider value/adjustment getter. Core controller, workflows, settings adapter, composition and state/dispatch contracts contain no MainForm/MinimalForm references or accesses to those control properties. The session's WinForms timers and application synchronization context are infrastructure dependencies, not form handles or control-derived facts.
+
+The forms assign flags to Enabled. MinimalForm additionally disables buttons during its own awaited command and while closing; that local feedback never writes availability back to the session. MinimalForm tooltip reads of Enabled/Text describe rendered controls. MainForm's offset label reads its rendered slider value for formatting. Shortcut focus checks and slider thumb selection are input translation. None are availability producers.
+
+Key/pipe textbox strings and user-selected slider values cross the boundary as explicit command arguments. They are validated/admitted in session code; they are not adopted as connection/readiness/accepted-value facts just because controls contain them. In particular, Connect/Attach commands validate current explicit inputs even when a snapshot offers the action. Playback commands recheck transport/lifecycle; queued device seek/sync paths recheck current player, pause and rate after the gate. F2's startup textbox/path check remains a documented load-attempt policy exception, not an availability calculation.
+
+Slider adjustment uses registration-owned SetAdjusting/SetVisible notifications. Poll adoption reads that session-maintained input state, never the live control; hide/capture-loss/unregister cleanup remains in the view bindings.
+
+### Callback/dependency trace
+
+| Boundary | Production target and direction | Classification |
+| --- | --- | --- |
+| LoadScript / installation / restoration / resume | Session -> HandySyncScriptWorkflow, injected Funscript.Load, controller-owned transport operations and shared-generation playback handler | Core implementation stays outside forms. No parse/setup/restore/resume form delegates. |
+| Connect / disconnect | Session -> HandySyncConnectionWorkflow -> controller preparation, capability adoption, clock/install/resume and teardown | No connection workflow callback to a form. |
+| mpv events, seeks, playback, sync and device polling/writes | Session-owned MpvSession event handlers, timers, gate operations, transport clients and commits | No event forwarding, time calculation, write/adoption or stop operation implemented by forms. |
+| Device client factory | Composition default creates HandyApiClient; controller invokes it after admission | Injectable dependency, not a form method. |
+| Settings writer | Composition default calls AppSettings.Save; adapter combines session snapshot and explicit UI inputs | Injectable persistence dependency, not a form save/retry delegate. RequestCloseAsync owns admission, rollback and shutdown. |
+| Dispatcher factory / Invoke / Notify / Post | Application context and session-owned closures | Infrastructure serialization/delivery. No Control.Invoke/BeginInvoke delegate is injected as the core dispatcher. |
+| Device-stop failure reporter | Session.ReportDeviceStopFailure passed to low-level teardown | Diagnostic method in the session, not a form stop/disconnect host. |
+| Snapshot callback | Session registration -> IHandySyncSessionView.OnSessionStateChanged -> form renderer | Presentation output only; state commits precede delivery. It supplies no result or workflow action. |
+| Log callback | MainForm passes Log to CreateSession; session diagnostics reach AppLog and guarded asynchronous UI append | Diagnostic output is intentionally a callback into the view. It does not perform core work, choose readiness, or supply command inputs/results. This confirmation does not claim every observer/logger exception is isolated. |
+| Settings error presentation | MainForm handles RequestCloseAsync's typed result and calls its configured reporter, then final Close if admitted | UI output after the session's policy decision; the reporter is not passed to the close engine. |
+| Browse/drop/button/shortcut delegates | View helpers -> MainForm.OpenDroppedScript or session commands; compact view -> current main input accessors/window transitions | Input-to-command direction. The compact drop adapter is not a core-to-form workflow callback. |
+
+No IHandy*Host, form workflow delegates or second playback implementation remain. The remaining Action/Func parameters are the dependencies/notifications above, internal state/transport closures, or view input wiring. Diagnostics and snapshot notifications still call the forms; **no core operation is delegated to a form callback**. This is an ownership confirmation, not a claim that forms receive no callbacks.
+
+### Executed evidence
+
+Expanded the former main-view-only control-mutation regression in [HandySyncSessionBoundaryTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncSessionBoundaryTests.cs) to seven scenarios: offline, controls disabled, stroke unavailable, paused, playing, disconnecting and closing. Each corrupts both forms' button text/enabled states, slider values/enabled states and main text inputs/status. Republish must retain the exact snapshot; a forced new status commit must preserve every other fact/availability flag. This also checks without showing either form.
+
+Existing headless tests cover authoritative projection without registrations, connection/failure cleanup, replacement/restoration, playback ordering, close/save retry and explicit input validation. Dispatch cases verify commits without pumping or a MainForm handle, ordered delivery and cleanup after delivery ends; adjustment cases verify registered notifications and cleanup. All 146 selected cases passed, including the seven expanded cases. Commands/results and remaining integration limits are recorded in [VERIFICATION.md](VERIFICATION.md#m72-availability-and-callback-boundary-confirmation---2026-12-19).

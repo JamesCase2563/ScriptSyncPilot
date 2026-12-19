@@ -2,7 +2,7 @@
 
 Updated: 2026-12-19. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M6 and M7.1–M7.4 complete. The M6.6 final close/lifecycle results, M7 audits, full automated verification and manual full/minimal trial are recorded below; M7.5–M7.6 remain.
+Current milestone: M1–M6 and M7.1–M7.6 complete. The M6.6 final close/lifecycle results, M7 audits, full automated verification, manual full/minimal and close/settings trials, and permanent architecture update are recorded below; PR/outcome recording and work-folder archive remain.
 
 ## Pre-change baseline
 
@@ -1263,3 +1263,11 @@ Result: all requested manual checks passed, including full/minimal transitions d
 Observation: once, the tooltip for a slider in the minimal window remained attached to the mouse pointer as it moved across other applications and back to the main form. Restarting the application cleared it. The behavior could not be reproduced afterward. No other failures were observed.
 
 This is a manual user-reported trial; no automated test or real-device evidence is implied beyond the user's report. M7.4 is complete; permanent architecture documentation and PR/archive outcome remain pending.
+
+## M7.5 close and settings trial
+
+Result: user confirmed the compact-window close control returns to MainForm, closing MainForm shuts down once, and settings save/retry works. This is a manual user-reported result.
+
+## M7.6 permanent architecture update
+
+Updated [dev/HandySync/ARCHITECTURE.md](../../HandySync/ARCHITECTURE.md) to describe session/workflow/composition ownership and the remaining MainForm and MinimalForm responsibilities. It now points to the form ownership audit for the startup status/notice choice, saved-script existence/admission policy, and redundant initial slider normalization. It also records the compact view's local presentation and close behavior and removes the obsolete statement that integration/manual trial remained pending. No production code changed for M7.6.

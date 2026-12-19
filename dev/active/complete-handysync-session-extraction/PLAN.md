@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M6 and M7.1–M7.4 complete. Full solution build is clean; all 691 tests pass. Form audit records two startup ownership exceptions and redundant slider initialization; M7.5–M7.6 remain. Updated: 2026-12-19.
+Status: M1–M6 and M7.1–M7.6 complete. Full solution build is clean; all 691 tests pass. Form audit records two startup ownership exceptions and redundant slider initialization; PR/outcome recording and work-folder archive remain. Updated: 2026-12-19.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -80,8 +80,8 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Confirm command availability never reads Enabled/text/slider properties as session facts, and no core operation routes through a form callback. The [M7.2 audit](FORM-OWNERSHIP-AUDIT.md#m72---availability-and-callback-boundary-confirmation) traces all eleven flags, command admission and every callback category; retained form callbacks provide diagnostics/rendering only. Expanded the control-independence regression to both forms in seven states; all 146 focused cases pass. No production changes were needed. M7.1 startup findings remain open and full integration/manual verification remains pending.
 - [x] Run the full solution build and both test projects; record results, failures and any environment limitations. Debug solution build passed with zero warnings/errors; 591 application and 100 Common tests passed, with zero failures/skips, on their first attempts. [VERIFICATION.md](VERIFICATION.md#m73-full-solution-build-and-complete-test-projects---2026-12-19) records commands, environment and limitations. No real mpv/Handy trial or Release/publish check was performed; startup follow-ups and later M7 tasks remain pending.
 - [x] Manually trial full/minimal transitions during playback and connection, script drops/replacement, sliders and external changes, shortcuts, geometry, tooltips and opacity. All checks passed; an intermittent minimal-window slider tooltip followed the pointer across other apps and the main form once. Restarting cleared it, and it could not be reproduced. See [VERIFICATION.md](VERIFICATION.md#m74-manual-fullminimal-trial).
-- [x] Confirm compact X returns to MainForm, main close shuts down once, and settings save/retry works.
-- [ ] Update permanent HandySync architecture to describe the implemented ownership and remaining form responsibilities.
+- [x] Confirm compact X returns to MainForm, main close shuts down once, and settings save/retry works. Manual trial passed; see [VERIFICATION.md](VERIFICATION.md#m75-close-and-settings-trial).
+- [x] Update permanent HandySync architecture to describe the implemented ownership and remaining form responsibilities. Updated [ARCHITECTURE.md](../../HandySync/ARCHITECTURE.md); see [VERIFICATION.md](VERIFICATION.md#m76-permanent-architecture-update).
 - [ ] Record PR/outcome and archive this work folder when complete, following dev/README.md.
 
 ## Verification approach

@@ -11,7 +11,7 @@ namespace ScriptSyncPilot.HandySync;
 /// </summary>
 public sealed class ScriptWaveformControl : Control
 {
-    private Funscript? _script;
+    private HandySyncWaveformData? _waveform;
     private double _scriptDurationSeconds;
     private double _mediaDurationSeconds;
     private double _playheadSeconds;
@@ -34,12 +34,13 @@ public sealed class ScriptWaveformControl : Control
     // The script usually ends before the video does, so the video's duration wins as the X axis when known.
     private double AxisDurationSeconds => _mediaDurationSeconds > 0 ? _mediaDurationSeconds : _scriptDurationSeconds;
 
-    public void SetScript(Funscript? script)
+    public void SetWaveform(HandySyncWaveformData? waveform)
     {
-        _script = script;
-        _scriptDurationSeconds = script is { Actions.Count: > 0 } ? script.Actions[^1].At / 1000.0 : 0;
+        if (ReferenceEquals(_waveform, waveform)) return;
+        _waveform = waveform;
+        _scriptDurationSeconds = waveform?.DurationSeconds ?? 0;
         _playheadSeconds = 0;
-        _fittedSpeedRange = SegmentSpeedScaleCalculator.FitToScript(script?.Actions ?? []);
+        _fittedSpeedRange = waveform?.FittedSpeedRange ?? new(0, 100);
         Invalidate();
     }
 
@@ -55,7 +56,6 @@ public sealed class ScriptWaveformControl : Control
         {
             _manualSpeedRange = new SegmentSpeedColorRange(0, 400);
         }
-        _fittedSpeedRange = SegmentSpeedScaleCalculator.FitToScript(_script?.Actions ?? []);
         Invalidate();
     }
 
@@ -119,7 +119,7 @@ public sealed class ScriptWaveformControl : Control
         using (var midPen = new Pen(Color.FromArgb(55, 55, 55)))
             g.DrawLine(midPen, 0, height / 2f, width, height / 2f);
 
-        var actions = _script?.Actions;
+        var actions = _waveform?.Actions;
         var duration = AxisDurationSeconds;
         if (actions is { Count: > 0 } && duration > 0 && width > 0)
         {

@@ -47,7 +47,7 @@ public sealed class ScriptDiagnosticsTests
             _ = form.Handle;
             form.SessionController.ReplaceHandyClient(client);
 
-            var check = form.SessionController.ValidateFirmwareAndGateAsync(form, client);
+            var check = form.SessionController.ReadFirmwareGateAsync(client);
             Complete(check);
 
             Assert.AreEqual(1, requestCount, "Hardware logging should reuse the firmware info request.");
@@ -100,7 +100,7 @@ public sealed class ScriptDiagnosticsTests
         _ = form.Handle;
         form.SessionController.ReplaceHandyClient(client);
 
-        var check = form.SessionController.ValidateFirmwareAndGateAsync(form, client);
+        var check = form.SessionController.ReadFirmwareGateAsync(client);
         Complete(check);
 
         var log = GetField<TextBox>(form, "_log").Text;
@@ -211,6 +211,8 @@ public sealed class ScriptDiagnosticsTests
         var oldApp = Path.GetFileName(Path.GetDirectoryName(AppLog.FilePath)!);
         AppLog.Init("ScriptSyncPilot-diagnostics-test-" + Guid.NewGuid().ToString("N"));
         var logPath = AppLog.FilePath;
+        var scriptPath = Path.GetTempFileName();
+        File.WriteAllText(scriptPath, "{\"actions\":[{\"at\":0,\"pos\":50}]}");
         try
         {
             var replacing = false;
@@ -242,15 +244,13 @@ public sealed class ScriptDiagnosticsTests
             _ = form.Handle;
             form.SessionController.ReplaceHandyClient(client);
             var script = new Funscript();
-            SetField(form, "_script", script);
-            Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(form, client));
+            form.SessionController.SelectScript(script, "");
+            Complete(form.SessionController.EnsureCurrentScriptInstalledAsync(client));
             Assert.IsTrue(ReferenceEquals(client, form.SessionController.InstalledScriptClient));
 
-            SetField(form, "_script", new Funscript());
-            form.SessionController.ScriptVersion = 1L;
+            form.SessionController.CompleteDevicePreparation();
             replacing = true;
-            var replacement = (Task)form.GetType().GetMethod("ReSetupScriptAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null)!;
+            var replacement = form.SessionController.LoadScript(scriptPath)!.SetupCompletion;
             Complete(replacement);
             var visible = GetField<TextBox>(form, "_log").Text;
             var persistent = File.ReadAllText(logPath);
@@ -267,6 +267,7 @@ public sealed class ScriptDiagnosticsTests
         }
         finally
         {
+            File.Delete(scriptPath);
             AppLog.Init(oldApp);
             if (File.Exists(logPath)) File.Delete(logPath);
             var directory = Path.GetDirectoryName(logPath)!;

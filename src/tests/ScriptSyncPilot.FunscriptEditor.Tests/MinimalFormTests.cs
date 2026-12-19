@@ -107,7 +107,7 @@ public sealed class MinimalFormTests
     {
         using var main = CreateMain();
         main.Show();
-        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        main.SessionController.SetControlAvailability(true, true);
         main.SessionController.SetStrokeRange(20, 80);
         if (minimalMode) main.EnterMinimalMode();
         Form view = minimalMode ? main.MinimalView! : main;
@@ -216,7 +216,7 @@ public sealed class MinimalFormTests
             return new HandyApiClient(key, handler, new Uri("https://example.invalid/api/"), hosting);
         }, _ => saves++, _ => { });
         var script = new ScriptSyncPilot.Common.Funscript();
-        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(main, script);
+        main.SessionController.SelectScript(script, "");
         main.Show();
         var controller = main.SessionController;
         var pollTimer = controller.DevicePollTimer;
@@ -255,7 +255,7 @@ public sealed class MinimalFormTests
             Assert.AreSame(minimal, main.MinimalView);
             Assert.AreSame(pollTimer, controller.DevicePollTimer);
             Assert.AreSame(syncTimer, controller.SyncTimer);
-            Assert.AreSame(script, ((IHandySyncSessionHost)main).Script);
+            Assert.AreSame(script, main.SessionController.SelectedScript);
             Assert.AreEqual("Connected", connection.Text);
         }
         Assert.AreEqual(1, creations);
@@ -330,12 +330,47 @@ public sealed class MinimalFormTests
     }
 
     [STATestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PolledValuesRenderInBothFormsWithoutSchedulingWrites(bool minimalActive)
+    {
+        using var handler = new CompactDeviceHandler();
+        using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.invalid/api/"));
+        using var main = new HandyForm(new AppSettings { DeviceOffsetMs = -500 }, _ => client, _ => { });
+        main.Show();
+        main.EnterMinimalMode();
+        if (!minimalActive) main.ExitMinimalMode();
+        var controller = main.SessionController;
+        controller.ReplaceHandyClient(client);
+        controller.DeviceControlsSupported = true;
+        var poll = controller.PollDeviceValuesAsync();
+        PumpUntil(() => poll.IsCompleted);
+        poll.GetAwaiter().GetResult();
+        foreach (var surface in new Form[] { main, main.MinimalView! })
+        {
+            var sliders = Descendants(surface).OfType<DeviceSliderControl>().ToArray();
+            Assert.AreEqual(140, sliders.Single(slider => !slider.IsRange).LowerValue);
+            var stroke = sliders.Single(slider => slider.IsRange);
+            Assert.AreEqual(20, stroke.LowerValue);
+            Assert.AreEqual(80, stroke.UpperValue);
+        }
+        Assert.AreEqual(HandySyncValueHealth.Applied, controller.State.Current.OffsetHealth);
+        Assert.AreEqual(HandySyncValueHealth.Applied, controller.State.Current.StrokeHealth);
+        Assert.AreEqual(0, controller.OffsetEditVersion);
+        Assert.AreEqual(0, controller.StrokeEditVersion);
+        Assert.IsNull(controller.OffsetWriteCts);
+        Assert.IsNull(controller.StrokeWriteCts);
+        Assert.AreEqual(0, handler.OffsetWrites);
+        Assert.AreEqual(0, handler.StrokeWrites);
+    }
+
+    [STATestMethod]
     public void CompactSlidersShareValuesWithMainViewAndKeepTheirOrientation()
     {
         using var main = CreateMain();
         main.Show();
         var controller = main.SessionController;
-        ((IHandyDevicePollHost)main).EnableDeviceControls(true);
+        main.SessionController.SetControlAvailability(true, true);
         controller.SetOffset(140);
         controller.SetStrokeRange(20, 80);
         main.EnterMinimalMode();
@@ -358,7 +393,7 @@ public sealed class MinimalFormTests
         controller.SetStrokeRange(35, 65);
         Assert.AreEqual(35, stroke.LowerValue);
         Assert.AreEqual(65, stroke.UpperValue);
-        ((IHandyDevicePollHost)main).AdoptOffset(90, true);
+        controller.AcceptOffset(90);
         Assert.AreEqual(90, offset.LowerValue);
     }
 
@@ -495,8 +530,7 @@ public sealed class MinimalFormTests
         });
         using var main = new HandyForm(new AppSettings { MpvIpcPipe = pipeName },
             _ => throw new InvalidOperationException("Unexpected Handy connection"), _ => { }, _ => { });
-        typeof(HandyForm).GetField("_script", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(main, new ScriptSyncPilot.Common.Funscript());
+        main.SessionController.SelectScript(new ScriptSyncPilot.Common.Funscript(), "");
         main.Show();
         main.EnterMinimalMode();
         var buttons = Descendants(main.MinimalView!).OfType<StateCircleButton>().ToArray();

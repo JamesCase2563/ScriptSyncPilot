@@ -23,10 +23,10 @@ public sealed class DeviceControlPollingTests
         var slider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
 
         slider.SetValues(10, 90);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
         PumpUntil(() => handler.FirstWriteStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
         slider.SetValues(25, 75);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
         handler.ReleaseFirstWrite.TrySetResult();
         PumpUntil(() => handler.Bodies.Count == 2, TimeSpan.FromSeconds(3));
 
@@ -50,9 +50,9 @@ public sealed class DeviceControlPollingTests
         _ = form.Handle;
 
         slider.SetValues(15, 85);
-        offset.SetValues(150, 0);
-        form.SessionController.ScheduleOffsetWrite(offset.LowerValue);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.AcceptOffset(150);
+        form.SessionController.SetOffset(offset.LowerValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
         var disconnect = form.SessionController.DisconnectHandyAsync();
         PumpUntil(() => disconnect.IsCompleted, TimeSpan.FromSeconds(3));
         disconnect.GetAwaiter().GetResult();
@@ -85,8 +85,8 @@ public sealed class DeviceControlPollingTests
 
         var disconnect = form.SessionController.DisconnectHandyAsync();
         PumpUntil(() => stopStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
-        form.SessionController.ScheduleOffsetWrite(125);
-        form.SessionController.ScheduleStrokeWrite(20, 80);
+        form.SessionController.SetOffset(125);
+        form.SessionController.SetStrokeRange(20, 80);
         releaseStop.TrySetResult();
         PumpUntil(() => disconnect.IsCompleted, TimeSpan.FromSeconds(3));
         disconnect.GetAwaiter().GetResult();
@@ -130,14 +130,14 @@ public sealed class DeviceControlPollingTests
         typeof(ScriptSyncPilot.Common.MpvSession).GetProperty(nameof(ScriptSyncPilot.Common.MpvSession.Speed))!
             .SetValue(session, 1.0);
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.InstalledScriptClient = client;
         form.SessionController.Mpv = session;
         _ = form.Handle;
 
-        var play = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
+        var play = form.SessionController.HandleMpvPauseChangedAsync(session);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
-        var queuedSeek = form.SessionController.HandleMpvPositionChangedAsync(form, session, 10d);
+        var queuedSeek = form.SessionController.HandleMpvPositionChangedAsync(session, 10d);
         Assert.IsFalse(queuedSeek.IsCompleted);
 
         var drainTimer = Stopwatch.StartNew();
@@ -176,14 +176,14 @@ public sealed class DeviceControlPollingTests
             .SetValue(session, 1.0);
         InitializeWritableForm(form, client);
         form.SessionController.Mpv = session;
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         _ = form.Handle;
         var syncTimer = form.SessionController.SyncTimer;
         syncTimer.Start();
 
-        var failedPlay = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
+        var failedPlay = form.SessionController.HandleMpvPauseChangedAsync(session);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
-        var newerSync = form.SessionController.SynchronizePlaybackAsync(form);
+        var newerSync = form.SessionController.SynchronizePlaybackAsync();
         Assert.IsFalse(newerSync.IsCompleted, "The newer command must be queued behind the in-flight play.");
 
         releasePlay.TrySetResult();
@@ -194,7 +194,7 @@ public sealed class DeviceControlPollingTests
 
         Assert.AreEqual(2, handler.Requests.Count);
         Assert.AreEqual("hssp/synctime", handler.Requests[1].Path);
-        Assert.IsTrue((bool)GetPrivateField(form, "_hsspReady")!, "An older failure must not suspend readiness after a newer command runs.");
+        Assert.IsTrue(form.SessionController.PlaybackReady, "An older failure must not suspend readiness after a newer command runs.");
         Assert.IsTrue(syncTimer.Enabled, "An older failure must not stop synchronization after a newer command runs.");
         Assert.IsFalse(((TextBox)GetPrivateField(form, "_log")!).Text.Contains("simulated stale play failure", StringComparison.Ordinal));
         syncTimer.Stop();
@@ -220,7 +220,7 @@ public sealed class DeviceControlPollingTests
         }
         InitializeWritableForm(form, client);
         form.SessionController.Mpv = staleSession;
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         _ = form.Handle;
         var originalStatus = ((Label)GetPrivateField(form, "_status")!).Text;
 
@@ -228,9 +228,9 @@ public sealed class DeviceControlPollingTests
         Assert.IsTrue(gate.Wait(0));
         Task queued = producer switch
         {
-            "seek" => form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 10d),
-            "play" => form.SessionController.HandleMpvPauseChangedAsync(form, staleSession, false),
-            _ => form.SessionController.SynchronizePlaybackAsync(form)
+            "seek" => form.SessionController.HandleMpvPositionChangedAsync(staleSession, 10d),
+            "play" => form.SessionController.HandleMpvPauseChangedAsync(staleSession),
+            _ => form.SessionController.SynchronizePlaybackAsync()
         };
         Assert.IsFalse(queued.IsCompleted, "The callback must be waiting behind the device-command gate.");
         form.SessionController.Mpv = replacementSession;
@@ -239,7 +239,7 @@ public sealed class DeviceControlPollingTests
         queued.GetAwaiter().GetResult();
 
         Assert.AreSame(replacementSession, form.SessionController.Mpv);
-        Assert.IsTrue((bool)GetPrivateField(form, "_hsspReady")!);
+        Assert.IsTrue(form.SessionController.PlaybackReady);
         Assert.AreEqual(originalStatus, ((Label)GetPrivateField(form, "_status")!).Text,
             "A queued callback from the replaced session must not change the current status.");
         Assert.AreEqual(0, handler.Requests.Count, "A queued callback from the replaced session must send no HSSP command.");
@@ -260,10 +260,10 @@ public sealed class DeviceControlPollingTests
             .SetValue(replacementSession, 8.5);
         InitializeWritableForm(form, client);
         form.SessionController.Mpv = replacementSession;
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         SetPrivateField(form.SessionController, "_lastKnownPosition", 42d);
 
-        form.SessionController.SynchronizePlaybackAsync(form).GetAwaiter().GetResult();
+        form.SessionController.SynchronizePlaybackAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(1, handler.Requests.Count);
         Assert.AreEqual("hssp/synctime", handler.Requests[0].Path);
@@ -301,7 +301,7 @@ public sealed class DeviceControlPollingTests
         }
         InitializeWritableForm(form, client);
         form.SessionController.Mpv = staleSession;
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         _ = form.Handle;
         var originalStatus = ((Label)GetPrivateField(form, "_status")!).Text;
 
@@ -309,11 +309,16 @@ public sealed class DeviceControlPollingTests
             typeof(ScriptSyncPilot.Common.MpvSession).GetProperty(nameof(ScriptSyncPilot.Common.MpvSession.Speed))!
                 .SetValue(staleSession, 0.5);
         var operation = producer == "seek"
-            ? form.SessionController.HandleMpvPositionChangedAsync(form, staleSession, 10d)
-            : form.SessionController.HandleMpvPauseChangedAsync(form, staleSession, false);
+            ? form.SessionController.HandleMpvPositionChangedAsync(staleSession, 10d)
+            : form.SessionController.HandleMpvPauseChangedAsync(staleSession);
         PumpUntil(() => requestStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
-        if (producer == "rate-stop-client") form.SessionController.ReplaceHandyClient(replacementClient);
+        if (producer == "rate-stop-client")
+        {
+            form.SessionController.ReplaceHandyClient(replacementClient);
+            HandySyncTestSession.Ready(form.SessionController);
+        }
         else form.SessionController.Mpv = replacementSession;
+        originalStatus = ((Label)GetPrivateField(form, "_status")!).Text;
         releaseRequest.TrySetResult();
         PumpUntil(() => operation.IsCompleted, TimeSpan.FromSeconds(3));
         operation.GetAwaiter().GetResult();
@@ -321,7 +326,7 @@ public sealed class DeviceControlPollingTests
 
         Assert.AreSame(producer == "rate-stop-client" ? staleSession : replacementSession, form.SessionController.Mpv);
         Assert.AreSame(producer == "rate-stop-client" ? replacementClient : client, form.SessionController.Handy);
-        Assert.IsTrue((bool)GetPrivateField(form, "_hsspReady")!);
+        Assert.IsTrue(form.SessionController.PlaybackReady);
         Assert.AreEqual(originalStatus, ((Label)GetPrivateField(form, "_status")!).Text,
             "A successful old-session command must not set status for the replacement session.");
         var log = ((TextBox)GetPrivateField(form, "_log")!).Text;
@@ -360,12 +365,12 @@ public sealed class DeviceControlPollingTests
         using var form = new ScriptSyncPilot.HandySync.MainForm(new ScriptSyncPilot.HandySync.AppSettings(),
             _ => client, _ => { }, _ => { }, TimeSpan.FromMilliseconds(100));
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_hsspReady", true);
+        HandySyncTestSession.Ready(form.SessionController);
         form.SessionController.InstalledScriptClient = client;
         form.SessionController.Mpv = session;
         _ = form.Handle;
 
-        var play = form.SessionController.HandleMpvPauseChangedAsync(form, session, false);
+        var play = form.SessionController.HandleMpvPauseChangedAsync(session);
         PumpUntil(() => playStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         var disconnectTimer = Stopwatch.StartNew();
         var disconnect = form.SessionController.DisconnectHandyAsync();
@@ -472,7 +477,8 @@ public sealed class DeviceControlPollingTests
 
         var teardownTimer = Stopwatch.StartNew();
         var disconnect = form.SessionController.DisconnectHandyAsync();
-        PumpUntil(() => disconnect.IsCompleted && !form.SessionController.HandyDisconnecting,
+        PumpUntil(() => disconnect.IsCompleted && !form.SessionController.HandyDisconnecting
+            && ((Label)GetPrivateField(form, "_status")!).Text == "Idle",
             TimeSpan.FromSeconds(3));
         disconnect.GetAwaiter().GetResult();
 
@@ -582,18 +588,18 @@ public sealed class DeviceControlPollingTests
         using var form = new ScriptSyncPilot.HandySync.MainForm(new ScriptSyncPilot.HandySync.AppSettings(),
             _ => client, _ => { }, _ => { }, TimeSpan.FromMilliseconds(100));
         InitializeWritableForm(form, client);
-        SetPrivateField(form, "_script", new ScriptSyncPilot.Common.Funscript());
+        form.SessionController.SelectScript(new ScriptSyncPilot.Common.Funscript(), "");
         var deviceGate = form.SessionController.DeviceCommandGate;
         Assert.IsTrue(deviceGate.Wait(0));
 
         using var queuedCancellation = new CancellationTokenSource();
-        var queued = form.SessionController.EnsureCurrentScriptInstalledAsync(form, client, queuedCancellation.Token);
+        var queued = form.SessionController.EnsureCurrentScriptInstalledAsync(client, queuedCancellation.Token);
         Assert.IsFalse(queued.IsCompleted);
         queuedCancellation.Cancel();
         PumpUntil(() => queued.IsCompleted, TimeSpan.FromSeconds(2));
         Assert.IsTrue(queued.IsCanceled);
 
-        var alreadyCanceled = form.SessionController.EnsureCurrentScriptInstalledAsync(form, client, new CancellationToken(true));
+        var alreadyCanceled = form.SessionController.EnsureCurrentScriptInstalledAsync(client, new CancellationToken(true));
         PumpUntil(() => alreadyCanceled.IsCompleted, TimeSpan.FromSeconds(2));
         Assert.IsTrue(alreadyCanceled.IsCanceled);
 
@@ -625,11 +631,11 @@ public sealed class DeviceControlPollingTests
             _ => client, _ => { }, _ => { }, TimeSpan.FromMilliseconds(100));
         InitializeWritableForm(form, client);
         form.SessionController.InstalledScriptClient = client;
-        SetPrivateField(form, "_script", new ScriptSyncPilot.Common.Funscript());
+        form.SessionController.SelectScript(new ScriptSyncPilot.Common.Funscript(), "");
         form.SessionController.Mpv = new ScriptSyncPilot.Common.MpvSession();
         _ = form.Handle;
 
-        var detach = form.SessionController.DetachMpvAsync(form, true);
+        var detach = form.SessionController.DetachMpvAsync();
         PumpUntil(() => stopStarted.Task.IsCompleted, TimeSpan.FromSeconds(2));
         var closingArgs = new FormClosingEventArgs(CloseReason.UserClosing, false);
         typeof(Form).GetMethod("OnFormClosing", PrivateInstance)!.Invoke(form, [closingArgs]);
@@ -661,7 +667,7 @@ public sealed class DeviceControlPollingTests
         var deviceGate = form.SessionController.DeviceCommandGate;
         Assert.IsTrue(deviceGate.Wait(0));
 
-        var detach = form.SessionController.DetachMpvAsync(form, true);
+        var detach = form.SessionController.DetachMpvAsync();
         Assert.IsFalse(detach.IsCompleted);
         var shutdownTimer = Stopwatch.StartNew();
         var closingArgs = new FormClosingEventArgs(CloseReason.UserClosing, false);
@@ -730,8 +736,8 @@ public sealed class DeviceControlPollingTests
         gate.Wait();
         ((DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!).SetValues(125, 0);
         ((DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!).SetValues(20, 80);
-        form.SessionController.ScheduleOffsetWrite(125);
-        form.SessionController.ScheduleStrokeWrite(20, 80);
+        form.SessionController.SetOffset(125);
+        form.SessionController.SetStrokeRange(20, 80);
         PumpFor(TimeSpan.FromMilliseconds(250));
 
         form.SessionController.DeviceControlsSupported = false;
@@ -759,13 +765,13 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var gate = form.SessionController.DeviceCommandGate;
         gate.Wait();
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
         Assert.AreEqual(0, handler.Requests.Count);
         gate.Release();
 
-        var firstPoll = form.SessionController.PollDeviceValuesAsync(form);
+        var firstPoll = form.SessionController.PollDeviceValuesAsync();
         PumpUntil(() => handler.Requests.Count == 1, TimeSpan.FromSeconds(2));
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
         Assert.AreEqual(1, handler.Requests.Count);
         PumpUntil(() => firstPoll.IsCompleted, TimeSpan.FromSeconds(3));
         firstPoll.GetAwaiter().GetResult();
@@ -796,8 +802,8 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(100, 0);
-        stroke.SetValues(20, 80);
+        form.SessionController.AcceptOffset(100);
+        form.SessionController.AcceptStroke(20, 80);
         form.SessionController.LastDeviceOffset = 100;
         form.SessionController.LastDeviceStroke = new HandyApiClient.SliderStroke
         {
@@ -807,7 +813,7 @@ public sealed class DeviceControlPollingTests
             MaxAbsolute = 85
         };
 
-        var poll = form.SessionController.PollDeviceValuesAsync(form);
+        var poll = form.SessionController.PollDeviceValuesAsync();
         PumpUntil(() => offsetReadStarted.Task.IsCompleted, TimeSpan.FromSeconds(3));
         form.SessionController.HandyDisconnecting = true;
         form.SessionController.ReplaceHandyClient(null);
@@ -843,7 +849,7 @@ public sealed class DeviceControlPollingTests
             MaxAbsolute = 95
         };
 
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
@@ -872,8 +878,8 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(100, 0);
-        stroke.SetValues(20, 80);
+        form.SessionController.AcceptOffset(100);
+        form.SessionController.AcceptStroke(20, 80);
         form.SessionController.LastDeviceOffset = 100;
         form.SessionController.LastDeviceStroke = new HandyApiClient.SliderStroke
         {
@@ -884,11 +890,12 @@ public sealed class DeviceControlPollingTests
         };
         form.SessionController.StrokeMinAbsolute = 25d;
         form.SessionController.StrokeMaxAbsolute = 85d;
-        InvokePrivate(form, "UpdateStrokeLabel");
-        SetPrivateField(offset, "_dragging", true);
-        SetPrivateField(stroke, "_dragging", true);
+        form.SessionController.PublishViewState();
+        using var adjustment = form.SessionController.AttachView(new AdjustingPollView());
+        adjustment.SetAdjusting(HandySyncSlider.Offset, true);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, true);
 
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(100, offset.LowerValue);
         Assert.AreEqual(20, stroke.LowerValue);
@@ -899,9 +906,9 @@ public sealed class DeviceControlPollingTests
         Assert.AreEqual(25d, form.SessionController.StrokeMinAbsolute);
         Assert.IsTrue(((Label)GetPrivateField(form, "_strokeValue")!).Text.Contains("25.0-85.0 mm"));
 
-        SetPrivateField(offset, "_dragging", false);
-        SetPrivateField(stroke, "_dragging", false);
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        adjustment.SetAdjusting(HandySyncSlider.Offset, false);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, false);
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(250, offset.LowerValue);
         Assert.AreEqual(30, stroke.LowerValue);
@@ -920,13 +927,13 @@ public sealed class DeviceControlPollingTests
         _ = form.Handle;
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(33, 0);
-        stroke.SetValues(20, 80);
+        form.SessionController.AcceptOffset(33);
+        form.SessionController.AcceptStroke(20, 80);
         var initialStrokeState = ((Label)GetPrivateField(form, "_strokeState")!).Text;
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Application.DoEvents();
         }
 
@@ -963,12 +970,12 @@ public sealed class DeviceControlPollingTests
         form.SessionController.LastDeviceOffset = null;
         form.SessionController.LastDeviceStroke = null;
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
         Assert.AreEqual("not applied", ((Label)GetPrivateField(form, "_offsetState")!).Text);
         Assert.AreEqual("not applied", ((Label)GetPrivateField(form, "_strokeState")!).Text);
 
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
@@ -1000,15 +1007,15 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(200, 0);
-        stroke.SetValues(20, 80);
+        form.SessionController.AcceptOffset(200);
+        form.SessionController.AcceptStroke(20, 80);
         form.SessionController.OffsetWriteFailed = true;
         form.SessionController.StrokeWriteFailed = true;
-        ((Label)GetPrivateField(form, "_offsetState")!).Text = "not applied";
-        ((Label)GetPrivateField(form, "_strokeState")!).Text = "not applied";
+        form.SessionController.AcceptOffset(200, HandySyncValueHealth.NotApplied);
+        form.SessionController.AcceptStroke(20, 80, HandySyncValueHealth.NotApplied);
 
         for (var attempt = 0; attempt < 3; attempt++)
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(200, offset.LowerValue);
         Assert.AreEqual(20, stroke.LowerValue);
@@ -1050,24 +1057,21 @@ public sealed class DeviceControlPollingTests
         _ = form.Handle;
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(125, 0);
-        stroke.SetValues(25, 75);
+        form.SessionController.AcceptOffset(125);
+        form.SessionController.AcceptStroke(25, 75);
         var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
         var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
-        offsetState.Text = strokeState.Text = "applied";
+        form.SessionController.AcceptOffset(125, HandySyncValueHealth.Applied);
+        form.SessionController.AcceptStroke(25, 75, HandySyncValueHealth.Applied);
         var affectedState = failingEndpoint == "hstp/offset" ? offsetState : strokeState;
-        var affectedSlider = failingEndpoint == "hstp/offset" ? offset : stroke;
         var view = new AdjustingPollView();
-        form.SessionController.AttachView(view);
+        using var firstView = form.SessionController.AttachView(new AdjustingPollView());
+        using var secondView = form.SessionController.AttachView(view);
+        var adjustment = otherView ? secondView : firstView;
         for (var attempt = 0; attempt < 3; attempt++) Poll();
         Assert.AreEqual("device values unknown", affectedState.Text);
 
-        if (otherView)
-        {
-            view.IsAdjustingOffset = failingEndpoint == "hstp/offset";
-            view.IsAdjustingStroke = failingEndpoint == "slider/stroke";
-        }
-        else SetPrivateField(affectedSlider, "_dragging", true);
+        adjustment.SetAdjusting(failingEndpoint == "hstp/offset" ? HandySyncSlider.Offset : HandySyncSlider.Stroke, true);
 
         returnFailure = false;
         Poll();
@@ -1081,8 +1085,8 @@ public sealed class DeviceControlPollingTests
         Poll();
         Assert.AreEqual("device values unknown", affectedState.Text);
 
-        view.IsAdjustingOffset = view.IsAdjustingStroke = false;
-        SetPrivateField(affectedSlider, "_dragging", false);
+        adjustment.SetAdjusting(HandySyncSlider.Offset, false);
+        adjustment.SetAdjusting(HandySyncSlider.Stroke, false);
         Poll();
         Assert.AreEqual("applied", offsetState.Text);
         Assert.AreEqual("applied", strokeState.Text);
@@ -1090,21 +1094,18 @@ public sealed class DeviceControlPollingTests
         Assert.AreEqual(25, stroke.LowerValue);
         Assert.AreEqual(75, stroke.UpperValue);
         Assert.IsTrue(handler.Requests.All(request => request.Method == "GET"));
-        form.SessionController.DetachView(view);
+        secondView.Dispose();
 
         void Poll()
         {
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Application.DoEvents();
         }
     }
 
     private sealed class AdjustingPollView : IHandySyncSessionView
     {
-        public bool IsAdjustingOffset { get; set; }
-        public bool IsAdjustingStroke { get; set; }
         public void OnSessionStateChanged(HandySyncSessionViewState state) { }
-        public void OnSessionLogMessage(string message) { }
     }
 
     [STATestMethod]
@@ -1126,20 +1127,20 @@ public sealed class DeviceControlPollingTests
         _ = form.Handle;
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(125, 0);
-        stroke.SetValues(25, 75);
+        form.SessionController.AcceptOffset(125);
+        form.SessionController.AcceptStroke(25, 75);
         var initialStrokeState = ((Label)GetPrivateField(form, "_strokeState")!).Text;
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Application.DoEvents();
         }
         Assert.AreEqual("device values unknown", ((Label)GetPrivateField(form, "_offsetState")!).Text);
         Assert.AreEqual(initialStrokeState, ((Label)GetPrivateField(form, "_strokeState")!).Text);
 
         returnFailure = false;
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(125, offset.LowerValue);
         Assert.AreEqual(25, stroke.LowerValue);
@@ -1173,13 +1174,13 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
         var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
         var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
-        offsetState.Text = "applied";
-        strokeState.Text = "applied";
+        form.SessionController.AcceptOffset(125, HandySyncValueHealth.Applied);
+        form.SessionController.AcceptStroke(25, 75, HandySyncValueHealth.Applied);
         _ = form.Handle;
 
         for (var attempt = 0; attempt < 9; attempt++)
         {
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Application.DoEvents();
         }
 
@@ -1191,7 +1192,7 @@ public sealed class DeviceControlPollingTests
 
         returnFailure = false;
         for (var attempt = 0; attempt < 3; attempt++)
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual("applied", offsetState.Text);
         Assert.AreEqual("applied", strokeState.Text);
@@ -1206,10 +1207,10 @@ public sealed class DeviceControlPollingTests
         InitializePollingForm(form, client);
 
         form.SessionController.HandyDisconnecting = true;
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
         form.SessionController.HandyDisconnecting = false;
-        SetPrivateField(form, "_isClosing", true);
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.IsClosing = true;
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual(0, handler.Requests.Count);
     }
@@ -1236,8 +1237,8 @@ public sealed class DeviceControlPollingTests
         stroke.Enabled = controlsSupported && hasSlider;
         ((Label)GetPrivateField(form, "_offsetState")!).Text = controlsSupported ? "applied" : "unsupported";
         ((Label)GetPrivateField(form, "_strokeState")!).Text = hasSlider ? "unsupported" : "no slider";
-        stroke.SetValues(20, 80);
-        InvokePrivate(form, "UpdateStrokeLabel");
+        form.SessionController.AcceptStroke(20, 80);
+        form.SessionController.PublishViewState();
         var toolTip = (ToolTip)GetPrivateField(form, "_deviceToolTip")!;
         toolTip.SetToolTip(stroke, "Previous device physical settings.");
         _ = form.Handle;
@@ -1287,7 +1288,7 @@ public sealed class DeviceControlPollingTests
 
         for (var tick = 0; tick < 9; tick++)
         {
-            form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+            form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
             Application.DoEvents();
         }
 
@@ -1310,7 +1311,7 @@ public sealed class DeviceControlPollingTests
         form.SessionController.TemperatureHighTrigger = null;
         form.SessionController.TemperatureHysteresis = null;
 
-        form.SessionController.UpdateTemperatureAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.UpdateTemperatureAsync(client).GetAwaiter().GetResult();
 
         Assert.AreEqual(DeviceTemperatureBand.Warm, form.SessionController.TemperatureBand);
         Assert.AreEqual("Motor 68.0 °C (Warm)", ((Label)GetPrivateField(form, "_temperatureValue")!).Text);
@@ -1336,13 +1337,13 @@ public sealed class DeviceControlPollingTests
         form.SessionController.TemperatureHysteresis = 10d;
         _ = form.Handle;
 
-        form.SessionController.UpdateTemperatureAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.UpdateTemperatureAsync(client).GetAwaiter().GetResult();
         var temperature = (Label)GetPrivateField(form, "_temperatureValue")!;
         Assert.AreEqual("Motor 82.0 °C (High)", temperature.Text);
         Assert.AreEqual(DeviceTemperatureBand.Hot, form.SessionController.TemperatureBand);
 
         form.SessionController.DevicePollTick = 2;
-        form.SessionController.PollDeviceValuesAsync(form).GetAwaiter().GetResult();
+        form.SessionController.PollDeviceValuesAsync().GetAwaiter().GetResult();
 
         Assert.AreEqual("Motor -- °C (unavailable)", temperature.Text);
         Assert.AreEqual(DeviceTemperatureBand.Normal, form.SessionController.TemperatureBand);
@@ -1361,10 +1362,10 @@ public sealed class DeviceControlPollingTests
         _ = form.Handle;
         var offset = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var stroke = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offset.SetValues(175, 0);
-        stroke.SetValues(25, 75);
-        form.SessionController.ScheduleOffsetWrite(offset.LowerValue);
-        form.SessionController.ScheduleStrokeWrite(stroke.LowerValue, stroke.UpperValue);
+        form.SessionController.AcceptOffset(175);
+        form.SessionController.AcceptStroke(25, 75);
+        form.SessionController.SetOffset(offset.LowerValue);
+        form.SessionController.SetStrokeRange(stroke.LowerValue, stroke.UpperValue);
         var offsetState = (Label)GetPrivateField(form, "_offsetState")!;
         var strokeState = (Label)GetPrivateField(form, "_strokeState")!;
         PumpUntil(() => offsetState.Text == "not confirmed" && strokeState.Text == "not confirmed", TimeSpan.FromSeconds(4));
@@ -1397,7 +1398,7 @@ public sealed class DeviceControlPollingTests
         var strokeSliderForTooltip = (Control)GetPrivateField(form, "_strokeSlider")!;
         tooltip.SetToolTip(strokeSliderForTooltip, "Previous device physical slider settings.");
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
 
         Assert.IsFalse(((DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!).Enabled);
@@ -1408,10 +1409,10 @@ public sealed class DeviceControlPollingTests
         Assert.AreEqual(string.Empty, tooltip.GetToolTip(strokeSliderForTooltip));
         Assert.IsFalse(handler.Requests.Any(request => request.Path == "slider/stroke"),
             "Unknown slider capability must suppress the stroke read.");
-        form.SessionController.ScheduleStrokeWrite(20, 80);
+        form.SessionController.SetStrokeRange(20, 80);
         Assert.IsFalse(handler.Requests.Any(request => request.Method == "PUT" && request.Path == "slider/stroke"),
             "Unknown slider capability must suppress stroke writes.");
-        form.SessionController.UpdateTemperatureAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.UpdateTemperatureAsync(client).GetAwaiter().GetResult();
         Assert.AreEqual("Motor 77.0 °C (High)", ((Label)GetPrivateField(form, "_temperatureValue")!).Text);
 
         using var noSliderForm = new ScriptSyncPilot.HandySync.MainForm();
@@ -1425,12 +1426,12 @@ public sealed class DeviceControlPollingTests
         using var noSliderClient = new HandyApiClient("test-key", noSliderHandler, new Uri("https://example.test/api/"));
         InitializePollingForm(noSliderForm, noSliderClient);
 
-        noSliderForm.SessionController.ReadAndAdoptDeviceControlsAsync(noSliderForm, noSliderClient).GetAwaiter().GetResult();
+        noSliderForm.SessionController.ReadAndAdoptDeviceControlsAsync(noSliderClient).GetAwaiter().GetResult();
         noSliderForm.SessionController.DevicePollTimer.Stop();
 
         Assert.IsFalse(((DeviceSliderControl)GetPrivateField(noSliderForm, "_strokeSlider")!).Enabled);
         Assert.IsFalse(noSliderHandler.Requests.Any(request => request.Path == "slider/stroke"));
-        noSliderForm.SessionController.ScheduleStrokeWrite(20, 80);
+        noSliderForm.SessionController.SetStrokeRange(20, 80);
         Assert.IsFalse(noSliderHandler.Requests.Any(request => request.Method == "PUT"));
     }
 
@@ -1453,14 +1454,14 @@ public sealed class DeviceControlPollingTests
         using var client = new HandyApiClient("test-key", handler, new Uri("https://example.test/api/"));
         InitializePollingForm(form, client);
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
         Assert.IsFalse(strokeSlider.Enabled);
         Assert.AreEqual(expectedState, ((Label)GetPrivateField(form, "_strokeState")!).Text);
         Assert.IsFalse(handler.Requests.Any(request => request.Path == "slider/stroke"));
 
-        form.SessionController.ScheduleStrokeWrite(strokeSlider.LowerValue, strokeSlider.UpperValue);
+        form.SessionController.SetStrokeRange(strokeSlider.LowerValue, strokeSlider.UpperValue);
         Assert.IsFalse(handler.Requests.Any(request => request.Method == "PUT" && request.Path == "slider/stroke"));
     }
 

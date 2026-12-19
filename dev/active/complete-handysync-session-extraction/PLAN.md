@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M6 and M7.1–M7.2 complete. Form audit records two startup ownership exceptions and redundant slider initialization; remaining M7 checks/integration/manual trial are pending. Updated: 2026-12-19.
+Status: M1–M6 and M7.1–M7.3 complete. Full solution build is clean; all 691 tests pass. Form audit records two startup ownership exceptions and redundant slider initialization; remaining M7 checks/manual trial are pending. Updated: 2026-12-19.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -78,7 +78,7 @@ Each implementation milestone must put its extracted boundary into production, m
 
 - [x] Audit both forms against the target ownership table; document every remaining nontrivial form responsibility. [FORM-OWNERSHIP-AUDIT.md](FORM-OWNERSHIP-AUDIT.md) maps both complete files and delegated helpers to the target owners. MainForm still chooses startup status and saved-script load admission, and redundantly initializes normalized slider values. These are recorded follow-ups, not silently treated as completed extraction. No production changes were made; M7.2 and later verification remain pending.
 - [x] Confirm command availability never reads Enabled/text/slider properties as session facts, and no core operation routes through a form callback. The [M7.2 audit](FORM-OWNERSHIP-AUDIT.md#m72---availability-and-callback-boundary-confirmation) traces all eleven flags, command admission and every callback category; retained form callbacks provide diagnostics/rendering only. Expanded the control-independence regression to both forms in seven states; all 146 focused cases pass. No production changes were needed. M7.1 startup findings remain open and full integration/manual verification remains pending.
-- [ ] Run the full solution build and both test projects; record results, failures and any environment limitations.
+- [x] Run the full solution build and both test projects; record results, failures and any environment limitations. Debug solution build passed with zero warnings/errors; 591 application and 100 Common tests passed, with zero failures/skips, on their first attempts. [VERIFICATION.md](VERIFICATION.md#m73-full-solution-build-and-complete-test-projects---2026-12-19) records commands, environment and limitations. No real mpv/Handy trial or Release/publish check was performed; startup follow-ups and later M7 tasks remain pending.
 - [ ] Manually trial full/minimal transitions during playback and connection, script drops/replacement, sliders and external changes, shortcuts, geometry, tooltips and opacity.
 - [ ] Confirm compact X returns to MainForm, main close shuts down once, and settings save/retry works.
 - [ ] Update permanent HandySync architecture to describe the implemented ownership and remaining form responsibilities.

@@ -1223,3 +1223,35 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 ```
 
 TRX evidence remains local under Git-ignored artifacts/issue-86-boundary-verification/. Seven cases replace the earlier single main-form mutation case (six additional cases). Production code is unchanged. Only M7.2 is newly marked complete; later integration/manual/permanent-documentation tasks and the recorded startup follow-ups remain pending.
+
+## M7.3 full solution build and complete test projects - 2026-12-19
+
+Starting revision: `d28c737` (`M7.2 complete`), clean working tree on issue/86-complete-handysync-session-extraction. No production or test changes were needed. Built the complete five-project solution, then ran both unfiltered test projects against those binaries with --no-build --no-restore. The two test processes ran concurrently after the successful build, with separate TRX files.
+
+| Check | Actual result |
+| --- | --- |
+| Full solution Debug build, including restore | Passed; all projects up to date for restore; 0 warnings, 0 errors; 7.68 s |
+| Complete ScriptSyncPilot.FunscriptEditor.Tests suite (both applications) | 591 passed; 0 failed/skipped; 30 s |
+| Complete ScriptSyncPilot.Common.Tests suite | 100 passed; 0 failed/skipped; 5 s |
+| Combined full-suite cases | 691 passed; 0 failed/skipped |
+| Failures, hangs, aborts or retries | None; build and both suites passed on their first attempts; blame collector reported all application tests finished |
+| Changed documentation UTF-8/relative links and working/staged whitespace | Passed |
+
+The total increased by six from M6.6's 685 because M7.2 expanded one control-mutation case into seven scenarios. The complete suites include the session/controller, WinForms wiring, lifecycle, file/persistence, named-pipe and controlled-transport regressions; this is not only the focused M7.2 selection.
+
+Commands from repository root:
+
+```powershell
+dotnet --info
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m7-3-applications.trx" --results-directory artifacts/issue-86-integration-verification
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=m7-3-common.trx" --results-directory artifacts/issue-86-integration-verification
+git diff --check
+git diff --cached --check
+```
+
+Reports are local and Git-ignored: artifacts/issue-86-integration-verification/m7-3-applications.trx and m7-3-common.trx. Their counters were checked against the console results.
+
+Environment: Windows x64, OS version 10.0.26300; .NET SDK 11.0.100, MSBuild 18.12.2-1.26529.118. No global.json pins the SDK, so the installed SDK selected by dotnet was used. Projects target net10.0/net10.0-windows; test output confirms .NETCoreApp v10.0. Installed .NET 10 runtime and Windows Desktop runtime permit execution on this machine. No missing workload, restore or environment error occurred.
+
+Limitations: this run covers the default Debug configuration on this Windows environment. It is not a Release/publish/package or other-OS verification. No real mpv playback, physical Handy connection, cloud interoperability or manual full/minimal window trial was performed. Those manual checks remain later M7 work. Passing automation does not resolve M7.1's startup status/load-admission ownership findings or redundant slider initialization; those remain documented follow-ups. Permanent architecture completion and PR/archive outcome remain pending. M7.3 alone is newly marked complete.

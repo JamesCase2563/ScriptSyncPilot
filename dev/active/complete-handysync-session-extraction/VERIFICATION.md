@@ -1,8 +1,8 @@
 # HandySync session extraction verification
 
-Updated: 2026-12-18. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
+Updated: 2026-12-19. Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86).
 
-Current milestone: M1–M5 and M6.1–M6.5 complete. The M6.5 final host/helper cleanup results are recorded below; M6.6 and M7 remain pending.
+Current milestone: M1–M6 complete. The M6.6 final close/lifecycle results and requirement-to-test map are recorded below; M7 integration/audit/manual trial remains pending.
 
 ## Pre-change baseline
 
@@ -1141,3 +1141,45 @@ git diff --cached --check
 Intermediate results: the first focused selection passed 141 cases before hang diagnostics stopped WorkerCommitsCompleteWithoutPumpingAndSnapshotsArriveInRevisionOrder after it inherited a WinForms synchronization context from preceding UI cases. The fixture's three headless async tests now run on worker threads, preserving all cases/assertions; that same selection passed 295 cases. Completing unused-surface cleanup and including ScriptDiagnosticsTests produced the final 320-case pass. Both full suites passed on their first run. Reports remain local under Git-ignored `artifacts/issue-86-contract-cleanup/`.
 
 No real mpv or physical Handy trial was performed. M6.5 is complete; M6.6 and M7 remain pending.
+
+
+## M6.6 - Final close/lifecycle verification (2026-12-19)
+
+Starting commit: `1436978` (`Removed the remaining host interfaces, forwarding wrappers and obsolete helpers. All functional tests were retained.`), with a clean working tree. No production changes were needed. Added twelve direct RequestCloseAsync regression cases in [HandySyncCloseDuringWorkTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncCloseDuringWorkTests.cs); existing lifecycle/file/composition tests are retained.
+
+| Requirement | Executed evidence |
+| --- | --- |
+| Duplicate close requests | Existing HandySyncCloseCommandTests reject another thread during save, reentrant save/rollback notifications and duplicate requests while final stop is pending. Accepted inputs are not overwritten and saving occurs once. The new noncooperative final-stop case repeats pending duplicate admission through the actual two-second caller budget. |
+| Save failure then retry | Existing SettingsFailurePreservationTests exercise real protection, partial staging and denied replacement failures: original bytes/protected entries remain intact, error presentation sees restored admission with live player/client/timers/lifetime, and fresh-input retry saves and stops/disposes once. Command/persistence/characterization tests retain synthetic failure, fresh preference gathering and duplicate-admission coverage. |
+| Close during attachment | New CloseCancelsActivePipeAttachmentBeforeTheTransitionDeadline starts a real named-pipe connection attempt to a unique nonexistent endpoint, then closes. Cancellation releases the transition in less than 1.5 s, before the two-second shutdown deadline; no player/attachment or false success log survives, one admitted stop occurs, and final disposal completes. |
+| Close during initial setup | Two new CloseDuringInitialConnectionSetupNeverPromotesLateReadiness cases run the real connect preparation through upload into a retained setup request. Close returns with pending teardown; both late success and failure are rejected for installation/readiness/playback. A client with no recorded installed script retains the existing drain/dispose-without-extra-stop rule. |
+| Close during replacement upload/setup | Four new CloseDuringReplacementRetainsTransportAndRejectsLateInstallationOrResume cases block upload or setup with late success/failure. Accepted replacement path is saved, setup completion unwinds, and close permission returns with the client/gate retained. After session delivery ends, releasing transport permits final shutdown stop and disposal; upload cancellation sends no later setup, and neither stage sends play/synctime or reports a stale replacement failure. |
+| Close during pending/in-flight writes | Four new CloseCancelsDebouncedOrInflightWritesWithoutLateConfirmation cases cover offset and stroke. Accepted values are saved; pending debounce cannot send after close/disposal, and in-flight transport retains ownership until settlement. No canceled write confirms Applied afterward. One final stop follows retained work and precedes device/hosting disposal. |
+| Bounded stop / cancellation-ignoring transport | New NoncooperativeFinalStopReturnsByCallerBudgetAndRetainsOwnership holds a ten-second-budget HTTP operation beyond the real two-second close stop budget. Close returns between 1.5 and 3 s with pending teardown, client/gate ownership retained and duplicate admission rejected. Releasing transport after session disposal completes cleanup without UI delivery. Existing caller/request timeout, shutdown deadline, ignored cancellation and late UI-disposal cases retain their complementary coverage. |
+| Stop-before-dispose and one final owner | New cases record save/request begin/end/transport-disposal events and verify maximum request concurrency one. For installed clients, admitted final stop follows actual retained request settlement and completes before either transport is disposed. Each device/hosting transport disposes once; final state is not ready/pending and the semaphore is disposed. Existing composition/gate tests preserve owned/borrowed dispatcher lifetime, repeated disposal and stop-before-dispose through both views. |
+
+New tests are headless session tests with controlled HTTP transport and, for attachment cancellation, a local named-pipe client. They use the actual settings-close command and bounded/deferred teardown engine. Late transport success and failure are both covered; no artificial application lifetime flags replace RequestCloseAsync in these cases. Permanent [architecture](../../HandySync/ARCHITECTURE.md) and [inventory](INVENTORY.md) now reflect the completed extraction/verification boundary. M7 still requires its final responsibility audit, integrated/manual trial and PR/archive outcome.
+
+Principal existing fixtures: [HandySyncCloseCommandTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncCloseCommandTests.cs), [SettingsFailurePreservationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/SettingsFailurePreservationTests.cs), [DeviceControlPollingTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/DeviceControlPollingTests.cs), [HandyApiTimeoutTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandyApiTimeoutTests.cs), [HandySyncApplicationTests.cs](../../../src/tests/ScriptSyncPilot.FunscriptEditor.Tests/HandySyncApplicationTests.cs).
+
+| Check | Actual result |
+| --- | --- |
+| Final close-during-work/command/composition/file-preservation/gate/timeout/polling/script-workflow/characterization/minimal selection | 186 passed; 0 failed/skipped; 21 s |
+| Solution build | Passed; 0 warnings, 0 errors; 5.56 s |
+| Complete application suite | 585 passed; 0 failed/skipped; 30 s |
+| Complete Common suite | 100 passed; 0 failed/skipped; 5 s |
+| Total full-suite cases | 685 passed; 0 failed/skipped |
+| Verification-only source audit, working/staged whitespace, changed documentation links and UTF-8 | Passed |
+
+Commands from repository root:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal --filter "FullyQualifiedName~HandySyncCloseDuringWorkTests|FullyQualifiedName~HandySyncCloseCommandTests|FullyQualifiedName~HandySyncApplicationTests|FullyQualifiedName~SettingsFailurePreservationTests|FullyQualifiedName~HandySyncGateOwnershipTests|FullyQualifiedName~HandyApiTimeoutTests|FullyQualifiedName~DeviceControlPollingTests|FullyQualifiedName~HandySyncScriptWorkflowTests|FullyQualifiedName~HandySyncWorkflowCharacterizationTests|FullyQualifiedName~MinimalFormTests" --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=m6-6-focused-final.trx" --results-directory artifacts/issue-86-close-verification
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --blame-hang-timeout 30s --blame-hang-dump-type none --logger "trx;LogFileName=applications-final.trx" --results-directory artifacts/issue-86-close-verification
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal --logger "trx;LogFileName=common-final.trx" --results-directory artifacts/issue-86-close-verification
+git diff --check
+git diff --cached --check
+```
+
+All runs passed on their first attempt. The initial ten new cases/selection passed 184 cases; adding late success/failure during initial connection setup produced the final twelve new cases and 186-case pass. Reports remain local under Git-ignored `artifacts/issue-86-close-verification/`. No real mpv or physical Handy trial was performed. M6 is complete; M7 remains pending.

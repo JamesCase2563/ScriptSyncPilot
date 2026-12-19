@@ -351,3 +351,11 @@ The tables above record the pre-change inventory. Script workflow ownership has 
 - Removed DetachView in favor of registration-token disposal, redundant form PublishViewState calls, the unused MainForm.SessionState alias, PublishLog/OnSessionLogMessage broadcast surface, unused shutdown-result record and a dead timeout assignment. The snapshot view contract has one callback. Existing snapshot/registration/delivery/cleanup assertions remain.
 - Removed ValidateFirmwareAndGateAsync; firmware/diagnostic/gate tests call the same ReadFirmwareGateAsync operation as connection preparation, with its typed result. Removed an unused value-health fixture controller back-reference.
 - Three headless async dispatch methods now use worker-thread execution to avoid inheriting a WinForms synchronization context; all cases/assertions are preserved. Source audit confirms no IHandy*Host, SessionDisconnectHost, obsolete log/registration/result/wrapper symbols, form publication request, duplicate playback implementation or additional resource owner remains. Actual build/test results are in VERIFICATION.md.
+
+
+## M6.6 final close/lifecycle verification - 2026-12-19
+
+- Existing close-command, real-file retry/protection, composition, gate/timeout, script/disconnect and compact tests map to all M6.6 requirements in VERIFICATION.md. No production changes were needed.
+- Twelve new HandySyncCloseDuringWorkTests cases call RequestCloseAsync during active named-pipe attachment, initial connection setup, replacement upload/setup, debounced/in-flight offset/stroke writes and a cancellation-ignoring final stop. Setup completions include late success and failure.
+- The tests verify save-before-shutdown-stop, prompt attachment unwind, retained transport/client/gate ownership, no late installation/readiness/play/write confirmation, deadline-based close permission, deferred cleanup after session delivery ends and actual stop-before-dispose ordering. Initial canceled setup retains the existing no-installed-client stop admission rule.
+- M6 is complete. M7 still owns the final form responsibility audit, integrated verification/manual trial, permanent documentation wrap-up and PR/archive outcome.

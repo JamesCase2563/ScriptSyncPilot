@@ -193,6 +193,11 @@ internal sealed class HandySyncSessionController : IDisposable
         _controlsAvailable = offset;
         _strokeAvailable = stroke;
     });
+    private bool SetControlAvailability(HandyApiClient client, bool offset, bool stroke) => CommitDeviceState(client, () =>
+    {
+        _controlsAvailable = offset;
+        _strokeAvailable = stroke;
+    });
     public void AcceptOffset(int value, HandySyncValueHealth? health = null) => CommitState(() =>
     {
         _offsetMilliseconds = Math.Clamp(value, -1000, 1000);
@@ -1490,7 +1495,7 @@ internal sealed class HandySyncSessionController : IDisposable
     internal async Task ReadAndAdoptDeviceControlsAsync(HandyApiClient client)
     {
         if (!DeviceControlsSupported) return;
-        SetControlAvailability(false, false);
+        if (!SetControlAvailability(client, false, false)) return;
         var gateAcquired = false;
         try
         {
@@ -1603,10 +1608,9 @@ internal sealed class HandySyncSessionController : IDisposable
             if (gateAcquired) ReleaseDeviceCommandGate(client);
         }
 
-        if (DeviceControlsSupported && ReferenceEquals(Handy, client) && !HandyDisconnecting
-            && !IsClosing && !LifetimeCts.IsCancellationRequested)
+        if (DeviceControlsSupported && !HandyDisconnecting && !IsClosing && !LifetimeCts.IsCancellationRequested
+            && SetControlAvailability(client, true, HasDeviceSlider))
         {
-            SetControlAvailability(true, HasDeviceSlider);
             DevicePollTimer.Start();
         }
     }

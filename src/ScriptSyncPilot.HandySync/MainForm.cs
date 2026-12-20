@@ -323,13 +323,13 @@ public sealed class MainForm : Form, IHandySyncSessionView
     private void Log(string message)
     {
         AppLog.Write(message);
-        if (_isClosing || IsDisposed || !IsHandleCreated) return;
+        if (_sessionController?.IsClosing == true || IsDisposed || !IsHandleCreated) return;
 
         try
         {
             BeginInvoke(() =>
             {
-                if (!_isClosing && !IsDisposed && IsHandleCreated && !_log.IsDisposed)
+                if (_sessionController?.IsClosing != true && !IsDisposed && IsHandleCreated && !_log.IsDisposed)
                     _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
             });
         }

@@ -1230,32 +1230,71 @@ internal sealed class HandySyncSessionController : IDisposable
         DisconnectDeviceAsync(ReportDeviceStopFailure, _disconnectDrainTimeout, TimeSpan.FromSeconds(2));
     public void SetOffset(int milliseconds)
     {
-        if (IsClosing || HandyDisconnecting || !_controlsAvailable) return;
-        OffsetEditVersion++;
-        OffsetWriteFailed = false;
-        AcceptOffset(milliseconds, Handy is null ? HandySyncValueHealth.Offline : HandySyncValueHealth.Pending);
-        ScheduleOffsetWrite(milliseconds);
+        var write = _dispatcher.Invoke(() =>
+        {
+            if (IsClosing || HandyDisconnecting || !_controlsAvailable) return (Client: (HandyApiClient?)null, Cancellation: (CancellationTokenSource?)null);
+
+            OffsetEditVersion++;
+            OffsetWriteFailed = false;
+            var client = Handy;
+            CancellationTokenSource? write = null;
+            if (client is not null && IsCurrentHandyClient(client) && DeviceControlsSupported)
+            {
+                OffsetWriteCts?.Cancel();
+                write = CancellationTokenSource.CreateLinkedTokenSource(LifetimeCts.Token);
+                OffsetWriteCts = write;
+            }
+            else
+            {
+                OffsetWriteCts?.Cancel();
+                OffsetWriteCts = null;
+            }
+            AcceptOffset(milliseconds, write is null ? HandySyncValueHealth.Offline : HandySyncValueHealth.Pending);
+            PublishViewStateCore();
+            return (Client: write is null ? null : client, Cancellation: write);
+        });
+        if (write.Client is not null && write.Cancellation is not null)
+        {
+            if (_dispatcher.Invoke(() => ReferenceEquals(OffsetWriteCts, write.Cancellation)))
+                _ = WriteOffsetAfterDebounceAsync(write.Client, milliseconds, write.Cancellation);
+            else
+                write.Cancellation.Dispose();
+        }
     }
     public void SetStrokeRange(int minimumPercent, int maximumPercent)
     {
-        if (IsClosing || HandyDisconnecting || !_strokeAvailable) return;
-        StrokeEditVersion++;
-        StrokeWriteFailed = false;
-        StrokeMinAbsolute = null;
-        StrokeMaxAbsolute = null;
-        AcceptStroke(minimumPercent, maximumPercent, Handy is null ? HandySyncValueHealth.Offline : HandySyncValueHealth.Pending);
-        ScheduleStrokeWrite(minimumPercent, maximumPercent);
-    }
+        var write = _dispatcher.Invoke(() =>
+        {
+            if (IsClosing || HandyDisconnecting || !_strokeAvailable) return (Client: (HandyApiClient?)null, Cancellation: (CancellationTokenSource?)null);
 
-    private void ScheduleOffsetWrite(int offset)
-    {
-        var client = Handy;
-        if (client is null || !IsCurrentHandyClient(client) || !DeviceControlsSupported) return;
-        OffsetWriteCts?.Cancel();
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeCts.Token);
-        OffsetWriteCts = cancellation;
-        AcceptOffset(offset, HandySyncValueHealth.Pending);
-        _ = WriteOffsetAfterDebounceAsync(client, offset, cancellation);
+            StrokeEditVersion++;
+            StrokeWriteFailed = false;
+            StrokeMinAbsolute = null;
+            StrokeMaxAbsolute = null;
+            var client = Handy;
+            CancellationTokenSource? cancellation = null;
+            if (client is not null && IsCurrentHandyClient(client) && DeviceControlsSupported && HasDeviceSlider)
+            {
+                StrokeWriteCts?.Cancel();
+                cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeCts.Token);
+                StrokeWriteCts = cancellation;
+            }
+            else
+            {
+                StrokeWriteCts?.Cancel();
+                StrokeWriteCts = null;
+            }
+            AcceptStroke(minimumPercent, maximumPercent, cancellation is null ? HandySyncValueHealth.Offline : HandySyncValueHealth.Pending);
+            PublishViewStateCore();
+            return (Client: cancellation is null ? null : client, Cancellation: cancellation);
+        });
+        if (write.Client is not null && write.Cancellation is not null)
+        {
+            if (_dispatcher.Invoke(() => ReferenceEquals(StrokeWriteCts, write.Cancellation)))
+                _ = WriteStrokeAfterDebounceAsync(write.Client, minimumPercent, maximumPercent, write.Cancellation);
+            else
+                write.Cancellation.Dispose();
+        }
     }
 
     private async Task WriteOffsetAfterDebounceAsync(HandyApiClient client, int offset, CancellationTokenSource cancellation)
@@ -1305,17 +1344,6 @@ internal sealed class HandySyncSessionController : IDisposable
             if (ReferenceEquals(OffsetWriteCts, cancellation)) OffsetWriteCts = null;
             cancellation.Dispose();
         }
-    }
-
-    private void ScheduleStrokeWrite(int minimum, int maximum)
-    {
-        var client = Handy;
-        if (client is null || !IsCurrentHandyClient(client) || !DeviceControlsSupported || !HasDeviceSlider) return;
-        StrokeWriteCts?.Cancel();
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(LifetimeCts.Token);
-        StrokeWriteCts = cancellation;
-        AcceptStroke(minimum, maximum, HandySyncValueHealth.Pending);
-        _ = WriteStrokeAfterDebounceAsync(client, minimum, maximum, cancellation);
     }
 
     public async Task PollDeviceValuesAsync()

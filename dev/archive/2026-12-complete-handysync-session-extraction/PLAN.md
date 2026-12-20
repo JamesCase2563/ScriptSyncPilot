@@ -1,6 +1,6 @@
 # Complete HandySync session extraction
 
-Status: M1–M6 and M7.1–M7.6 complete. Full solution build is clean; all 691 tests pass. Form audit records two startup ownership exceptions and redundant slider initialization; PR/outcome recording and work-folder archive remain. Updated: 2026-12-19.
+Status: M1–M6 and M7.1–M7.7 complete. PR #98 opened; implementation and verification are recorded, with the two startup ownership exceptions and redundant slider initialization documented in the architecture audit. Work folder archived at `dev/archive/2026-12-complete-handysync-session-extraction/`. Updated: 2026-12-19.
 
 Issue: [#86](https://github.com/JamesCase2563/ScriptSyncPilot/issues/86). Parent: [HandySync GUI improvements #57](https://github.com/JamesCase2563/ScriptSyncPilot/issues/57).
 
@@ -82,7 +82,7 @@ Each implementation milestone must put its extracted boundary into production, m
 - [x] Manually trial full/minimal transitions during playback and connection, script drops/replacement, sliders and external changes, shortcuts, geometry, tooltips and opacity. All checks passed; an intermittent minimal-window slider tooltip followed the pointer across other apps and the main form once. Restarting cleared it, and it could not be reproduced. See [VERIFICATION.md](VERIFICATION.md#m74-manual-fullminimal-trial).
 - [x] Confirm compact X returns to MainForm, main close shuts down once, and settings save/retry works. Manual trial passed; see [VERIFICATION.md](VERIFICATION.md#m75-close-and-settings-trial).
 - [x] Update permanent HandySync architecture to describe the implemented ownership and remaining form responsibilities. Updated [ARCHITECTURE.md](../../HandySync/ARCHITECTURE.md); see [VERIFICATION.md](VERIFICATION.md#m76-permanent-architecture-update).
-- [ ] Record PR/outcome and archive this work folder when complete, following dev/README.md.
+- [x] Record PR/outcome and archive this work folder when complete, following dev/README.md. PR: [#98](https://github.com/JamesCase2563/ScriptSyncPilot/pull/98). Outcome: implementation and verification complete; residual form ownership findings remain documented for follow-up.
 
 ## Verification approach
 

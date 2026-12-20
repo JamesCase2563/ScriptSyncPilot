@@ -14,6 +14,7 @@ internal sealed class HandySyncApplication : IDisposable
     private bool _disposed;
 
     public AppSettings Settings { get; }
+    public string StartupScriptPath { get; }
     public string? SettingsLoadError { get; }
     public string? StartupNotice { get; }
     public string StartupStatus { get; }
@@ -30,6 +31,7 @@ internal sealed class HandySyncApplication : IDisposable
         Func<IHandySyncSessionDispatcher>? dispatcherFactory = null)
     {
         Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        StartupScriptPath = settings.LastScriptPath;
         _createHandyClient = createHandyClient ?? throw new ArgumentNullException(nameof(createHandyClient));
         if (dispatcher is not null && dispatcherFactory is not null)
             throw new ArgumentException("Supply an existing dispatcher or a dispatcher factory, not both.");
@@ -81,6 +83,7 @@ internal sealed class HandySyncApplication : IDisposable
             _session.SetStatus(StartupStatus);
             _session.AcceptOffset(Settings.DeviceOffsetMs);
             _session.AcceptStroke(Settings.StrokeMinPercent, Settings.StrokeMaxPercent);
+            _session.LoadSavedScriptIfPresent(StartupScriptPath);
             return _session;
         }
     }

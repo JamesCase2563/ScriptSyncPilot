@@ -212,9 +212,7 @@ public sealed class MainForm : Form, IHandySyncSessionView
                     Log(startupNotice);
                 };
             _mpvPipeBox.Text = _settings.MpvIpcPipe;
-            _scriptPathBox.Text = _settings.LastScriptPath;
-            if (_scriptPathBox.Text.Length > 0 && File.Exists(_scriptPathBox.Text))
-                SessionController.LoadScript(_scriptPathBox.Text);
+            _scriptPathBox.Text = application.StartupScriptPath;
             _offsetSlider.SetValues(Math.Clamp(_settings.DeviceOffsetMs, _offsetSlider.Minimum, _offsetSlider.Maximum), 0);
             var (strokeMin, strokeMax) = DeviceControlLogic.NormalizeStrokeRange(
                 _settings.StrokeMinPercent, _settings.StrokeMaxPercent);

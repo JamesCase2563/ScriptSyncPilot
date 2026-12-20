@@ -152,6 +152,11 @@ internal sealed class HandySyncSessionController : IDisposable
         && SelectedScript is not null && ReferenceEquals(InstalledScriptClient, Handy) && InstalledScriptVersion == ScriptVersion;
 
     public HandySyncScriptLoadResult? LoadScript(string path) => _scripts.LoadScript(path);
+    internal void LoadSavedScriptIfPresent(string path)
+    {
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            LoadScript(path);
+    }
     public void SelectScript(Funscript script, string path) => _scripts.SelectScript(script, path);
 
     internal bool CanLoadScript => _disposed == 0 && !IsClosing && !LifetimeCts.IsCancellationRequested;

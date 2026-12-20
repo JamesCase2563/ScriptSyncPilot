@@ -226,11 +226,6 @@ internal sealed class HandySyncSessionController : IDisposable
         StrokeMaxAbsolute = stroke.MaxAbsolute;
         AcceptStroke(DeviceControlLogic.FromRelativeStroke(stroke.Min), DeviceControlLogic.FromRelativeStroke(stroke.Max), health);
     });
-    private void SetFirmwareHealth(HandySyncValueHealth health) => CommitState(() =>
-    {
-        _controlsAvailable = _strokeAvailable = false;
-        _offsetHealth = _strokeHealth = health;
-    });
     private void SetSliderSettings(HandyApiClient.SliderSettings? settings) => CommitState(() =>
     {
         TemperatureHighTrigger = settings?.TemperatureHighTrigger;
@@ -337,17 +332,20 @@ internal sealed class HandySyncSessionController : IDisposable
     internal async Task<string?> PrepareDeviceAsync(HandyApiClient client)
     {
         ReplaceHandyClient(client);
-        DeviceControlsSupported = false;
-        HasDeviceSlider = false;
-        LastDeviceOffset = null;
-        LastDeviceStroke = null;
-        OffsetInitialReadFailed = false;
-        StrokeInitialReadFailed = false;
-        OffsetWriteFailed = false;
-        StrokeWriteFailed = false;
-        DevicePollTick = 0;
-        SetControlAvailability(false, false);
-        SetFirmwareHealth(HandySyncValueHealth.FirmwareUnknown);
+        if (!CommitDeviceState(client, () =>
+        {
+            DeviceControlsSupported = false;
+            HasDeviceSlider = false;
+            LastDeviceOffset = null;
+            LastDeviceStroke = null;
+            OffsetInitialReadFailed = false;
+            StrokeInitialReadFailed = false;
+            OffsetWriteFailed = false;
+            StrokeWriteFailed = false;
+            DevicePollTick = 0;
+            _controlsAvailable = _strokeAvailable = false;
+            _offsetHealth = _strokeHealth = HandySyncValueHealth.FirmwareUnknown;
+        })) return null;
 
         await DeviceCommandGate.WaitAsync(LifetimeCts.Token);
         try

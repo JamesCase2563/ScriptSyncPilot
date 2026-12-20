@@ -47,7 +47,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
 
     private readonly AppSettings _settings;
     private readonly Action<string> _reportSettingsError;
-    private readonly string? _settingsLoadError;
 
     private bool _isClosing => SessionController.IsClosing;
     private readonly MinimalModeStateMachine _minimalMode = new();
@@ -195,7 +194,6 @@ public sealed class MainForm : Form, IHandySyncSessionView
         try
         {
             _reportSettingsError = application.ReportSettingsError ?? ReportSettingsErrorInline;
-            _settingsLoadError = application.SettingsLoadError;
             _sessionController = application.CreateSession(Log);
             _sliderInputs = new HandySyncSliderInputs(this, _offsetSlider, _strokeSlider, _sessionController.AttachView(this, Visible));
             _waveform.ConfigureSpeedColoring(
@@ -208,19 +206,10 @@ public sealed class MainForm : Form, IHandySyncSessionView
             Height = 560;
 
             _connectionKeyBox.Text = _settings.GetFirstConnectionKey() ?? _settings.ConnectionKey;
-            if (_settings.RequiresKeyReentry || _settingsLoadError is not null)
+            if (application.StartupNotice is { } startupNotice)
                 Shown += (_, _) =>
                 {
-                    if (_settingsLoadError is not null)
-                    {
-                        Log($"Settings could not be loaded. Existing settings were not changed. {_settingsLoadError}");
-                        SetStatus("Settings not loaded; see log");
-                    }
-                    else
-                    {
-                        Log("Please re-enter your Handy connection key. Legacy plaintext keys are no longer loaded; the key will be protected when settings are saved.");
-                        SetStatus("Connection key required");
-                    }
+                    Log(startupNotice);
                 };
             _mpvPipeBox.Text = _settings.MpvIpcPipe;
             _scriptPathBox.Text = _settings.LastScriptPath;

@@ -15,6 +15,8 @@ internal sealed class HandySyncApplication : IDisposable
 
     public AppSettings Settings { get; }
     public string? SettingsLoadError { get; }
+    public string? StartupNotice { get; }
+    public string StartupStatus { get; }
     public Action<string>? ReportSettingsError { get; }
     public Task DisposalCompleted
     {
@@ -32,6 +34,14 @@ internal sealed class HandySyncApplication : IDisposable
         if (dispatcher is not null && dispatcherFactory is not null)
             throw new ArgumentException("Supply an existing dispatcher or a dispatcher factory, not both.");
         SettingsLoadError = settingsLoadError;
+        StartupNotice = settingsLoadError is not null
+            ? $"Settings could not be loaded. Existing settings were not changed. {settingsLoadError}"
+            : settings.RequiresKeyReentry
+                ? "Please re-enter your Handy connection key. Legacy plaintext keys are no longer loaded; the key will be protected when settings are saved."
+                : null;
+        StartupStatus = settingsLoadError is not null
+            ? "Settings not loaded; see log"
+            : settings.RequiresKeyReentry ? "Connection key required" : "Idle";
         ReportSettingsError = reportSettingsError;
         _disconnectDrainTimeout = disconnectDrainTimeout;
         _persistence = new(settings, saveSettings ?? (value => value.Save()));
@@ -68,6 +78,7 @@ internal sealed class HandySyncApplication : IDisposable
             _session = new(Settings, log, new(), _createHandyClient, _dispatcher,
                 disconnectDrainTimeout: _disconnectDrainTimeout, settingsPersistence: _persistence,
                 settingsCanBeSaved: SettingsLoadError is null);
+            _session.SetStatus(StartupStatus);
             _session.AcceptOffset(Settings.DeviceOffsetMs);
             _session.AcceptStroke(Settings.StrokeMinPercent, Settings.StrokeMaxPercent);
             return _session;

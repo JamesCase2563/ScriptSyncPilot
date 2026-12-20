@@ -1,0 +1,89 @@
+# FunscriptEditor session extraction
+
+Status: planning. M1 audit and characterization pending. Updated: 2026-12-20.
+
+Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87). Parent: [FunscriptEditor GUI improvements #58](https://github.com/JamesCase2563/ScriptSyncPilot/issues/58).
+
+Branch: `issue/87-editor-session-extraction`.
+
+Affected projects: ScriptSyncPilot.FunscriptEditor and ScriptSyncPilot.FunscriptEditor.Tests. Common is reused as-is unless M1 identifies a narrowly scoped shared defect; no editor-specific service or controller belongs in Common.
+
+Design: [DESIGN.md](DESIGN.md). Verification and baseline: [VERIFICATION.md](VERIFICATION.md). Follow the [development conventions](../../README.md) and current [FunscriptEditor architecture](../../FunscriptEditor/ARCHITECTURE.md).
+
+## Scope
+
+Extract editor document/edit/history, persistence decisions, and mpv playback coordination from `MainForm` and `TimelineControl` into one shared session with focused workflows. Forms and controls gather input and render published state. Reuse `Funscript`, `ActionHistory`, `PatternGenerator`, `PatternInsertionPlan`, and `MpvSession`.
+
+Preserve current user-visible and file behavior, action ordering, selection, no-op/history/redo semantics, pattern conflict policy, unsaved-change prompts, failed-save state, keyboard/timeline behavior, playback command ordering, stale-session rejection, cancellation, and owned-versus-external mpv cleanup. New features, multi-track/project formats, GUI redesign, duplicate model/history, and a catch-all Common service are excluded.
+
+## Milestones and tasks
+
+Each implementation milestone must route the production path through the extracted boundary, migrate relevant tests, and remove superseded form/control paths once callers move.
+
+### M1 - Audit, baseline, and behavior characterization
+
+- [ ] Read issue #87, development conventions, editor architecture, and relevant Common model/history/pattern/mpv contracts.
+- [ ] Inventory MainForm, TimelineControl, dialogs, settings, Common helpers, all production callers, and tests that depend on form/control internals; record findings in DESIGN.md or a focused linked audit if needed.
+- [ ] Trace current document, history, selection, persistence, pattern, launch/attach/transport, and shutdown ownership and write the target boundaries in DESIGN.md.
+- [ ] Establish clean baseline build and complete application/Common test counts in VERIFICATION.md.
+- [ ] Characterize action insert/move/delete/group/pattern behavior, selection and no-op/redo rules, New/Open/Save/Save As/cancel/failure, and owned/external playback lifecycle before migration.
+- [ ] Record open decisions and any behavior discrepancies before choosing implementation contracts.
+
+### M2 - Session composition and published state
+
+- [ ] Add one editor session/composition path that creates one document/history/playback state owner with injectable dependencies for headless tests.
+- [ ] Define immutable/versioned document, selection/history, dirty, playback and command-availability state; ensure views render state and cannot publish application facts.
+- [ ] Register MainForm and TimelineControl to the same session and route input as explicit commands; preserve UI-thread delivery and reject stale snapshots/results.
+- [ ] Keep pixel geometry, hit testing, zoom/pan/follow, hover and drag preview in TimelineControl.
+- [ ] Verify multiple/hidden views do not create duplicate documents, histories, mpv sessions, timers or handlers.
+
+### M3 - Editing, selection, and history
+
+- [ ] Move logical selection and insert/move/delete/replace commands behind the session/editing workflow, reusing Common Funscript and ActionHistory.
+- [ ] Move undo/redo and dirty/saved checkpoint authority out of TimelineControl/MainForm; keep gestures in the timeline and commit completed gestures once.
+- [ ] Route pattern candidate application through the same edit/history command while retaining PatternGenerator/PatternInsertionPlan behavior and no-op semantics.
+- [ ] Migrate edit/history tests to run without MainForm/TimelineControl where practical; remove superseded mutation/history entry points.
+- [ ] Verify timestamp ordering, selection retention, duplicate timestamp replacement, no-op, redo invalidation, drag grouping, and pattern conflict boundaries.
+
+### M4 - Document workflows and persistence
+
+- [ ] Move New/Open/Save/Save As admission and state transitions into a focused document workflow using explicit paths and prompt answers.
+- [ ] Keep dialogs and unsaved-change prompts in MainForm; session owns whether a transition proceeds and the resulting document/path/history state.
+- [ ] Preserve empty documents, unknown JSON properties, file compatibility, atomic save, failed-save dirty/path preservation, and settings behavior.
+- [ ] Remove form-owned script/path/dirty decisions and superseded load/save helpers after migration.
+- [ ] Verify cancel/failure/retry behavior and that saving marks only the successfully persisted current document revision.
+
+### M5 - Playback workflow
+
+- [ ] Move mpv launch/attach/detach, identity/cancellation, transport/seek/speed workflows, delayed seek confirmation, and owned-process cleanup behind a focused playback workflow coordinated by the session.
+- [ ] Keep transport controls, keyboard translation, readouts and timeline presentation in views; pass explicit commands and render published observations.
+- [ ] Preserve external-player ownership, launch defaults, pause/position/duration/frame-rate/speed observation, stale callback rejection, keyboard-speed ordering, and shutdown behavior.
+- [ ] Remove form-owned mpv fields/workflow implementations and compatibility paths after all callers/tests migrate.
+- [ ] Verify replacement/disconnect during awaits, transport error handling, owned/external cleanup, and timeline follow behavior.
+
+### M6 - Integrate and remove superseded paths
+
+- [ ] Audit every remaining MainForm/TimelineControl responsibility against DESIGN.md and document justified presentation responsibilities.
+- [ ] Confirm no core document/edit/history/playback operation reads control Enabled/text/value state or routes through a form workflow callback.
+- [ ] Remove dead event bridges, aliases, duplicate state and test-only compatibility shims after the final caller migrates.
+- [ ] Update permanent FunscriptEditor architecture to describe implemented owners and remaining view responsibilities.
+
+### M7 - Full verification and closeout
+
+- [ ] Run full solution build and both complete test projects; record commands, results, environment and limitations in VERIFICATION.md.
+- [ ] Perform targeted GUI/mpv checks for file workflows, editing/history, pattern behavior, keyboard/timeline interactions, playback transport, external player ownership and shutdown; record unavailable hardware/player checks honestly.
+- [ ] Record PR/outcome and remaining follow-up issues in this plan.
+- [ ] Archive the complete work folder under `dev/archive/YYYY-MM-editor-session-extraction/` and update links following dev/README.md.
+
+## Verification commands
+
+Run focused tests for each changed boundary. Final solution checks from repository root:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal
+git diff --check
+```
+
+Record automated evidence separately from manual GUI/mpv trials. Passing mocks must not be described as proof of external-player ownership or real playback behavior.

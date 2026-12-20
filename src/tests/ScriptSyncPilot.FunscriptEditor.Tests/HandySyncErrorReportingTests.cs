@@ -27,7 +27,7 @@ public sealed class HandySyncErrorReportingTests
         });
         _ = form.Handle;
 
-        InvokeAndPump(form, "ConnectHandyAsync");
+        PumpTask(form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput));
 
         Assert.AreEqual(0, createClientCalls);
         Assert.AreEqual(expectedStatus, GetField<Label>(form, "_status").Text);
@@ -40,10 +40,10 @@ public sealed class HandySyncErrorReportingTests
         using var handler = new ServiceUnavailableHandler();
         using var client = new HandyApiClient("synthetic-key", handler, new Uri("https://example.test/api/"));
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { ConnectionKey = "synthetic-key" }, _ => client);
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        InvokeAndPump(form, "ConnectHandyAsync");
+        PumpTask(form.SessionController.ConnectHandyAsync(form.ConnectionKeyInput));
 
         Assert.AreEqual("Handy error; see log", GetField<Label>(form, "_status").Text);
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text, "Handy error: connected failed: 503.");
@@ -59,13 +59,13 @@ public sealed class HandySyncErrorReportingTests
         {
             using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings(), _ => throw new AssertFailedException("No client expected."));
             var currentScript = new Funscript();
-            SetField(form, "_script", currentScript);
+            form.SessionController.SelectScript(currentScript, "");
             _ = form.Handle;
 
-            typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod("LoadScript", PrivateInstance)!.Invoke(form, [path]);
+            form.SessionController.LoadScript(path);
             Application.DoEvents();
 
-            Assert.AreSame(currentScript, GetField<Funscript>(form, "_script"));
+            Assert.AreSame(currentScript, form.SessionController.SelectedScript);
             var log = GetField<TextBox>(form, "_log").Text;
             StringAssert.Contains(log, "Could not load script. Check that the file is accessible and contains valid funscript data.");
             Assert.IsFalse(log.Contains(path, StringComparison.Ordinal));
@@ -80,10 +80,10 @@ public sealed class HandySyncErrorReportingTests
     public void FailedMpvAttachLeavesActionableStatusAfterCleanup()
     {
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = "" }, _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form));
+        PumpTask(form.SessionController.AttachMpvAsync(form.MpvPipeInput));
         Application.DoEvents();
 
         Assert.AreEqual("mpv attach failed; see log", GetField<Label>(form, "_status").Text);
@@ -118,7 +118,7 @@ public sealed class HandySyncErrorReportingTests
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        InvokeAndPump(form, "SeekMpvAsync", 12.5);
+        PumpTask(form.SessionController.SeekVideoAbsoluteAsync(12.5));
 
         const string expectedMessage = "Could not seek mpv video; check that the player is still attached.";
         var log = GetField<TextBox>(form, "_log").Text;
@@ -151,13 +151,13 @@ public sealed class HandySyncErrorReportingTests
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
         form.SessionController.Mpv = session;
-        SetField(form, "_mpvAttached", true);
+        form.SessionController.SetAttachmentObserved(true);
         _ = form.Handle;
         if (server is not null) server.Dispose();
         Assert.AreEqual(!pipeAlreadyDisconnected, pipe.IsConnected,
             "The test must exercise either a connected pipe whose write fails or a pipe already disconnected before sending.");
 
-        PumpTask(form.SessionController.SetVideoPausedAsync(form, paused));
+        PumpTask(form.SessionController.SetVideoPausedAsync(paused));
 
         var expectedMessage = $"Could not {action} mpv video; the player may have disconnected.";
         var log = GetField<TextBox>(form, "_log").Text;
@@ -193,19 +193,19 @@ public sealed class HandySyncErrorReportingTests
         });
         using var form = new ScriptSyncPilot.HandySync.MainForm(new AppSettings { MpvIpcPipe = pipePath },
             _ => throw new AssertFailedException("No Handy client expected."));
-        SetField(form, "_script", new Funscript());
+        form.SessionController.SelectScript(new Funscript(), "");
         _ = form.Handle;
 
-        PumpTask(form.SessionController.AttachMpvAsync(form));
+        PumpTask(form.SessionController.AttachMpvAsync(form.MpvPipeInput));
         connection.GetAwaiter().GetResult();
-        Assert.IsTrue(GetField<bool>(form, "_mpvAttached"));
+        Assert.IsTrue(form.SessionController.State.Current.IsAttached);
 
         var transitionGate = form.SessionController.SessionTransitionGate;
         Assert.IsTrue(transitionGate.Wait(TimeSpan.FromSeconds(1)));
         try
         {
             server.Dispose();
-            PumpTask(form.SessionController.SetVideoPausedAsync(form, false));
+            PumpTask(form.SessionController.SetVideoPausedAsync(false));
         }
         finally
         {
@@ -265,12 +265,6 @@ public sealed class HandySyncErrorReportingTests
         StringAssert.Contains(GetField<TextBox>(form, "_log").Text, "Please re-enter your Handy connection key.");
         Assert.IsFalse(GetField<TextBox>(form, "_log").Text.Contains(plaintextKey, StringComparison.Ordinal));
         Assert.AreEqual(string.Empty, GetField<TextBox>(form, "_connectionKeyBox").Text);
-    }
-
-    private static void InvokeAndPump(Form form, string method, params object?[] arguments)
-    {
-        var task = (Task)typeof(ScriptSyncPilot.HandySync.MainForm).GetMethod(method, PrivateInstance)!.Invoke(form, arguments)!;
-        PumpTask(task);
     }
 
     private static void PumpTask(Task task)

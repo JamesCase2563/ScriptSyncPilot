@@ -2,8 +2,13 @@ namespace ScriptSyncPilot.HandySync;
 
 internal interface IHandySyncSessionView
 {
-    bool IsAdjustingOffset => false;
-    bool IsAdjustingStroke => false;
     void OnSessionStateChanged(HandySyncSessionViewState state);
-    void OnSessionLogMessage(string message);
+}
+
+internal enum HandySyncSlider { Offset, Stroke }
+
+internal interface IHandySyncViewRegistration : IDisposable
+{
+    void SetAdjusting(HandySyncSlider slider, bool adjusting);
+    void SetVisible(bool visible);
 }

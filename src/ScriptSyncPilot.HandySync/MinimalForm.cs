@@ -25,7 +25,9 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
     private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
     private HandySyncSessionViewState _state;
+    private long _renderedRevision = -1;
     private bool _commandPending;
+    private readonly HandySyncSliderInputs? _sliderInputs;
 
     public MinimalForm(MainForm mainForm, HandySyncSessionController controller)
     {
@@ -78,11 +80,11 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _offset.ValuesChanged += (_, _) => controller.SetOffset(_offset.LowerValue);
         _stroke.ValuesChanged += (_, _) => controller.SetStrokeRange(_stroke.LowerValue, _stroke.UpperValue);
         _attached.Click += async (_, _) => await RunCommandAsync(() =>
-            _state.IsAttached ? controller.DetachMpvAsync() : controller.AttachMpvAsync());
+            _state.IsAttached ? controller.DetachMpvAsync() : controller.AttachMpvAsync(mainForm.MpvPipeInput));
         _connected.Click += async (_, _) => await RunCommandAsync(async () =>
         {
             if (_state.IsConnected) await controller.DisconnectHandyAsync();
-            else await controller.ConnectHandyAsync();
+            else await controller.ConnectHandyAsync(mainForm.ConnectionKeyInput);
         });
         _playing.Click += async (_, _) => await RunCommandAsync(() =>
             controller.SetVideoPausedAsync(_state.IsPlaying));
@@ -104,10 +106,9 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
             else
                 mainForm.Close();
         };
-        controller.AttachView(this);
+        _sliderInputs = new HandySyncSliderInputs(this, _offset, _stroke, controller.AttachView(this, Visible));
     }
 
-    bool IHandySyncSessionView.IsAdjustingOffset => _offset.IsBeingAdjusted;
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
         HandyPlaybackShortcuts.TryHandle(this, _controller, ref msg, keyData) || base.ProcessCmdKey(ref msg, keyData);
 
@@ -115,18 +116,11 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         HandyPlaybackShortcuts.TryHandle(this, _controller, ref m, (Keys)(int)m.WParam | ModifierKeys)
         || base.ProcessKeyPreview(ref m);
 
-    bool IHandySyncSessionView.IsAdjustingStroke => _stroke.IsBeingAdjusted;
-    void IHandySyncSessionView.OnSessionLogMessage(string message) { }
 
     void IHandySyncSessionView.OnSessionStateChanged(HandySyncSessionViewState state)
     {
-        if (IsDisposed || Disposing) return;
-        if (IsHandleCreated && InvokeRequired)
-        {
-            try { BeginInvoke(() => ((IHandySyncSessionView)this).OnSessionStateChanged(_controller.State.Current)); }
-            catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
-            return;
-        }
+        if (IsDisposed || Disposing || state.Revision < _renderedRevision) return;
+        _renderedRevision = state.Revision;
         _state = state;
         RenderState();
     }
@@ -150,9 +144,9 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         _attached.Enabled = _state.CanToggleAttachment && !_commandPending && !_state.IsClosing;
         _connected.Enabled = _state.CanToggleConnection && !_commandPending && !_state.IsClosing;
         _playing.Enabled = _state.CanTogglePlayback && !_commandPending && !_state.IsClosing;
-        var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. "
+        var offset = $"Offset: {_state.OffsetMilliseconds:+#;-#;0} ms. State: {_state.OffsetHealth.DisplayText()}. "
             + (_offset.Enabled ? "Drag to adjust; arrow keys change by 10 ms." : "Adjustment unavailable.");
-        var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. "
+        var stroke = $"Stroke range: {_state.StrokeMinimumPercent}–{_state.StrokeMaximumPercent}%. State: {_state.StrokeHealth.DisplayText()}. "
             + (_stroke.Enabled ? "Drag either endpoint; Space switches endpoints; arrow keys change the selected endpoint by 1%." : "Adjustment unavailable.");
         var attached = $"mpv: {_attached.Text}. " + ActionHint(_attached.Enabled, _state.IsAttached ? "Click to detach." : "Click to attach.");
         var connected = $"Handy: {_connected.Text}. " + ActionHint(_connected.Enabled, _state.IsConnected ? "Click to disconnect." : "Click to connect.");
@@ -213,7 +207,7 @@ internal sealed class MinimalForm : Form, IHandySyncSessionView
         {
             _hoverTimer.Dispose();
             _toolTip.Dispose();
-            _controller.DetachView(this);
+            _sliderInputs?.Dispose();
         }
         base.Dispose(disposing);
     }

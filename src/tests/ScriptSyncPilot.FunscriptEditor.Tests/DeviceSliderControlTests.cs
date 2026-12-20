@@ -271,9 +271,9 @@ public sealed class DeviceSliderControlTests
         var slider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
 
         slider.SetValues(10, 90);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
         slider.SetValues(25, 75);
-        form.SessionController.ScheduleStrokeWrite(slider.LowerValue, slider.UpperValue);
+        form.SessionController.SetStrokeRange(slider.LowerValue, slider.UpperValue);
 
         var wait = Stopwatch.StartNew();
         while (handler.WriteCount == 0 && wait.Elapsed < TimeSpan.FromSeconds(3))
@@ -299,7 +299,7 @@ public sealed class DeviceSliderControlTests
         settings.StrokeMinPercent = 0;
         settings.StrokeMaxPercent = 100;
 
-        form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client).GetAwaiter().GetResult();
+        form.SessionController.ReadAndAdoptDeviceControlsAsync(client).GetAwaiter().GetResult();
         form.SessionController.DevicePollTimer.Stop();
 
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
@@ -324,10 +324,9 @@ public sealed class DeviceSliderControlTests
         form.SessionController.HasDeviceSlider = true;
         var offsetSlider = (DeviceSliderControl)GetPrivateField(form, "_offsetSlider")!;
         var strokeSlider = (DeviceSliderControl)GetPrivateField(form, "_strokeSlider")!;
-        offsetSlider.Enabled = false;
-        strokeSlider.Enabled = false;
+        form.SessionController.SetControlAvailability(false, false);
 
-        var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(form, client);
+        var adoption = form.SessionController.ReadAndAdoptDeviceControlsAsync(client);
         var wait = Stopwatch.StartNew();
         while (!handler.OffsetReadStarted.Task.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds(3))
         {

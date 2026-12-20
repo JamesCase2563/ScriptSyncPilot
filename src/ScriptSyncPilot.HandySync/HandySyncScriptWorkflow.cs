@@ -21,6 +21,7 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
         {
             _loadGeneration++;
             Accept(script, path, waveform);
+            session.SetPlaybackReady(false);
             return true;
         });
     }
@@ -31,7 +32,6 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
         Path = path;
         Version++;
         Waveform = waveform;
-        session.SetPlaybackReady(false);
     }
 
     public HandySyncScriptLoadResult? LoadScript(string path)
@@ -59,7 +59,6 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
             if (!session.CanLoadScript || request != _loadGeneration) return null;
             client = session.Handy;
             var replace = client is not null && (session.PlaybackReady || ReferenceEquals(_replacementClient, client) && _replacement is not null);
-            Accept(script, path, waveform);
             var completion = Task.CompletedTask;
             if (replace)
             {
@@ -70,7 +69,10 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 }
                 completion = _replacement!.Task;
             }
-            return new HandySyncScriptLoadResult(path, Version, completion);
+            Accept(script, path, waveform);
+            var selectedVersion = Version;
+            session.SetPlaybackReady(false);
+            return new HandySyncScriptLoadResult(path, selectedVersion, completion);
         });
         if (result is null) return null;
         try { session.Log($"Loaded funscript with {script.Actions.Count} actions."); }

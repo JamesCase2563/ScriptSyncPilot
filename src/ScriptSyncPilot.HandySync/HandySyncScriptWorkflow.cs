@@ -145,8 +145,9 @@ internal sealed class HandySyncScriptWorkflow(HandySyncSessionController session
                 {
                     if (!session.CanLoadScript || !session.IsCurrentHandyClient(client)) return -1L;
                     if (!ReferenceEquals(session.InstalledScriptClient, client) || session.InstalledScriptVersion != Version) return 0L;
+                    var installedVersion = Version;
                     session.SetPlaybackReady(true);
-                    return Version;
+                    return installedVersion;
                 });
                 if (installed < 0) break;
                 if (installed == 0) continue;

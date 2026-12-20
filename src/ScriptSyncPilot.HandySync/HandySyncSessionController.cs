@@ -409,13 +409,20 @@ internal sealed class HandySyncSessionController : IDisposable
                 FirmwareGateState.Unknown => "firmware unknown",
                 _ => "applied",
             };
-            DeviceControlsSupported = supported;
-            if (!supported) SetFirmwareHealth(state switch
+            if (!CommitDeviceState(client, () =>
             {
-                FirmwareGateState.UnsupportedVersion => HandySyncValueHealth.UnsupportedFirmware,
-                FirmwareGateState.UpdateRequired => HandySyncValueHealth.FirmwareUpdateRequired,
-                _ => HandySyncValueHealth.FirmwareUnknown
-            });
+                DeviceControlsSupported = supported;
+                if (!supported)
+                {
+                    _controlsAvailable = _strokeAvailable = false;
+                    _offsetHealth = _strokeHealth = state switch
+                    {
+                        FirmwareGateState.UnsupportedVersion => HandySyncValueHealth.UnsupportedFirmware,
+                        FirmwareGateState.UpdateRequired => HandySyncValueHealth.FirmwareUpdateRequired,
+                        _ => HandySyncValueHealth.FirmwareUnknown
+                    };
+                }
+            })) return FirmwareGateState.Unknown;
             Log(supported
                 ? $"Device firmware supported: {FormatDeviceDiagnosticValue(info.FirmwareVersion)}, status {info.FirmwareStatus}."
                 : $"Device controls unavailable: firmware {FormatDeviceDiagnosticValue(info.FirmwareVersion)}, status {info.FirmwareStatus} ({stateText}).");
@@ -423,9 +430,12 @@ internal sealed class HandySyncSessionController : IDisposable
         }
         catch (Exception ex) when (ex is HandyApiException or HttpRequestException or IOException or TaskCanceledException or ObjectDisposedException)
         {
-            if (!IsCurrentHandyClient(client)) return FirmwareGateState.Unknown;
-            DeviceControlsSupported = false;
-            SetFirmwareHealth(HandySyncValueHealth.FirmwareUnknown);
+            if (!CommitDeviceState(client, () =>
+            {
+                DeviceControlsSupported = false;
+                _controlsAvailable = _strokeAvailable = false;
+                _offsetHealth = _strokeHealth = HandySyncValueHealth.FirmwareUnknown;
+            })) return FirmwareGateState.Unknown;
             Log($"Could not verify device firmware; device controls are disabled: {ex.Message}");
             if (ex is HandyApiTimeoutException) throw;
             return FirmwareGateState.Unknown;

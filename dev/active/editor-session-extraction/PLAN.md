@@ -23,7 +23,7 @@ Each implementation milestone must route the production path through the extract
 ### M1 - Audit, baseline, and behavior characterization
 
 - [x] Read issue #87, development conventions, editor architecture, and relevant Common model/history/pattern/mpv contracts. The issue and canonical sources are reflected in [DESIGN.md](DESIGN.md); see the ownership and contract summary there.
-- [ ] Inventory MainForm, TimelineControl, dialogs, settings, Common helpers, all production callers, and tests that depend on form/control internals; record findings in DESIGN.md or a focused linked audit if needed.
+- [x] Inventory MainForm, TimelineControl, dialogs, settings, Common helpers, all production callers, and tests that depend on form/control internals; record findings in [INVENTORY.md](INVENTORY.md).
 - [ ] Trace current document, history, selection, persistence, pattern, launch/attach/transport, and shutdown ownership and write the target boundaries in DESIGN.md.
 - [ ] Establish clean baseline build and complete application/Common test counts in VERIFICATION.md.
 - [ ] Characterize action insert/move/delete/group/pattern behavior, selection and no-op/redo rules, New/Open/Save/Save As/cancel/failure, and owned/external playback lifecycle before migration.

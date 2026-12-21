@@ -4,6 +4,8 @@ Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87), under 
 
 Implementation sequence lives in [PLAN.md](PLAN.md); verification evidence lives in [VERIFICATION.md](VERIFICATION.md). Follow the [development conventions](../../README.md#ui-and-application-logic-boundaries) and preserve the existing [FunscriptEditor architecture contracts](../../FunscriptEditor/ARCHITECTURE.md).
 
+The M1.2 production caller, Common contract, and test dependency map is recorded in [INVENTORY.md](INVENTORY.md).
+
 ## Goal and scope
 
 Move editor application state and workflows out of `MainForm` and `TimelineControl` into one reusable editor session with focused collaborators. The form and timeline remain views: they translate UI input into commands and render published state. Reuse Common's `Funscript`, `ActionHistory`, `PatternGenerator`, and `PatternInsertionPlan`; do not introduce a competing document/history model.

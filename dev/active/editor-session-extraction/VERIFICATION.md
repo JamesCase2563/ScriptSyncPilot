@@ -1,8 +1,30 @@
 # FunscriptEditor session extraction verification
 
-Updated: 2026-12-20. Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87).
+Updated: 2026-12-22. Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87).
 
-Current status: planning. No baseline build/test run or manual trial is recorded yet. M1 must capture actual results before implementation changes begin. See the [plan](PLAN.md) and [design](DESIGN.md).
+Current status: M1.1–M1.4 complete; behavior characterization and remaining M1 decisions are pending. See the [plan](PLAN.md) and [design](DESIGN.md).
+
+## M1.4 clean Debug baseline - 2026-12-22
+
+Starting revision: `c2d7dcbdf94ba3a96aadbafafa1b20fbebf900c2` on `issue/87-editor-session-extraction`. The worktree was clean before the baseline run. No source or test changes were made for this run.
+
+| Check | Result |
+| --- | --- |
+| Full solution Debug build | Passed; all projects up to date for restore; 0 warnings, 0 errors; 23.69 s |
+| Complete Common test project | 100 passed; 0 failed, 0 skipped; 5 s |
+| Complete FunscriptEditor test project (includes both applications) | 591 passed; 0 failed, 0 skipped; 31 s |
+| Combined test count | 691 passed; 0 failed, 0 skipped |
+| Retries or environment failures | None; all commands passed on first attempt |
+
+Commands from repository root:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-build --no-restore -m:1 --verbosity minimal
+```
+
+Environment: Windows x64, OS version 10.0.26300; .NET SDK 11.0.100 and MSBuild 18.12.2; projects target .NET 10. No `global.json` is present. Installed .NET 10 and Windows Desktop runtimes allowed the Windows-targeted test assembly to run. Tests ran against the binaries produced by the successful Debug solution build. No real mpv GUI/player trial was part of this baseline.
 
 ## Acceptance evidence map
 

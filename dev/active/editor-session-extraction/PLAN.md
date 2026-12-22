@@ -25,7 +25,7 @@ Each implementation milestone must route the production path through the extract
 - [x] Read issue #87, development conventions, editor architecture, and relevant Common model/history/pattern/mpv contracts. The issue and canonical sources are reflected in [DESIGN.md](DESIGN.md); see the ownership and contract summary there.
 - [x] Inventory MainForm, TimelineControl, dialogs, settings, Common helpers, all production callers, and tests that depend on form/control internals; record findings in [INVENTORY.md](INVENTORY.md).
 - [x] Trace current document, history, selection, persistence, pattern, launch/attach/transport, and shutdown ownership and write the current-to-target boundaries in [DESIGN.md](DESIGN.md#current-to-target-boundary-trace-m13).
-- [ ] Establish clean baseline build and complete application/Common test counts in VERIFICATION.md.
+- [x] Establish clean baseline build and complete application/Common test counts in [VERIFICATION.md](VERIFICATION.md#m14-clean-debug-baseline---2026-12-22): Debug solution build passed with 0 warnings/errors; 591 application and 100 Common tests passed, 0 failed/skipped.
 - [ ] Characterize action insert/move/delete/group/pattern behavior, selection and no-op/redo rules, New/Open/Save/Save As/cancel/failure, and owned/external playback lifecycle before migration.
 - [ ] Record open decisions and any behavior discrepancies before choosing implementation contracts.
 

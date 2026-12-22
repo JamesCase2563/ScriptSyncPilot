@@ -51,6 +51,32 @@ The current paths below were traced in MainForm, TimelineControl, the pattern di
 
 The source inventory is in [INVENTORY.md](INVENTORY.md). This trace does not claim M1 behavior characterization or choose every API: selection identity, composition/dispatcher shape, and settings-close adapter details remain M1.5 decisions.
 
+## Open decisions and behavior discrepancies (M1.6)
+
+These are implementation questions, not authorization to change user-visible behavior. Resolve them when the relevant boundary is implemented, using the characterized behavior above and tests that pin the chosen contract.
+
+| Topic | Current evidence or discrepancy | Decision still open |
+| --- | --- | --- |
+| Selection identity | Selection is a TimelineControl index and edit operations remap it. Undo/redo selects the first inserted action, otherwise clears selection. | Choose how the session identifies an action across reorder, replacement, undo/redo and document replacement. Preserve current visible selection results unless a separately reviewed behavior change is made. |
+| In-progress drag | Timeline mutates the live Funscript during mouse movement, while history records a single delta at mouse-up. A canceled gesture/no-op should not create history. | Decide whether the session exposes transient preview state or commits only the completed gesture. Define cancellation and concurrent document-change behavior while retaining one undo entry per completed drag. |
+| Published state shape | Document actions and playback observations change at different rates; copying all actions for each playback update may be wasteful. | Choose immutable document payload/revision and playback projection boundaries, and how views subscribe/dispatch without stale UI updates. |
+| Composition and dispatch | Current form directly owns callbacks, UI-thread marshaling and mpv construction. | Choose session factory/injected dependencies and dispatcher interface, including behavior when a view is hidden or disposed. Keep one app session and reject callbacks from replaced playback generations. |
+| File command results | Dirty New/Open asks before the Open chooser; canceling the chooser then leaves the document unchanged. Load errors preserve the current document. Save path/checkpoint change only after successful persistence. | Define explicit command result types and how the form supplies prompt/chooser answers. Preserve the observed prompt ordering and failure/cancel outcomes. |
+| Settings persistence | EditorSettings save on accepted close is best-effort. PatternInsertionDialog and PatternConflictDialog also save preference changes during interaction. | Choose the app-local persistence owner and timing for dialog preferences and close-time values. Characterization does not establish whether each preference write is immediate or only durable after close. |
+| Pattern dialog lifetime | Pattern preview is regenerated against current actions; the modeless dialog can remain open while document state changes. Final application currently plans and commits from MainForm. | Define revision validation and stale-preview handling, plus how the dialog receives refreshed preview/results. Preserve Stop/Replace/Merge, endpoint behavior and one atomic history edit. |
+| Playback process ownership | Source shows launch starts paused at 1x; matching-pipe attach preserves an owned process; other attach replaces it; detach leaves the owned process running; shutdown kills only owned mpv. Existing tests do not exercise real process ownership. | Choose whether process lifecycle belongs directly to the session or a focused playback workflow, and add a deterministic process seam. Confirm real-player ownership during integration; do not infer it from IPC mocks. |
+| Shutdown ordering | Accepted close saves settings, removes the message filter, then shuts playback down; declined dirty close leaves the app active. | Define close admission, cancellation and idempotent disposal across session and view, including queued callback invalidation and shutdown errors. |
+| Meaning of “group” | No multi-selection/group-edit feature exists. One completed drag and one atomic pattern replacement each produce one history entry. | Keep this distinction explicit in names/tests; do not introduce multi-action selection as part of extraction. |
+
+### Recorded verification gaps
+
+- No editor regression currently pins Open chooser cancellation, Open failure preserving current state, saved-path startup, Save/Save As cancellation, failed-save path/checkpoint preservation, or settings persistence on close. Source behavior is recorded in M1.5; add focused tests when document/settings ownership moves.
+- Pattern helper tests cover candidate planning, but no editor-level test pins dialog-to-commit integration, persisted choices, or the single history entry.
+- Playback tests cover stale observations and command ordering, but no deterministic editor test verifies owned-process launch/termination versus external-player preservation, and no real mpv trial has run.
+- Selection has no headless document-workflow test because it is currently owned by TimelineControl. M3 must add session-level coverage for remapping and undo/redo selection.
+
+No contract has been selected here for these unresolved choices. M2–M5 should settle each only as its implementation boundary is introduced, recording any intentional behavior change and its test evidence.
+
 ```mermaid
 flowchart TD
     Form[MainForm: dialogs, input, presentation] -->|explicit commands| Session[Editor session]
@@ -81,4 +107,4 @@ Playback commands capture the current `MpvSession` identity and relevant generat
 
 Keep existing public/editor behavior while migrating callers by slice. The production path must use the new owner before old mutation methods/events are removed. Tests should move to session/service commands where possible; keep UI tests for rendering and input translation. Temporary adapters are allowed only while a real caller remains and must be deleted in the milestone that removes that caller.
 
-Before selecting exact interfaces, M1 will inventory every production caller/test dependency and characterize behaviors that are not fully specified by the architecture. Do not weaken existing tests or replace delayed/stale-operation cases with success-only mocks. Permanent architecture will be updated only after the implemented ownership and remaining view responsibilities are confirmed.
+Before selecting exact interfaces, M1 inventories every production caller/test dependency and characterizes behaviors that are not fully specified by the architecture. Do not weaken existing tests or replace delayed/stale-operation cases with success-only mocks. Permanent architecture will be updated only after the implemented ownership and remaining view responsibilities are confirmed.

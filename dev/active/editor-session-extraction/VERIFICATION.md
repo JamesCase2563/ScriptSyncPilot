@@ -2,7 +2,7 @@
 
 Updated: 2026-12-22. Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87).
 
-Current status: M1.1–M1.5 complete; M1.6 decisions and any follow-up evidence are pending. See the [plan](PLAN.md), [design](DESIGN.md), and [inventory](INVENTORY.md).
+Current status: M1.1–M1.6 complete; M2 implementation is pending. Open choices and verification gaps are recorded in the [M1.6 design section](DESIGN.md#open-decisions-and-behavior-discrepancies-m16). See the [plan](PLAN.md) and [inventory](INVENTORY.md).
 
 ## M1.4 clean Debug baseline - 2026-12-22
 

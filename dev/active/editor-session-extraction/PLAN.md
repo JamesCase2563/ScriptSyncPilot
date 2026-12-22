@@ -1,6 +1,6 @@
 # FunscriptEditor session extraction
 
-Status: planning. M1 audit and characterization pending. Updated: 2026-12-20.
+Status: M1 audit and characterization complete; M2 pending. Updated: 2026-12-22.
 
 Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87). Parent: [FunscriptEditor GUI improvements #58](https://github.com/JamesCase2563/ScriptSyncPilot/issues/58).
 
@@ -27,7 +27,7 @@ Each implementation milestone must route the production path through the extract
 - [x] Trace current document, history, selection, persistence, pattern, launch/attach/transport, and shutdown ownership and write the current-to-target boundaries in [DESIGN.md](DESIGN.md#current-to-target-boundary-trace-m13).
 - [x] Establish clean baseline build and complete application/Common test counts in [VERIFICATION.md](VERIFICATION.md#m14-clean-debug-baseline---2026-12-22): Debug solution build passed with 0 warnings/errors; 591 application and 100 Common tests passed, 0 failed/skipped.
 - [x] Characterize action insert/move/delete/group/pattern behavior, selection and no-op/redo rules, New/Open/Save/Save As/cancel/failure, and owned/external playback lifecycle before migration. Current contracts, executed tests and gaps are recorded in [VERIFICATION.md](VERIFICATION.md#m15-behavior-characterization---2026-12-22).
-- [ ] Record open decisions and any behavior discrepancies before choosing implementation contracts.
+- [x] Record open decisions and any behavior discrepancies before choosing implementation contracts in [DESIGN.md](DESIGN.md#open-decisions-and-behavior-discrepancies-m16); verification gaps are also tracked there.
 
 ### M2 - Session composition and published state
 

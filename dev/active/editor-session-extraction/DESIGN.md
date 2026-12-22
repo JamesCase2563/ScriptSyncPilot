@@ -75,7 +75,20 @@ These are implementation questions, not authorization to change user-visible beh
 - Playback tests cover stale observations and command ordering, but no deterministic editor test verifies owned-process launch/termination versus external-player preservation, and no real mpv trial has run.
 - Selection has no headless document-workflow test because it is currently owned by TimelineControl. M3 must add session-level coverage for remapping and undo/redo selection.
 
-No contract has been selected here for these unresolved choices. M2–M5 should settle each only as its implementation boundary is introduced, recording any intentional behavior change and its test evidence.
+No contract is selected here for the remaining M3–M5 choices. Resolve each as its implementation boundary is introduced, recording any intentional behavior change and its test evidence. M2 choices are recorded below.
+
+### M2 decisions (2026-12-22)
+
+The following M2 contracts are selected so implementation can start. In plain terms: the app creates one session, views receive read-only updates on the UI thread, and old asynchronous results cannot overwrite newer state.
+
+| Area | Selected contract |
+| --- | --- |
+| Composition | Add an application-level composition object that creates exactly one editor session and owns its lifetime. Inject the dispatcher and external dependencies through the composition/session constructor or factory so tests can use controlled fakes without creating WinForms. Views receive the existing session; they do not create their own. |
+| Dispatcher and views | Follow HandySync’s dispatcher pattern: serialize short state commits, deliver view notifications on the application UI context, and let playback/file async work continue without synchronously waiting for UI delivery. Register views with the session and allow visibility/disposal to control presentation updates; hiding a view must not pause or recreate the session. A disposed view receives no later callbacks. |
+| Published state | Publish read-only, versioned state records. Give document content its own revision/payload, rebuilt only when a document edit or replacement commits; publish changing playback observations separately or as a lightweight projection that references the same document payload. Include document path/identity, selection, history/dirty capabilities, playback observations and command availability as needed by views. Never expose the mutable Funscript or ActionHistory to views. |
+| Stale update rejection | Use monotonically increasing document and playback generations. Async work captures the relevant generation and session identity before it starts; its result may commit only if those still match and shutdown has not begun. A global state revision orders published snapshots, while domain generations decide whether a delayed result is still valid. |
+
+This applies the same UI-thread delivery and registered-view lifetime approach as HandySync, while choosing a document-specific immutable payload to avoid copying actions on every playback update. The exact editor type and property names may follow implementation style; the ownership and freshness rules above are the contract.
 
 ```mermaid
 flowchart TD

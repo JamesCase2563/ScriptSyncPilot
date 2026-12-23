@@ -81,6 +81,18 @@ Results: pending. Do not infer counts from earlier HandySync extraction runs; re
 
 No implementation verification has been run or claimed yet. Add dated sections per milestone with changed boundary, exact command, actual pass/fail/skip counts, and relevant TRX/artifact locations. Preserve delayed transport, stale-session, cancellation and failure-path coverage.
 
+## M2.1 session composition - 2026-12-23
+
+Added `EditorApplication` as the one-session composition root and `EditorSession` as the owner of the editor document, path, shared `ActionHistory`, and optional mpv connection. Document, history and playback factories are injectable; playback remains lazy until attachment. Production startup creates the application/session once and passes the session into `MainForm`; the timeline uses the session history and document. Session disposal is idempotent and disposes its current playback connection.
+
+Verification command:
+
+```powershell
+dotnet build src/ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor.csproj --no-restore -m:1 --verbosity minimal
+```
+
+Result: passed; 0 warnings, 0 errors. No tests were run for this change. Headless tests can supply document/history/playback factories through `EditorApplication`; dispatcher injection and published-state delivery remain M2.2 work.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

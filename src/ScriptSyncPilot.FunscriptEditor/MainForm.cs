@@ -21,6 +21,7 @@ public sealed class MainForm : Form
     private const int PendingSeekRetryDelayMs = 150;
 
     private readonly EditorSettings _settings;
+    private readonly EditorSession _session;
     private readonly Func<bool> _confirmDiscardChanges;
     private readonly TimelineControl _timeline = new()
     {
@@ -73,11 +74,8 @@ public sealed class MainForm : Form
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private Funscript _script = new();
-    private string? _scriptPath;
-    private bool IsDirty => _timeline.History.IsDirty;
+    private bool IsDirty => _session.History.IsDirty;
 
-    private MpvSession? _mpv;
     private PendingMpvSeek? _pendingMpvSeek;
     private long _mpvSeekGeneration;
     private Process? _ownedMpvProcess;
@@ -102,9 +100,15 @@ public sealed class MainForm : Form
     {
     }
 
-    internal MainForm(EditorSettings settings, Func<bool>? confirmDiscardChanges = null)
+    internal MainForm(EditorSettings settings) : this(settings, new EditorApplication().CreateSession()) { }
+
+    internal MainForm(EditorSettings settings, Func<bool>? confirmDiscardChanges)
+        : this(settings, new EditorApplication().CreateSession(), confirmDiscardChanges) { }
+
+    internal MainForm(EditorSettings settings, EditorSession session, Func<bool>? confirmDiscardChanges = null)
     {
-        _settings = settings;
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
         _timeline.ConfigureSpeedColoring(
             _settings.SpeedColoringEnabled,
             _settings.SpeedScaleMode,
@@ -149,7 +153,7 @@ public sealed class MainForm : Form
         _launchButton.Click += async (_, _) => await LaunchMpvAsync();
         _attachButton.Click += async (_, _) =>
         {
-            if (_mpv is not null)
+            if (_session.Playback is not null)
                 ShutdownPlayback(terminateOwnedMpv: false);
             else
                 await AttachExistingAsync();
@@ -191,7 +195,8 @@ public sealed class MainForm : Form
                 if (!_isClosing && _timeline.CanFocus) _timeline.Focus();
             };
 
-        _timeline.LoadScript(_script);
+        _timeline.UseHistory(_session.History);
+        _timeline.LoadScript(_session.Document);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
             LoadScriptFrom(_settings.LastScriptPath);
         UpdateTitle();
@@ -206,13 +211,19 @@ public sealed class MainForm : Form
             _settings.SpeedScaleMode = _timeline.SpeedScaleMode;
             _settings.ManualSpeedMinimumPpS = _timeline.ManualSpeedColorRange.Minimum;
             _settings.ManualSpeedMaximumPpS = _timeline.ManualSpeedColorRange.Maximum;
-            if (_scriptPath is not null) _settings.LastScriptPath = _scriptPath;
+            if (_session.DocumentPath is not null) _settings.LastScriptPath = _session.DocumentPath;
             _settings.Save();
             if (_wheelFilter is not null) Application.RemoveMessageFilter(_wheelFilter);
             ShutdownPlayback();
         };
 
         MouseDown += (_, _) => _timeline.Focus();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _session.Dispose();
+        base.Dispose(disposing);
     }
 
     private Control BuildMenu()
@@ -265,8 +276,8 @@ public sealed class MainForm : Form
             _timeline.SpeedScaleMode,
             _timeline.ManualSpeedColorRange,
             _timeline.FittedSpeedColorRange,
-            _script.Actions,
-            _scriptPath is not null);
+            _session.Document.Actions,
+            _session.DocumentPath is not null);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _timeline.ConfigureSpeedColoring(
@@ -289,7 +300,7 @@ public sealed class MainForm : Form
 
         _patternDialog = new PatternInsertionDialog(
             () => _timeline.PlayheadSeconds,
-            () => _script.Actions,
+            () => _session.Document.Actions,
             _settings,
             ApplyPattern,
             OnPatternDialogKeyDown,
@@ -309,7 +320,7 @@ public sealed class MainForm : Form
         PatternInsertionPlan plan;
         try
         {
-            plan = PatternInsertionPlan.Create(_script.Actions, generated);
+            plan = PatternInsertionPlan.Create(_session.Document.Actions, generated);
         }
         catch (ArgumentException ex)
         {
@@ -435,7 +446,7 @@ public sealed class MainForm : Form
 
     private async Task SetKeypadDirectionAsync(KeypadPlaybackDirection direction)
     {
-        if (_mpv is null || !_speedInput.Enabled) return;
+        if (_session.Playback is null || !_speedInput.Enabled) return;
         if (!await SetPlaybackDirectionAsync(direction == KeypadPlaybackDirection.Forward)) return;
         _keypadPlaybackDirection = direction;
         UpdateKeypadModeIndicator();
@@ -443,7 +454,7 @@ public sealed class MainForm : Form
 
     private async Task ApplyKeypadSpeedAsync(int digit)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null || !_speedInput.Enabled || digit is < 0 or > 9) return;
 
         if (_keypadSpeedMode == KeypadSpeedMode.WholeNumber
@@ -767,8 +778,8 @@ public sealed class MainForm : Form
 
     private void UpdateTitle()
     {
-        _scriptPathBox.Text = _scriptPath ?? "";
-        Text = $"ScriptSyncPilot – Funscript Editor – {(_scriptPath is null ? "untitled" : Path.GetFileName(_scriptPath))}{(IsDirty ? " *" : "")}";
+        _scriptPathBox.Text = _session.DocumentPath ?? "";
+        Text = $"ScriptSyncPilot – Funscript Editor – {(_session.DocumentPath is null ? "untitled" : Path.GetFileName(_session.DocumentPath))}{(IsDirty ? " *" : "")}";
     }
 
     private bool ConfirmDiscardChanges() => _confirmDiscardChanges();
@@ -779,9 +790,9 @@ public sealed class MainForm : Form
     private void NewScript()
     {
         if (IsDirty && !ConfirmDiscardChanges()) return;
-        _script = new Funscript();
-        _scriptPath = null;
-        _timeline.LoadScript(_script);
+        _session.Document = new Funscript();
+        _session.DocumentPath = null;
+        _timeline.LoadScript(_session.Document);
         _patternDialog?.InvalidatePreview();
         UpdateTitle();
     }
@@ -798,12 +809,12 @@ public sealed class MainForm : Form
     {
         try
         {
-            _script = Funscript.Load(path);
-            _scriptPath = path;
-            _timeline.LoadScript(_script);
+            _session.Document = Funscript.Load(path);
+            _session.DocumentPath = path;
+            _timeline.LoadScript(_session.Document);
             _patternDialog?.InvalidatePreview();
             UpdateTitle();
-            Log($"Loaded funscript with {_script.Actions.Count} actions from {path}.");
+            Log($"Loaded funscript with {_session.Document.Actions.Count} actions from {path}.");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -813,7 +824,7 @@ public sealed class MainForm : Form
 
     private void SaveScript(bool forcePickPath)
     {
-        var path = _scriptPath;
+        var path = _session.DocumentPath;
         if (forcePickPath || path is null)
         {
             using var dlg = new SaveFileDialog { Filter = "Funscript|*.funscript", FileName = path ?? "script.funscript" };
@@ -823,11 +834,11 @@ public sealed class MainForm : Form
 
         try
         {
-            _script.Save(path);
-            _scriptPath = path;
+            _session.Document.Save(path);
+            _session.DocumentPath = path;
             _timeline.History.MarkSaved();
             UpdateTitle();
-            Log($"Saved {_script.Actions.Count} actions to {path}.");
+            Log($"Saved {_session.Document.Actions.Count} actions to {path}.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -913,7 +924,7 @@ public sealed class MainForm : Form
     {
         var lifetimeCts = new CancellationTokenSource();
         _lifetimeCts = lifetimeCts;
-        var mpv = new MpvSession();
+        var mpv = _session.CreatePlayback();
         mpv.PositionChanged += seconds => OnMpvPositionChanged(mpv, seconds);
         mpv.PauseChanged += paused => OnMpvPauseChanged(mpv, paused);
         mpv.DurationChanged += seconds => OnMpvDurationChanged(mpv, seconds);
@@ -938,7 +949,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        _mpv = mpv;
+        _session.Playback = mpv;
         _activePipe = pipe;
         _attachButton.Text = "Detach";
         OnMpvPositionChanged(mpv, mpv.PositionSeconds);
@@ -978,7 +989,7 @@ public sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, session)) return;
+            if (!ReferenceEquals(_session.Playback, session)) return;
             if (!ShouldApplyMpvPositionUpdate(session)) return;
             _timeline.SetPlayhead(seconds, followPlayback: !session.IsPaused);
             _timeLabel.Text = $"{seconds:0.000} / {session.DurationSeconds:0.000} s";
@@ -1019,7 +1030,7 @@ public sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, session)) return;
+            if (!ReferenceEquals(_session.Playback, session)) return;
             _playPauseButton.Text = paused ? "Play" : "Pause";
             if (!paused && _pendingMpvSeek is { } pending && ReferenceEquals(pending.Session, session))
                 _pendingMpvSeek = null;
@@ -1031,7 +1042,7 @@ public sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, session)) return;
+            if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.UpdateDuration(seconds);
             _timeLabel.Text = $"{session.PositionSeconds:0.000} / {seconds:0.000} s";
         });
@@ -1054,7 +1065,7 @@ public sealed class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, session)) return;
+            if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.VideoFrameRate = frameRate;
         });
     }
@@ -1066,7 +1077,7 @@ public sealed class MainForm : Form
         {
             BeginInvoke(() =>
             {
-                ApplySpeedUpdateIfCurrentSession(_mpv, session, _isClosing || IsDisposed, () =>
+                ApplySpeedUpdateIfCurrentSession(_session.Playback, session, _isClosing || IsDisposed, () =>
                 {
                     _syncingSpeed = true;
                     try
@@ -1100,7 +1111,7 @@ public sealed class MainForm : Form
         if (IsDisposed) return;
         BeginInvoke(() =>
         {
-            if (!ReferenceEquals(_mpv, disconnectedSession)) return;
+            if (!ReferenceEquals(_session.Playback, disconnectedSession)) return;
 
             Log($"mpv disconnected ('{_activePipe}').");
             ShutdownPlayback();
@@ -1110,7 +1121,7 @@ public sealed class MainForm : Form
     // Relative seek by whole seconds (positive or negative); single-frame steps go through StepFrameAsync.
     private async Task StepAsync(double deltaSeconds)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null) return;
         var cancellationToken = _lifetimeCts.Token;
         var generation = BeginRelativeSeek();
@@ -1128,7 +1139,7 @@ public sealed class MainForm : Form
 
     private async Task StepFrameAsync(bool forward)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null) return;
         var cancellationToken = _lifetimeCts.Token;
         var generation = BeginRelativeSeek();
@@ -1161,7 +1172,7 @@ public sealed class MainForm : Form
             var actualSeconds = await session.GetPositionAsync(queryTimeout.Token);
             if (cancellationToken.IsCancellationRequested
                 || generation != _mpvSeekGeneration
-                || !ReferenceEquals(_mpv, session)
+                || !ReferenceEquals(_session.Playback, session)
                 || !session.IsPaused)
                 return;
 
@@ -1173,7 +1184,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
         {
-            if (generation == _mpvSeekGeneration && ReferenceEquals(_mpv, session))
+            if (generation == _mpvSeekGeneration && ReferenceEquals(_session.Playback, session))
                 Log($"Could not update the paused seek position: {ex.Message}");
         }
     }
@@ -1185,22 +1196,22 @@ public sealed class MainForm : Form
         if (!_timeline.Focused) return;
         switch (e.KeyCode)
         {
-            case Keys.Left when e.Control && _mpv is not null:
+            case Keys.Left when e.Control && _session.Playback is not null:
                 _ = StepAsync(-10);
                 break;
-            case Keys.Right when e.Control && _mpv is not null:
+            case Keys.Right when e.Control && _session.Playback is not null:
                 _ = StepAsync(10);
                 break;
-            case Keys.Left when e.Shift && _mpv is not null:
+            case Keys.Left when e.Shift && _session.Playback is not null:
                 _ = StepAsync(-1);
                 break;
-            case Keys.Right when e.Shift && _mpv is not null:
+            case Keys.Right when e.Shift && _session.Playback is not null:
                 _ = StepAsync(1);
                 break;
-            case Keys.Left when _mpv is not null:
+            case Keys.Left when _session.Playback is not null:
                 _ = StepFrameAsync(forward: false);
                 break;
-            case Keys.Right when _mpv is not null:
+            case Keys.Right when _session.Playback is not null:
                 _ = StepFrameAsync(forward: true);
                 break;
             case Keys.Up:
@@ -1220,7 +1231,7 @@ public sealed class MainForm : Form
 
     private Task AdjustPlaybackSpeedAsync(int direction)
     {
-        if (_mpv is null || !_speedInput.Enabled || direction is not (-1 or 1))
+        if (_session.Playback is null || !_speedInput.Enabled || direction is not (-1 or 1))
             return Task.CompletedTask;
 
         var current = _pendingKeyboardSpeed
@@ -1234,7 +1245,7 @@ public sealed class MainForm : Form
                 _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var clamped))
             return Task.CompletedTask;
 
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null) return Task.CompletedTask;
         QueueKeyboardSpeedTarget(clamped, session);
         var generation = _keyboardSpeedGeneration;
@@ -1253,7 +1264,7 @@ public sealed class MainForm : Form
 
     private async Task<bool> SetPlaybackDirectionAsync(bool forward)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null || _isClosing) return false;
         try
         {
@@ -1262,7 +1273,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
         {
-            if (!_isClosing && ReferenceEquals(_mpv, session))
+            if (!_isClosing && ReferenceEquals(_session.Playback, session))
                 Log($"Playback direction change failed: {ex.Message}");
             return false;
         }
@@ -1285,7 +1296,7 @@ public sealed class MainForm : Form
     private async Task DrainKeyboardSpeedAsync(MpvSession session, long generation)
     {
         decimal? sent = null;
-        while (ReferenceEquals(_mpv, session) && generation == _keyboardSpeedGeneration)
+        while (ReferenceEquals(_session.Playback, session) && generation == _keyboardSpeedGeneration)
         {
             var target = _pendingKeyboardSpeed;
             if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session)) break;
@@ -1340,10 +1351,10 @@ public sealed class MainForm : Form
 
     private async Task TogglePlayPauseAsync()
     {
-        if (_mpv is null) return;
+        if (_session.Playback is null) return;
         try
         {
-            await _mpv.SetPauseAsync(!_mpv.IsPaused, _lifetimeCts.Token);
+            await _session.Playback.SetPauseAsync(!_session.Playback.IsPaused, _lifetimeCts.Token);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
         {
@@ -1353,14 +1364,14 @@ public sealed class MainForm : Form
 
     private async Task<bool> SetPlaybackSpeedAsync(double speed, MpvSession? expectedSession = null)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null || _isClosing || (expectedSession is not null && !ReferenceEquals(session, expectedSession))) return false;
         var token = _lifetimeCts.Token;
         return await SendPlaybackSpeedAsync(
             session,
             (capturedSession, cancellationToken) => capturedSession.SetSpeedAsync(speed, cancellationToken),
             token,
-            capturedSession => !_isClosing && ReferenceEquals(_mpv, capturedSession),
+            capturedSession => !_isClosing && ReferenceEquals(_session.Playback, capturedSession),
             Log);
     }
 
@@ -1395,7 +1406,7 @@ public sealed class MainForm : Form
 
     private void OnSeekRequested(double seconds)
     {
-        var session = _mpv;
+        var session = _session.Playback;
         if (session is null) return;
         var generation = ++_mpvSeekGeneration;
         var pending = session.IsPaused
@@ -1500,7 +1511,7 @@ public sealed class MainForm : Form
     private bool IsCurrentPendingSeek(PendingMpvSeek pendingSeek) =>
         ReferenceEquals(_pendingMpvSeek, pendingSeek)
         && pendingSeek.Generation == _mpvSeekGeneration
-        && ReferenceEquals(_mpv, pendingSeek.Session);
+        && ReferenceEquals(_session.Playback, pendingSeek.Session);
 
     private void KeepRequestedPausedSeek(PendingMpvSeek pendingSeek, double? lastActualSeconds)
     {
@@ -1514,8 +1525,8 @@ public sealed class MainForm : Form
     private void ShutdownPlayback(bool terminateOwnedMpv = true)
     {
         _lifetimeCts.Cancel();
-        _mpv?.Dispose();
-        _mpv = null;
+        _session.Playback?.Dispose();
+        _session.Playback = null;
         _pendingMpvSeek = null;
         _mpvSeekGeneration++;
         _activePipe = null;

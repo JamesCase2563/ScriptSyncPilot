@@ -10,6 +10,8 @@ public static class Program
         AppLog.Init("ScriptSyncPilot.FunscriptEditor");
         AppLog.WriteStartupInformation();
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        using var application = new EditorApplication();
+        var session = application.CreateSession();
+        Application.Run(new MainForm(EditorSettings.Load(), session));
     }
 }

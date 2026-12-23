@@ -31,7 +31,7 @@ Each implementation milestone must route the production path through the extract
 
 ### M2 - Session composition and published state
 
-- [ ] Add one editor session/composition path that creates one document/history/playback state owner with injectable dependencies for headless tests.
+- [x] Add one editor session/composition path that creates one document/history/playback state owner with injectable dependencies for headless tests. `EditorApplication` creates one `EditorSession`; the production startup passes that session into `MainForm`, which shares its document/history with `TimelineControl` and creates playback through the session. See [M2.1 verification](VERIFICATION.md#m21-session-composition---2026-12-23).
 - [ ] Define immutable/versioned document, selection/history, dirty, playback and command-availability state; ensure views render state and cannot publish application facts.
 - [ ] Register MainForm and TimelineControl to the same session and route input as explicit commands; preserve UI-thread delivery and reject stale snapshots/results.
 - [ ] Keep pixel geometry, hit testing, zoom/pan/follow, hover and drag preview in TimelineControl.

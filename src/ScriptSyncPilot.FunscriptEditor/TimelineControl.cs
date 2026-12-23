@@ -116,7 +116,10 @@ public sealed class TimelineControl : Control
 
     /// <summary>Undo/redo history of the loaded script; reset by <see cref="LoadScript"/>.</summary>
     [System.ComponentModel.Browsable(false)]
-    public ActionHistory History { get; } = new();
+    public ActionHistory History { get; private set; } = new();
+
+    internal void UseHistory(ActionHistory history) =>
+        History = history ?? throw new ArgumentNullException(nameof(history));
 
     [System.ComponentModel.Browsable(false)]
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]

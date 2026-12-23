@@ -32,6 +32,8 @@ public sealed class TimelineControl : Control
     private readonly HScrollBar _scrollBar = new() { Height = 17 };
 
     private Funscript _script = new();
+    private EditorDocumentState? _publishedDocument;
+    private long _publishedStateRevision = -1;
     private GeneratedPattern? _patternPreview;
     private int? _patternRangeStartMs;
     private int? _patternRangeEndMs;
@@ -96,6 +98,18 @@ public sealed class TimelineControl : Control
 
     [System.ComponentModel.Browsable(false)]
     public double PlayheadSeconds => _playheadSeconds;
+
+    internal int? SelectedActionIndex => _selectedIndex;
+
+    internal void RenderState(EditorSessionState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Revision < _publishedStateRevision) return;
+        _publishedStateRevision = state.Revision;
+        _publishedDocument = state.Document;
+        _selectedIndex = state.SelectionHistory.SelectedActionIndex;
+        Invalidate();
+    }
 
     /// <summary>Horizontal client coordinate where eligible playback updates hold the playhead.</summary>
     [System.ComponentModel.Browsable(false)]
@@ -584,7 +598,7 @@ public sealed class TimelineControl : Control
             }
         }
 
-        var actions = _script.Actions;
+        var actions = _publishedDocument?.Actions ?? _script.Actions;
         if (actions.Count > 0)
         {
             var alignedActionIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);

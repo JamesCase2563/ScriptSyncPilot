@@ -1,4 +1,5 @@
 using ScriptSyncPilot.Common;
+using System.Collections.ObjectModel;
 
 namespace ScriptSyncPilot.FunscriptEditor;
 
@@ -44,6 +45,16 @@ internal sealed class EditorSession : IDisposable
 {
     private readonly Func<MpvSession> _createPlayback;
     private bool _disposed;
+    private long _revision;
+    private long _documentRevision;
+    private long _playbackGeneration;
+    private Guid _documentIdentity = Guid.NewGuid();
+    private EditorSessionState? _publishedState;
+    private EditorDocumentState? _publishedDocument;
+    private Funscript? _publishedDocumentSource;
+    private string? _publishedDocumentPath;
+
+    internal event Action<EditorSessionState>? StateChanged;
 
     internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback)
     {
@@ -57,9 +68,51 @@ internal sealed class EditorSession : IDisposable
     internal ActionHistory History { get; }
     internal MpvSession? Playback { get; set; }
 
+    internal EditorSessionState State => _publishedState ?? PublishState(documentChanged: true);
+
+    internal EditorSessionState PublishState(bool documentChanged = false, int? selectedActionIndex = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (documentChanged)
+        {
+            _documentRevision++;
+            _documentIdentity = Guid.NewGuid();
+        }
+
+        if (documentChanged || _publishedDocument is null || !ReferenceEquals(_publishedDocumentSource, Document)
+            || !string.Equals(_publishedDocumentPath, DocumentPath, StringComparison.Ordinal))
+        {
+            if (!documentChanged) _documentRevision++;
+            _documentIdentity = Guid.NewGuid();
+            _publishedDocumentSource = Document;
+            _publishedDocumentPath = DocumentPath;
+            _publishedDocument = new EditorDocumentState(_documentIdentity, _documentRevision, DocumentPath,
+                Array.AsReadOnly(Document.Actions.ToArray()));
+        }
+        var document = _publishedDocument;
+        var selectionHistory = new EditorSelectionHistoryState(
+            selectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
+        var playback = Playback is { } mpv
+            ? new EditorPlaybackState(_playbackGeneration, true, mpv.IsPaused, mpv.PositionSeconds,
+                mpv.DurationSeconds, mpv.FrameRate, mpv.Speed)
+            : new EditorPlaybackState(_playbackGeneration, false, true, 0, 0, null, null);
+        var commands = new EditorCommandAvailabilityState(
+            CanSave: DocumentPath is not null || Document.Actions.Count > 0,
+            CanUndo: History.CanUndo,
+            CanRedo: History.CanRedo,
+            CanTransport: Playback is not null,
+            CanSeek: Playback is not null,
+            CanChangeSpeed: Playback is not null);
+
+        _publishedState = new EditorSessionState(++_revision, document, selectionHistory, playback, commands);
+        StateChanged?.Invoke(_publishedState);
+        return _publishedState;
+    }
+
     internal MpvSession CreatePlayback()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _playbackGeneration++;
         return _createPlayback();
     }
 
@@ -69,5 +122,42 @@ internal sealed class EditorSession : IDisposable
         _disposed = true;
         Playback?.Dispose();
         Playback = null;
+        StateChanged = null;
     }
 }
+
+internal sealed record EditorSessionState(
+    long Revision,
+    EditorDocumentState Document,
+    EditorSelectionHistoryState SelectionHistory,
+    EditorPlaybackState Playback,
+    EditorCommandAvailabilityState Commands);
+
+internal sealed record EditorDocumentState(
+    Guid Identity,
+    long Revision,
+    string? Path,
+    ReadOnlyCollection<FunscriptAction> Actions);
+
+internal sealed record EditorSelectionHistoryState(
+    int? SelectedActionIndex,
+    bool CanUndo,
+    bool CanRedo,
+    bool IsDirty);
+
+internal sealed record EditorPlaybackState(
+    long Generation,
+    bool IsConnected,
+    bool IsPaused,
+    double PositionSeconds,
+    double DurationSeconds,
+    double? FrameRate,
+    double? Speed);
+
+internal sealed record EditorCommandAvailabilityState(
+    bool CanSave,
+    bool CanUndo,
+    bool CanRedo,
+    bool CanTransport,
+    bool CanSeek,
+    bool CanChangeSpeed);

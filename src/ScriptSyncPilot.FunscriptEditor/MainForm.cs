@@ -22,6 +22,7 @@ public sealed class MainForm : Form
 
     private readonly EditorSettings _settings;
     private readonly EditorSession _session;
+    private long _renderedStateRevision = -1;
     private readonly Func<bool> _confirmDiscardChanges;
     private readonly TimelineControl _timeline = new()
     {
@@ -74,7 +75,7 @@ public sealed class MainForm : Form
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private bool IsDirty => _session.History.IsDirty;
+    private bool IsDirty => _session.State.SelectionHistory.IsDirty;
 
     private PendingMpvSeek? _pendingMpvSeek;
     private long _mpvSeekGeneration;
@@ -137,7 +138,7 @@ public sealed class MainForm : Form
         _timeline.KeypadKeyRequested += OnKeypadKeyRequested;
         _timeline.PlayPauseRequested += async (_, _) => await TogglePlayPauseAsync();
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
-        _timeline.ScriptChanged += (_, _) => UpdateTitle();
+        _timeline.ScriptChanged += (_, _) => _session.PublishState(documentChanged: true, _timeline.SelectedActionIndex);
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
@@ -183,8 +184,7 @@ public sealed class MainForm : Form
         _previousPointButton.Click += (_, _) => _timeline.NavigateToPreviousAction();
         _selectedPointButton.Click += (_, _) => _timeline.NavigateToSelectedAction();
         _nextPointButton.Click += (_, _) => _timeline.NavigateToNextAction();
-        _timeline.NavigationAvailabilityChanged += (_, _) => UpdatePointNavigationButtons();
-        UpdatePointNavigationButtons();
+        _timeline.NavigationAvailabilityChanged += (_, _) => _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         UpdateKeypadModeIndicator();
 
         foreach (var button in new[] { _launchButton, _attachButton, _playPauseButton, _resetSpeedButton,
@@ -196,10 +196,11 @@ public sealed class MainForm : Form
             };
 
         _timeline.UseHistory(_session.History);
+        _session.StateChanged += OnSessionStateChanged;
         _timeline.LoadScript(_session.Document);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
             LoadScriptFrom(_settings.LastScriptPath);
-        UpdateTitle();
+        _session.PublishState(documentChanged: true, _timeline.SelectedActionIndex);
 
         FormClosing += (_, e) =>
         {
@@ -778,8 +779,19 @@ public sealed class MainForm : Form
 
     private void UpdateTitle()
     {
-        _scriptPathBox.Text = _session.DocumentPath ?? "";
-        Text = $"ScriptSyncPilot – Funscript Editor – {(_session.DocumentPath is null ? "untitled" : Path.GetFileName(_session.DocumentPath))}{(IsDirty ? " *" : "")}";
+        var state = _session.State;
+        _scriptPathBox.Text = state.Document.Path ?? "";
+        Text = $"ScriptSyncPilot – Funscript Editor – {(state.Document.Path is null ? "untitled" : Path.GetFileName(state.Document.Path))}{(state.SelectionHistory.IsDirty ? " *" : "")}";
+    }
+
+    private void OnSessionStateChanged(EditorSessionState state)
+    {
+        if (IsDisposed || state.Revision < _renderedStateRevision) return;
+        _renderedStateRevision = state.Revision;
+        _timeline.RenderState(state);
+        _scriptPathBox.Text = state.Document.Path ?? "";
+        Text = $"ScriptSyncPilot – Funscript Editor – {(state.Document.Path is null ? "untitled" : Path.GetFileName(state.Document.Path))}{(state.SelectionHistory.IsDirty ? " *" : "")}";
+        UpdatePointNavigationButtons();
     }
 
     private bool ConfirmDiscardChanges() => _confirmDiscardChanges();
@@ -982,6 +994,7 @@ public sealed class MainForm : Form
             try { _speedInput.Value = 1.00m; }
             finally { _syncingSpeed = false; }
         }
+        _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
     }
 
     private void OnMpvPositionChanged(MpvSession session, double seconds)
@@ -993,6 +1006,7 @@ public sealed class MainForm : Form
             if (!ShouldApplyMpvPositionUpdate(session)) return;
             _timeline.SetPlayhead(seconds, followPlayback: !session.IsPaused);
             _timeLabel.Text = $"{seconds:0.000} / {session.DurationSeconds:0.000} s";
+            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         });
     }
 
@@ -1034,6 +1048,7 @@ public sealed class MainForm : Form
             _playPauseButton.Text = paused ? "Play" : "Pause";
             if (!paused && _pendingMpvSeek is { } pending && ReferenceEquals(pending.Session, session))
                 _pendingMpvSeek = null;
+            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         });
     }
 
@@ -1045,6 +1060,7 @@ public sealed class MainForm : Form
             if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.UpdateDuration(seconds);
             _timeLabel.Text = $"{session.PositionSeconds:0.000} / {seconds:0.000} s";
+            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         });
     }
 
@@ -1067,6 +1083,7 @@ public sealed class MainForm : Form
         {
             if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.VideoFrameRate = frameRate;
+            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         });
     }
 
@@ -1096,6 +1113,7 @@ public sealed class MainForm : Form
                             _pendingKeyboardSpeed = null;
                             _pendingKeyboardSpeedSession = null;
                         }
+                        _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
                     }
                     finally { _syncingSpeed = false; }
                 });

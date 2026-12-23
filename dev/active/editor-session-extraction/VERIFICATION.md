@@ -93,6 +93,19 @@ dotnet build src/ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor
 
 Result: passed; 0 warnings, 0 errors. No tests were run for this change. Headless tests can supply document/history/playback factories through `EditorApplication`; dispatcher injection and published-state delivery remain M2.2 work.
 
+## M2.2 versioned published state - 2026-12-23
+
+Added immutable `EditorSessionState` projections with a monotonically increasing session revision and separate document revision/identity. The document payload is copied to a read-only action collection and reused across playback-only publications. Snapshots include path, logical selection index, undo/redo/dirty state, playback observations/generation, and command availability. `MainForm` and `TimelineControl` render the published projection; each ignores snapshots older than the last rendered revision. Timeline drawing reads the immutable published action payload. Existing edit gestures still use the legacy mutation path pending M3; they cannot mutate or replace a published snapshot.
+
+Verification command:
+
+```powershell
+dotnet build src/ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. No tests were run. UI-thread dispatch and registered-view lifetime control remain M2.3 work.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

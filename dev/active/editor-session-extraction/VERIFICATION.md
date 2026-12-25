@@ -132,6 +132,18 @@ git diff --check
 
 Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
 
+## M2.5 multiple and hidden view check - 2026-12-25
+
+Added a headless session-registration regression with multiple views, including one hidden view. It verifies the application rejects a second session, document/history factories run once, registering and revealing views shares the same immutable document payload, stale and hidden/disposed callbacks are dropped, no mpv factory is called, and one dispatched command invokes one handler. A source scan of `src/ScriptSyncPilot.FunscriptEditor` found no timer construction; views add no timers or command handlers during registration.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorSessionViewRegistrationTests" --verbosity minimal
+```
+
+Result: 1 passed, 0 failed, 0 skipped. The editor and test project compiled as part of the test command.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

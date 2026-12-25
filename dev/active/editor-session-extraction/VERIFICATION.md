@@ -119,6 +119,19 @@ git diff --check
 
 Result: test project compiled successfully with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed.
 
+## M2.4 timeline presentation boundary - 2026-12-25
+
+Confirmed pixel/time conversion, hit testing, zoom, pan, follow anchoring, hover, and gesture preview remain in `TimelineControl`. Session snapshots carry actions and logical selection only; the timeline owns viewport and pointer geometry. Updated timeline painting to use its transient live action preview while a drag is in progress, then return to the immutable published document after mouse-up commits the gesture. This preserves preview rendering without publishing a partial document revision.
+
+Verification commands:
+
+```powershell
+dotnet build src/ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

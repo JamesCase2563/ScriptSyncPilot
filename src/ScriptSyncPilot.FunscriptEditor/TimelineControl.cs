@@ -600,7 +600,11 @@ public sealed class TimelineControl : Control, IEditorSessionView
             }
         }
 
-        var actions = _publishedDocument?.Actions ?? _script.Actions;
+        // A point drag is an intentionally local, transient preview. The published
+        // document stays immutable until mouse-up records the completed edit.
+        var actions = _draggingIndex is not null
+            ? _script.Actions
+            : _publishedDocument?.Actions ?? _script.Actions;
         if (actions.Count > 0)
         {
             var alignedActionIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);

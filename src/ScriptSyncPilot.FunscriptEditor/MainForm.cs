@@ -139,8 +139,8 @@ public sealed class MainForm : Form, IEditorSessionView
         _timeline.SeekRequested += seconds => _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
         _timeline.KeypadKeyRequested += key => _session.Dispatch(new KeypadInputCommand(key, _session.State.Playback.Generation));
         _timeline.PlayPauseRequested += (_, _) => _session.Dispatch(new TogglePlaybackCommand(_session.State.Playback.Generation));
+        _timeline.ScriptChanged += (_, _) => _session.AcceptLegacyTimelineEdit(_timeline.SelectedActionIndex);
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
-        _timeline.ScriptChanged += (_, _) => _session.PublishState(documentChanged: true, _timeline.SelectedActionIndex);
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
         UpdateSpeedLegend();
@@ -186,7 +186,7 @@ public sealed class MainForm : Form, IEditorSessionView
         _previousPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Previous));
         _selectedPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Selected));
         _nextPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Next));
-        _timeline.NavigationAvailabilityChanged += (_, _) => _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+        _timeline.NavigationAvailabilityChanged += (_, _) => UpdatePointNavigationButtons();
         UpdateKeypadModeIndicator();
 
         foreach (var button in new[] { _launchButton, _attachButton, _playPauseButton, _resetSpeedButton,
@@ -198,6 +198,7 @@ public sealed class MainForm : Form, IEditorSessionView
             };
 
         _timeline.UseHistory(_session.History);
+        _timeline.BindCommands(_session);
         _formRegistration = _session.RegisterView(this);
         _timelineRegistration = _session.RegisterView(_timeline);
         VisibleChanged += (_, _) => _formRegistration?.SetVisible(Visible);
@@ -206,7 +207,7 @@ public sealed class MainForm : Form, IEditorSessionView
         _timeline.LoadScript(_session.Document);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
             LoadScriptFrom(_settings.LastScriptPath);
-        _session.PublishState(documentChanged: true, _timeline.SelectedActionIndex);
+        _session.PublishState(documentChanged: true);
 
         FormClosing += (_, e) =>
         {
@@ -835,6 +836,7 @@ public sealed class MainForm : Form, IEditorSessionView
         _session.DocumentPath = null;
         _timeline.LoadScript(_session.Document);
         _patternDialog?.InvalidatePreview();
+        _session.PublishState(documentChanged: true);
         UpdateTitle();
     }
 
@@ -854,6 +856,7 @@ public sealed class MainForm : Form, IEditorSessionView
             _session.DocumentPath = path;
             _timeline.LoadScript(_session.Document);
             _patternDialog?.InvalidatePreview();
+            _session.PublishState(documentChanged: true);
             UpdateTitle();
             Log($"Loaded funscript with {_session.Document.Actions.Count} actions from {path}.");
         }
@@ -877,7 +880,8 @@ public sealed class MainForm : Form, IEditorSessionView
         {
             _session.Document.Save(path);
             _session.DocumentPath = path;
-            _timeline.History.MarkSaved();
+            _session.History.MarkSaved();
+            _session.PublishState();
             UpdateTitle();
             Log($"Saved {_session.Document.Actions.Count} actions to {path}.");
         }
@@ -1023,7 +1027,7 @@ public sealed class MainForm : Form, IEditorSessionView
             try { _speedInput.Value = 1.00m; }
             finally { _syncingSpeed = false; }
         }
-        _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+        _session.PublishState();
     }
 
     private void OnMpvPositionChanged(MpvSession session, double seconds)
@@ -1035,7 +1039,7 @@ public sealed class MainForm : Form, IEditorSessionView
             if (!ShouldApplyMpvPositionUpdate(session)) return;
             _timeline.SetPlayhead(seconds, followPlayback: !session.IsPaused);
             _timeLabel.Text = $"{seconds:0.000} / {session.DurationSeconds:0.000} s";
-            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+            _session.PublishState();
         });
     }
 
@@ -1077,7 +1081,7 @@ public sealed class MainForm : Form, IEditorSessionView
             _playPauseButton.Text = paused ? "Play" : "Pause";
             if (!paused && _pendingMpvSeek is { } pending && ReferenceEquals(pending.Session, session))
                 _pendingMpvSeek = null;
-            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+            _session.PublishState();
         });
     }
 
@@ -1089,7 +1093,7 @@ public sealed class MainForm : Form, IEditorSessionView
             if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.UpdateDuration(seconds);
             _timeLabel.Text = $"{session.PositionSeconds:0.000} / {seconds:0.000} s";
-            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+            _session.PublishState();
         });
     }
 
@@ -1112,7 +1116,7 @@ public sealed class MainForm : Form, IEditorSessionView
         {
             if (!ReferenceEquals(_session.Playback, session)) return;
             _timeline.VideoFrameRate = frameRate;
-            _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+            _session.PublishState();
         });
     }
 
@@ -1142,7 +1146,7 @@ public sealed class MainForm : Form, IEditorSessionView
                             _pendingKeyboardSpeed = null;
                             _pendingKeyboardSpeedSession = null;
                         }
-                        _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
+                        _session.PublishState();
                     }
                     finally { _syncingSpeed = false; }
                 });

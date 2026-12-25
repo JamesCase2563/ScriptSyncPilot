@@ -41,7 +41,7 @@ Each implementation milestone must route the production path through the extract
 
 M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-25).
 
-- [ ] Move logical selection and insert/move/delete/replace commands behind the session/editing workflow, reusing Common Funscript and ActionHistory.
+- [x] Move logical selection and insert/move/delete/replace commands behind the session/editing workflow, reusing Common Funscript and ActionHistory. `EditorEditingWorkflow` owns selection and applies version-checked session commands; production timeline gestures submit semantic edits, with local drag preview and legacy standalone-control support retained for unmigrated tests. See [M3.1 verification](VERIFICATION.md#m31-session-editing-commands---2026-12-25).
 - [ ] Move undo/redo and dirty/saved checkpoint authority out of TimelineControl/MainForm; keep gestures in the timeline and commit completed gestures once.
 - [ ] Route pattern candidate application through the same edit/history command while retaining PatternGenerator/PatternInsertionPlan behavior and no-op semantics.
 - [ ] Migrate edit/history tests to run without MainForm/TimelineControl where practical; remove superseded mutation/history entry points.

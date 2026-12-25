@@ -144,6 +144,18 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 
 Result: 1 passed, 0 failed, 0 skipped. The editor and test project compiled as part of the test command.
 
+## M3.1 session editing commands - 2026-12-25
+
+Added `EditorEditingWorkflow` around the existing Common `Funscript` and session-owned `ActionHistory`. It owns logical selection and applies insert, move, delete, and atomic replace commands. Commands carry the document revision and stale inputs are rejected. In the production path, TimelineControl now sends semantic commands; point movement uses a local action-list preview and commits one move on mouse-up. Canceling a gesture discards its preview, and document revision changes cancel an in-progress gesture. New/Open replace the workflow's document reference and reset selection while retaining the shared history object. Existing timeline-only test entry points remain as a temporary adapter until M3.4 migrates them.
+
+Verification command:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+```
+
+Result: build passed with 0 warnings and 0 errors. Tests were not run.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

@@ -57,6 +57,8 @@ internal sealed class EditorSession : IDisposable
     private EditorDocumentState? _publishedDocument;
     private Funscript? _publishedDocumentSource;
     private string? _publishedDocumentPath;
+    private Funscript _document;
+    private EditorEditingWorkflow _editing;
 
     private readonly List<ViewRegistration> _views = [];
     internal event Action<EditorCommand>? CommandRequested;
@@ -84,32 +86,87 @@ internal sealed class EditorSession : IDisposable
         return registration;
     }
 
-    internal void Dispatch(EditorCommand command)
+    internal bool Dispatch(EditorCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (_disposed) return;
+        if (_disposed) return false;
+        if (command is EditorDocumentCommand documentCommand && documentCommand.DocumentRevision != _documentRevision) return false;
         if (command is EditorPlaybackCommand playbackCommand
-            && (Playback is null || playbackCommand.PlaybackGeneration != _playbackGeneration)) return;
+            && (Playback is null || playbackCommand.PlaybackGeneration != _playbackGeneration)) return false;
+
+        switch (command)
+        {
+            case SelectTimelineActionCommand select:
+            {
+                var changed = _editing.Select(select.Index);
+                if (changed) PublishState();
+                return changed;
+            }
+            case InsertTimelineActionCommand insert:
+            {
+                var changed = _editing.Insert(insert.At, insert.Position, insert.SelectResult);
+                PublishState(documentChanged: changed);
+                return changed;
+            }
+            case MoveTimelineActionCommand move:
+            {
+                var changed = _editing.Move(move.SourceAt, move.At, move.Position);
+                PublishState(documentChanged: changed);
+                return changed;
+            }
+            case DeleteTimelineActionCommand delete:
+            {
+                var changed = _editing.Delete(delete.Index);
+                if (changed) PublishState(documentChanged: true);
+                return changed;
+            }
+            case ReplaceTimelineActionsCommand replace:
+            {
+                var changed = _editing.Replace(replace.Actions);
+                if (changed) PublishState(documentChanged: true);
+                return changed;
+            }
+        }
         CommandRequested?.Invoke(command);
+        return true;
     }
 
     internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback,
         Func<SynchronizationContext> createViewContext)
     {
-        Document = document ?? throw new ArgumentNullException(nameof(document));
+        _document = document ?? throw new ArgumentNullException(nameof(document));
         History = history ?? throw new ArgumentNullException(nameof(history));
         _createPlayback = createPlayback ?? throw new ArgumentNullException(nameof(createPlayback));
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
+        _editing = new EditorEditingWorkflow(_document, History);
     }
 
-    internal Funscript Document { get; set; }
+    internal Funscript Document
+    {
+        get => _document;
+        set
+        {
+            _document = value ?? throw new ArgumentNullException(nameof(value));
+            _editing = new EditorEditingWorkflow(_document, History);
+        }
+    }
     internal string? DocumentPath { get; set; }
     internal ActionHistory History { get; }
     internal MpvSession? Playback { get; set; }
+    internal int? SelectedActionIndex => _editing.SelectedActionIndex;
+    internal long DocumentRevision => _documentRevision;
+
+    // Temporary bridge for undo/redo until those commands move in M3.2.
+    internal void AcceptLegacyTimelineEdit(int? selectedActionIndex)
+    {
+        if (_disposed) return;
+        _editing.Select(selectedActionIndex);
+        PublishState(documentChanged: true);
+    }
 
     internal EditorSessionState State => _publishedState ?? PublishState(documentChanged: true);
 
-    internal EditorSessionState PublishState(bool documentChanged = false, int? selectedActionIndex = null)
+    internal EditorSessionState PublishState(bool documentChanged = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (documentChanged)
@@ -130,7 +187,7 @@ internal sealed class EditorSession : IDisposable
         }
         var document = _publishedDocument;
         var selectionHistory = new EditorSelectionHistoryState(
-            selectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
+            _editing.SelectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
         var playback = Playback is { } mpv
             ? new EditorPlaybackState(_playbackGeneration, true, mpv.IsPaused, mpv.PositionSeconds,
                 mpv.DurationSeconds, mpv.FrameRate, mpv.Speed)
@@ -207,6 +264,12 @@ internal interface IEditorViewRegistration : IDisposable
 }
 
 internal abstract record EditorCommand;
+internal abstract record EditorDocumentCommand(long DocumentRevision) : EditorCommand;
+internal sealed record SelectTimelineActionCommand(int? Index, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record InsertTimelineActionCommand(int At, int Position, bool SelectResult, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record MoveTimelineActionCommand(int SourceAt, int At, int Position, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record DeleteTimelineActionCommand(int Index, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record ReplaceTimelineActionsCommand(IReadOnlyList<FunscriptAction> Actions, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
 internal abstract record EditorPlaybackCommand(long PlaybackGeneration) : EditorCommand;
 internal sealed record SeekPlaybackCommand(double Seconds, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record TogglePlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);

@@ -106,6 +106,19 @@ git diff --check
 
 Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. No tests were run. UI-thread dispatch and registered-view lifetime control remain M2.3 work.
 
+## M2.3 view registration and command delivery - 2026-12-23
+
+Registered `MainForm` and `TimelineControl` independently with their shared `EditorSession`. Each registration captures a UI synchronization context, receives queued snapshots on that context, can pause delivery while hidden, and is removed on disposal. Delivery drops snapshots older than either the latest session revision or the view's last delivered revision. Added typed timeline/playback commands; playback commands carry the playback generation and are rejected after detach or replacement. Existing asynchronous mpv completions continue to validate captured session identity/generation before updating controls.
+
+Verification commands:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: test project compiled successfully with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

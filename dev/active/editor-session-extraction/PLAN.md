@@ -33,7 +33,7 @@ Each implementation milestone must route the production path through the extract
 
 - [x] Add one editor session/composition path that creates one document/history/playback state owner with injectable dependencies for headless tests. `EditorApplication` creates one `EditorSession`; the production startup passes that session into `MainForm`, which shares its document/history with `TimelineControl` and creates playback through the session. See [M2.1 verification](VERIFICATION.md#m21-session-composition---2026-12-23).
 - [x] Define immutable/versioned document, selection/history, dirty, playback and command-availability state; ensure views render state and cannot publish application facts. Session snapshots copy action data into read-only collections and views reject older revisions. See [M2.2 verification](VERIFICATION.md#m22-versioned-published-state---2026-12-23).
-- [ ] Register MainForm and TimelineControl to the same session and route input as explicit commands; preserve UI-thread delivery and reject stale snapshots/results.
+- [x] Register MainForm and TimelineControl to the same session and route input as explicit commands; preserve UI-thread delivery and reject stale snapshots/results. State deliveries use each registered view's captured synchronization context and skip disposed/hidden views or obsolete revisions; playback commands carry and validate playback generations. See [M2.3 verification](VERIFICATION.md#m23-view-registration-and-command-delivery---2026-12-23).
 - [ ] Keep pixel geometry, hit testing, zoom/pan/follow, hover and drag preview in TimelineControl.
 - [ ] Verify multiple/hidden views do not create duplicate documents, histories, mpv sessions, timers or handlers.
 

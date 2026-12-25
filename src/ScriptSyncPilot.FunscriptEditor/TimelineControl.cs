@@ -13,7 +13,7 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// <see cref="SeekRequested"/>. Clicking the value bar to the right inserts a
 /// point at the current playhead time, at the clicked value.
 /// </summary>
-public sealed class TimelineControl : Control
+public sealed class TimelineControl : Control, IEditorSessionView
 {
     private const int PointRadius = 5;
     private const int PlayheadPointHaloRadius = PointRadius + 4;
@@ -110,6 +110,8 @@ public sealed class TimelineControl : Control
         _selectedIndex = state.SelectionHistory.SelectedActionIndex;
         Invalidate();
     }
+
+    void IEditorSessionView.RenderState(EditorSessionState state) => RenderState(state);
 
     /// <summary>Horizontal client coordinate where eligible playback updates hold the playhead.</summary>
     [System.ComponentModel.Browsable(false)]

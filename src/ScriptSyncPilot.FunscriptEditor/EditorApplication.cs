@@ -9,17 +9,20 @@ internal sealed class EditorApplication : IDisposable
     private readonly Func<Funscript> _createDocument;
     private readonly Func<ActionHistory> _createHistory;
     private readonly Func<MpvSession> _createPlayback;
+    private readonly Func<SynchronizationContext> _createViewContext;
     private EditorSession? _session;
     private bool _disposed;
 
     public EditorApplication(
         Func<Funscript>? createDocument = null,
         Func<ActionHistory>? createHistory = null,
-        Func<MpvSession>? createPlayback = null)
+        Func<MpvSession>? createPlayback = null,
+        Func<SynchronizationContext>? createViewContext = null)
     {
         _createDocument = createDocument ?? (() => new Funscript());
         _createHistory = createHistory ?? (() => new ActionHistory());
         _createPlayback = createPlayback ?? (() => new MpvSession());
+        _createViewContext = createViewContext ?? (() => SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext());
     }
 
     public EditorSession CreateSession()
@@ -28,7 +31,7 @@ internal sealed class EditorApplication : IDisposable
         if (_session is not null)
             throw new InvalidOperationException("The editor application already has a session.");
 
-        _session = new EditorSession(_createDocument(), _createHistory(), _createPlayback);
+        _session = new EditorSession(_createDocument(), _createHistory(), _createPlayback, _createViewContext);
         return _session;
     }
 
@@ -44,6 +47,7 @@ internal sealed class EditorApplication : IDisposable
 internal sealed class EditorSession : IDisposable
 {
     private readonly Func<MpvSession> _createPlayback;
+    private readonly Func<SynchronizationContext> _createViewContext;
     private bool _disposed;
     private long _revision;
     private long _documentRevision;
@@ -54,13 +58,48 @@ internal sealed class EditorSession : IDisposable
     private Funscript? _publishedDocumentSource;
     private string? _publishedDocumentPath;
 
-    internal event Action<EditorSessionState>? StateChanged;
+    private readonly List<ViewRegistration> _views = [];
+    internal event Action<EditorCommand>? CommandRequested;
 
-    internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback)
+    private sealed class ViewRegistration(EditorSession owner, IEditorSessionView view, SynchronizationContext context) : IEditorViewRegistration
+    {
+        public IEditorSessionView View { get; } = view;
+        public SynchronizationContext Context { get; } = context;
+        public bool Active { get; set; } = true;
+        public bool Visible { get; set; } = true;
+        public long LastDeliveredRevision { get; set; } = -1;
+        public void Dispose() => owner.RemoveView(this);
+        public void SetVisible(bool visible) => owner.SetViewVisible(this, visible);
+    }
+
+    internal IEditorViewRegistration RegisterView(IEditorSessionView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var context = SynchronizationContext.Current ?? _createViewContext()
+            ?? throw new InvalidOperationException("The view context factory did not create a synchronization context.");
+        var registration = new ViewRegistration(this, view, context);
+        _views.Add(registration);
+        QueueViewState(registration, State);
+        return registration;
+    }
+
+    internal void Dispatch(EditorCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (_disposed) return;
+        if (command is EditorPlaybackCommand playbackCommand
+            && (Playback is null || playbackCommand.PlaybackGeneration != _playbackGeneration)) return;
+        CommandRequested?.Invoke(command);
+    }
+
+    internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback,
+        Func<SynchronizationContext> createViewContext)
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
         History = history ?? throw new ArgumentNullException(nameof(history));
         _createPlayback = createPlayback ?? throw new ArgumentNullException(nameof(createPlayback));
+        _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
     }
 
     internal Funscript Document { get; set; }
@@ -105,8 +144,36 @@ internal sealed class EditorSession : IDisposable
             CanChangeSpeed: Playback is not null);
 
         _publishedState = new EditorSessionState(++_revision, document, selectionHistory, playback, commands);
-        StateChanged?.Invoke(_publishedState);
+        foreach (var view in _views.ToArray()) QueueViewState(view, _publishedState);
         return _publishedState;
+    }
+
+    private void QueueViewState(ViewRegistration registration, EditorSessionState state)
+    {
+        if (!registration.Active || !registration.Visible) return;
+        registration.Context.Post(_ =>
+        {
+            if (!registration.Active || !registration.Visible || _disposed
+                || state.Revision < registration.LastDeliveredRevision
+                || (_publishedState is { } latest && state.Revision < latest.Revision)
+                || registration.View.IsDisposed) return;
+            registration.LastDeliveredRevision = state.Revision;
+            registration.View.RenderState(state);
+        }, null);
+    }
+
+    private void SetViewVisible(ViewRegistration registration, bool visible)
+    {
+        if (!registration.Active) return;
+        registration.Visible = visible;
+        if (visible) QueueViewState(registration, State);
+    }
+
+    private void RemoveView(ViewRegistration registration)
+    {
+        if (!registration.Active) return;
+        registration.Active = false;
+        _views.Remove(registration);
     }
 
     internal MpvSession CreatePlayback()
@@ -122,9 +189,32 @@ internal sealed class EditorSession : IDisposable
         _disposed = true;
         Playback?.Dispose();
         Playback = null;
-        StateChanged = null;
+        foreach (var registration in _views.ToArray()) RemoveView(registration);
+        _views.Clear();
+        CommandRequested = null;
     }
 }
+
+internal interface IEditorSessionView
+{
+    bool IsDisposed { get; }
+    void RenderState(EditorSessionState state);
+}
+
+internal interface IEditorViewRegistration : IDisposable
+{
+    void SetVisible(bool visible);
+}
+
+internal abstract record EditorCommand;
+internal abstract record EditorPlaybackCommand(long PlaybackGeneration) : EditorCommand;
+internal sealed record SeekPlaybackCommand(double Seconds, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record TogglePlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record KeypadInputCommand(Keys Key, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record StepPlaybackCommand(double Seconds, bool FrameStep, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record SetPlaybackSpeedCommand(double Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record NavigateTimelineCommand(TimelineNavigationDirection Direction) : EditorCommand;
+internal enum TimelineNavigationDirection { Previous, Selected, Next }
 
 internal sealed record EditorSessionState(
     long Revision,

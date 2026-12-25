@@ -9,7 +9,7 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// launches for the loaded video, or an already-running one such as
 /// VR-Flat-Player's, attached over its IPC pipe (see MpvSession).
 /// </summary>
-public sealed class MainForm : Form
+public sealed class MainForm : Form, IEditorSessionView
 {
     private enum KeypadPlaybackDirection { Forward, Backward }
     private enum KeypadSpeedMode { WholeNumber, Fractional }
@@ -22,6 +22,8 @@ public sealed class MainForm : Form
 
     private readonly EditorSettings _settings;
     private readonly EditorSession _session;
+    private IEditorViewRegistration? _formRegistration;
+    private IEditorViewRegistration? _timelineRegistration;
     private long _renderedStateRevision = -1;
     private readonly Func<bool> _confirmDiscardChanges;
     private readonly TimelineControl _timeline = new()
@@ -134,9 +136,9 @@ public sealed class MainForm : Form
         KeyPreview = true;
         KeyDown += OnFormKeyDown;
 
-        _timeline.SeekRequested += OnSeekRequested;
-        _timeline.KeypadKeyRequested += OnKeypadKeyRequested;
-        _timeline.PlayPauseRequested += async (_, _) => await TogglePlayPauseAsync();
+        _timeline.SeekRequested += seconds => _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
+        _timeline.KeypadKeyRequested += key => _session.Dispatch(new KeypadInputCommand(key, _session.State.Playback.Generation));
+        _timeline.PlayPauseRequested += (_, _) => _session.Dispatch(new TogglePlaybackCommand(_session.State.Playback.Generation));
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.ScriptChanged += (_, _) => _session.PublishState(documentChanged: true, _timeline.SelectedActionIndex);
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
@@ -159,31 +161,31 @@ public sealed class MainForm : Form
             else
                 await AttachExistingAsync();
         };
-        _playPauseButton.Click += async (_, _) => await TogglePlayPauseAsync();
+        _playPauseButton.Click += (_, _) => _session.Dispatch(new TogglePlaybackCommand(_session.State.Playback.Generation));
         _speedInput.ValueChanged += async (_, _) =>
         {
             if (!_syncingSpeed)
             {
                 ClearPendingKeyboardSpeed();
                 _observedPlaybackSpeed = (double)_speedInput.Value;
-                await SetPlaybackSpeedAsync((double)_speedInput.Value);
+                _session.Dispatch(new SetPlaybackSpeedCommand((double)_speedInput.Value, _session.State.Playback.Generation));
             }
         };
         _resetSpeedButton.Click += async (_, _) =>
         {
             ClearPendingKeyboardSpeed();
             _observedPlaybackSpeed = 1.0;
-            await SetPlaybackSpeedAsync(1.0);
+            _session.Dispatch(new SetPlaybackSpeedCommand(1.0, _session.State.Playback.Generation));
         };
-        _back10SButton.Click += async (_, _) => await StepAsync(-10);
-        _back1SButton.Click += async (_, _) => await StepAsync(-1);
-        _backFrameButton.Click += async (_, _) => await StepFrameAsync(forward: false);
-        _forwardFrameButton.Click += async (_, _) => await StepFrameAsync(forward: true);
-        _forward1SButton.Click += async (_, _) => await StepAsync(1);
-        _forward10SButton.Click += async (_, _) => await StepAsync(10);
-        _previousPointButton.Click += (_, _) => _timeline.NavigateToPreviousAction();
-        _selectedPointButton.Click += (_, _) => _timeline.NavigateToSelectedAction();
-        _nextPointButton.Click += (_, _) => _timeline.NavigateToNextAction();
+        _back10SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(-10, false, _session.State.Playback.Generation));
+        _back1SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(-1, false, _session.State.Playback.Generation));
+        _backFrameButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(-1, true, _session.State.Playback.Generation));
+        _forwardFrameButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(1, true, _session.State.Playback.Generation));
+        _forward1SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(1, false, _session.State.Playback.Generation));
+        _forward10SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(10, false, _session.State.Playback.Generation));
+        _previousPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Previous));
+        _selectedPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Selected));
+        _nextPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Next));
         _timeline.NavigationAvailabilityChanged += (_, _) => _session.PublishState(selectedActionIndex: _timeline.SelectedActionIndex);
         UpdateKeypadModeIndicator();
 
@@ -196,7 +198,11 @@ public sealed class MainForm : Form
             };
 
         _timeline.UseHistory(_session.History);
-        _session.StateChanged += OnSessionStateChanged;
+        _formRegistration = _session.RegisterView(this);
+        _timelineRegistration = _session.RegisterView(_timeline);
+        VisibleChanged += (_, _) => _formRegistration?.SetVisible(Visible);
+        _timeline.VisibleChanged += (_, _) => _timelineRegistration?.SetVisible(_timeline.Visible);
+        _session.CommandRequested += OnEditorCommandRequested;
         _timeline.LoadScript(_session.Document);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
             LoadScriptFrom(_settings.LastScriptPath);
@@ -223,8 +229,30 @@ public sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _session.Dispose();
+        if (disposing)
+        {
+            _formRegistration?.Dispose();
+            _timelineRegistration?.Dispose();
+            _session.CommandRequested -= OnEditorCommandRequested;
+            _session.Dispose();
+        }
         base.Dispose(disposing);
+    }
+
+    private void OnEditorCommandRequested(EditorCommand command)
+    {
+        switch (command)
+        {
+            case SeekPlaybackCommand seek: OnSeekRequested(seek.Seconds); break;
+            case TogglePlaybackCommand: _ = TogglePlayPauseAsync(); break;
+            case KeypadInputCommand keypad: OnKeypadKeyRequested(keypad.Key); break;
+            case StepPlaybackCommand step when step.FrameStep: _ = StepFrameAsync(step.Seconds > 0); break;
+            case StepPlaybackCommand step: _ = StepAsync(step.Seconds); break;
+            case SetPlaybackSpeedCommand speed: _ = SetPlaybackSpeedAsync(speed.Speed); break;
+            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Previous }: _timeline.NavigateToPreviousAction(); break;
+            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Selected }: _timeline.NavigateToSelectedAction(); break;
+            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Next }: _timeline.NavigateToNextAction(); break;
+        }
     }
 
     private Control BuildMenu()
@@ -784,11 +812,12 @@ public sealed class MainForm : Form
         Text = $"ScriptSyncPilot – Funscript Editor – {(state.Document.Path is null ? "untitled" : Path.GetFileName(state.Document.Path))}{(state.SelectionHistory.IsDirty ? " *" : "")}";
     }
 
-    private void OnSessionStateChanged(EditorSessionState state)
+    void IEditorSessionView.RenderState(EditorSessionState state) => RenderState(state);
+
+    private void RenderState(EditorSessionState state)
     {
         if (IsDisposed || state.Revision < _renderedStateRevision) return;
         _renderedStateRevision = state.Revision;
-        _timeline.RenderState(state);
         _scriptPathBox.Text = state.Document.Path ?? "";
         Text = $"ScriptSyncPilot – Funscript Editor – {(state.Document.Path is null ? "untitled" : Path.GetFileName(state.Document.Path))}{(state.SelectionHistory.IsDirty ? " *" : "")}";
         UpdatePointNavigationButtons();

@@ -224,7 +224,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         _draggingIndex = null;
         _dragBefore = null;
         _dragPreviewActions = null;
-        History.Reset();
+        if (_dispatchCommand is null) History.Reset();
         ReclampZoom();
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -284,9 +284,21 @@ public sealed class TimelineControl : Control, IEditorSessionView
         return true;
     }
 
-    public bool Undo() => ApplyHistory(History.Undo);
+    public bool Undo()
+    {
+        FinishDrag();
+        return _dispatchCommand is not null
+            ? DispatchEdit(new UndoTimelineCommand(CurrentDocumentRevision))
+            : ApplyHistory(History.Undo);
+    }
 
-    public bool Redo() => ApplyHistory(History.Redo);
+    public bool Redo()
+    {
+        FinishDrag();
+        return _dispatchCommand is not null
+            ? DispatchEdit(new RedoTimelineCommand(CurrentDocumentRevision))
+            : ApplyHistory(History.Redo);
+    }
 
     private bool ApplyHistory(Func<Funscript, ActionEdit?> step)
     {

@@ -156,6 +156,19 @@ dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Fun
 
 Result: build passed with 0 warnings and 0 errors. Tests were not run.
 
+## M3.2 session history authority - 2026-12-25
+
+Moved production undo/redo through version-checked session commands and the session editing workflow. The session now owns reset and mark-saved operations; New/Open reset the shared history through `ReplaceDocument`, Save marks the checkpoint through `MarkSaved`, and dirty/undo/redo decisions read session-owned history. `TimelineControl` retains only compatibility history paths for standalone control tests; its production undo/redo path dispatches session commands. A completed drag is previewed locally and commits one move command on mouse-up.
+
+Verification command:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

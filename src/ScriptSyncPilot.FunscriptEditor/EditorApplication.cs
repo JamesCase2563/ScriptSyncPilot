@@ -126,6 +126,18 @@ internal sealed class EditorSession : IDisposable
                 if (changed) PublishState(documentChanged: true);
                 return changed;
             }
+            case UndoTimelineCommand:
+            {
+                var changed = _editing.Undo();
+                if (changed) PublishState(documentChanged: true);
+                return changed;
+            }
+            case RedoTimelineCommand:
+            {
+                var changed = _editing.Redo();
+                if (changed) PublishState(documentChanged: true);
+                return changed;
+            }
         }
         CommandRequested?.Invoke(command);
         return true;
@@ -155,13 +167,22 @@ internal sealed class EditorSession : IDisposable
     internal MpvSession? Playback { get; set; }
     internal int? SelectedActionIndex => _editing.SelectedActionIndex;
     internal long DocumentRevision => _documentRevision;
+    internal bool IsDirty => History.IsDirty;
+    internal bool CanUndo => History.CanUndo;
+    internal bool CanRedo => History.CanRedo;
 
-    // Temporary bridge for undo/redo until those commands move in M3.2.
-    internal void AcceptLegacyTimelineEdit(int? selectedActionIndex)
+    internal void ReplaceDocument(Funscript document, string? path)
     {
-        if (_disposed) return;
-        _editing.Select(selectedActionIndex);
+        Document = document ?? throw new ArgumentNullException(nameof(document));
+        DocumentPath = path;
+        History.Reset();
         PublishState(documentChanged: true);
+    }
+
+    internal void MarkSaved()
+    {
+        History.MarkSaved();
+        PublishState();
     }
 
     internal EditorSessionState State => _publishedState ?? PublishState(documentChanged: true);
@@ -270,6 +291,8 @@ internal sealed record InsertTimelineActionCommand(int At, int Position, bool Se
 internal sealed record MoveTimelineActionCommand(int SourceAt, int At, int Position, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
 internal sealed record DeleteTimelineActionCommand(int Index, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
 internal sealed record ReplaceTimelineActionsCommand(IReadOnlyList<FunscriptAction> Actions, long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record UndoTimelineCommand(long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
+internal sealed record RedoTimelineCommand(long DocumentRevision) : EditorDocumentCommand(DocumentRevision);
 internal abstract record EditorPlaybackCommand(long PlaybackGeneration) : EditorCommand;
 internal sealed record SeekPlaybackCommand(double Seconds, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record TogglePlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);

@@ -77,7 +77,7 @@ public sealed class MainForm : Form, IEditorSessionView
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private bool IsDirty => _session.State.SelectionHistory.IsDirty;
+    private bool IsDirty => _session.IsDirty;
 
     private PendingMpvSeek? _pendingMpvSeek;
     private long _mpvSeekGeneration;
@@ -139,7 +139,6 @@ public sealed class MainForm : Form, IEditorSessionView
         _timeline.SeekRequested += seconds => _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
         _timeline.KeypadKeyRequested += key => _session.Dispatch(new KeypadInputCommand(key, _session.State.Playback.Generation));
         _timeline.PlayPauseRequested += (_, _) => _session.Dispatch(new TogglePlaybackCommand(_session.State.Playback.Generation));
-        _timeline.ScriptChanged += (_, _) => _session.AcceptLegacyTimelineEdit(_timeline.SelectedActionIndex);
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
         _timeline.SpeedColorScaleChanged += (_, _) => UpdateSpeedLegend();
@@ -280,12 +279,12 @@ public sealed class MainForm : Form, IEditorSessionView
         menu.Items.Add(file);
 
         var edit = new ToolStripMenuItem("Edit");
-        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _timeline.Undo()) { ShortcutKeys = Keys.Control | Keys.Z };
-        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _timeline.Redo()) { ShortcutKeys = Keys.Control | Keys.Y };
+        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _session.Dispatch(new UndoTimelineCommand(_session.DocumentRevision))) { ShortcutKeys = Keys.Control | Keys.Z };
+        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _session.Dispatch(new RedoTimelineCommand(_session.DocumentRevision))) { ShortcutKeys = Keys.Control | Keys.Y };
         edit.DropDownOpening += (_, _) =>
         {
-            undo.Enabled = _timeline.History.CanUndo;
-            redo.Enabled = _timeline.History.CanRedo;
+            undo.Enabled = _session.CanUndo;
+            redo.Enabled = _session.CanRedo;
         };
         // Shortcuts only fire on enabled items, so re-enable once the menu closes.
         edit.DropDownClosed += (_, _) => undo.Enabled = redo.Enabled = true;
@@ -832,11 +831,9 @@ public sealed class MainForm : Form, IEditorSessionView
     private void NewScript()
     {
         if (IsDirty && !ConfirmDiscardChanges()) return;
-        _session.Document = new Funscript();
-        _session.DocumentPath = null;
+        _session.ReplaceDocument(new Funscript(), path: null);
         _timeline.LoadScript(_session.Document);
         _patternDialog?.InvalidatePreview();
-        _session.PublishState(documentChanged: true);
         UpdateTitle();
     }
 
@@ -852,11 +849,9 @@ public sealed class MainForm : Form, IEditorSessionView
     {
         try
         {
-            _session.Document = Funscript.Load(path);
-            _session.DocumentPath = path;
+            _session.ReplaceDocument(Funscript.Load(path), path);
             _timeline.LoadScript(_session.Document);
             _patternDialog?.InvalidatePreview();
-            _session.PublishState(documentChanged: true);
             UpdateTitle();
             Log($"Loaded funscript with {_session.Document.Actions.Count} actions from {path}.");
         }
@@ -880,8 +875,7 @@ public sealed class MainForm : Form, IEditorSessionView
         {
             _session.Document.Save(path);
             _session.DocumentPath = path;
-            _session.History.MarkSaved();
-            _session.PublishState();
+            _session.MarkSaved();
             UpdateTitle();
             Log($"Saved {_session.Document.Actions.Count} actions to {path}.");
         }

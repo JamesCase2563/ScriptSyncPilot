@@ -58,6 +58,20 @@ internal sealed class EditorEditingWorkflow(Funscript document, ActionHistory hi
         return true;
     }
 
+    public bool Undo()
+    {
+        if (History.Undo(Document) is not { } applied) return false;
+        SelectedActionIndex = applied.Inserted.Count > 0 ? applied.Index : null;
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (History.Redo(Document) is not { } applied) return false;
+        SelectedActionIndex = applied.Inserted.Count > 0 ? applied.Index : null;
+        return true;
+    }
+
     private bool Record(IReadOnlyList<FunscriptAction> before) => History.Record(ActionEdit.Between(before, Document.Actions));
 
     private int FindIndexAt(int at)

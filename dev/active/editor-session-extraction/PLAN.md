@@ -39,6 +39,8 @@ Each implementation milestone must route the production path through the extract
 
 ### M3 - Editing, selection, and history
 
+M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-25).
+
 - [ ] Move logical selection and insert/move/delete/replace commands behind the session/editing workflow, reusing Common Funscript and ActionHistory.
 - [ ] Move undo/redo and dirty/saved checkpoint authority out of TimelineControl/MainForm; keep gestures in the timeline and commit completed gestures once.
 - [ ] Route pattern candidate application through the same edit/history command while retaining PatternGenerator/PatternInsertionPlan behavior and no-op semantics.

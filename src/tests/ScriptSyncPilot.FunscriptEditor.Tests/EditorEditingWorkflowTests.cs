@@ -16,14 +16,18 @@ public sealed class EditorEditingWorkflowTests
         _ = session.State;
 
         Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 40, true, session.DocumentRevision)));
+        CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 10), new FunscriptAction(1000, 40), new FunscriptAction(2000, 90) }, document.Actions.ToArray());
         session.MarkSaved();
         Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.AreEqual(3, document.Actions.Count, "An insert at an existing timestamp replaces that point.");
+        CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 10), new FunscriptAction(1000, 50), new FunscriptAction(2000, 90) }, document.Actions.ToArray());
         Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.DocumentRevision)));
         Assert.IsFalse(session.IsDirty);
         Assert.IsTrue(session.CanRedo);
         Assert.AreEqual(1, session.SelectedActionIndex);
 
         Assert.IsFalse(session.Dispatch(new InsertTimelineActionCommand(1000, 40, true, session.DocumentRevision)));
+        CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 10), new FunscriptAction(1000, 40), new FunscriptAction(2000, 90) }, document.Actions.ToArray());
         Assert.IsFalse(session.IsDirty);
         Assert.IsTrue(session.CanRedo);
         Assert.AreEqual(1, session.SelectedActionIndex);

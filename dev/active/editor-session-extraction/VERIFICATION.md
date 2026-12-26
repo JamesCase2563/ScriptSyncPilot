@@ -195,6 +195,20 @@ git diff --check
 
 Result: 35 targeted tests passed, 0 failed or skipped. The first run exposed an incorrect dirty-state expectation in the new replacement test; the test was corrected to checkpoint before replacing, then the same targeted suite passed. The initial build also identified the now-removed unused `ScriptChanged` event.
 
+## M3.5 editing and pattern boundary verification - 2026-12-26
+
+Verified ordered session edits, replacement at an existing timestamp without duplicate points, selection after edits and undo, no-op preservation of dirty/redo state, and redo invalidation after branching. Added `CompletedActionDragCommitsAsOneUndoableMove`: the model remains unchanged during preview and one undo restores the action before the completed drag. Existing Common tests cover pattern conflict discovery, timestamp collisions, Stop/Replace/Merge results, boundary preservation, KeepExisting no-op behavior, and invalid candidates.
+
+Verification commands:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorEditingWorkflowTests|FullyQualifiedName~NumericPositionEntryTests" --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~FunscriptTests|FullyQualifiedName~ActionHistoryTests|FullyQualifiedName~PatternInsertionPlanTests" --verbosity minimal
+git diff --check
+```
+
+Result: 22 editor tests and 49 Common tests passed, 0 failed or skipped; `git diff --check` passed.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

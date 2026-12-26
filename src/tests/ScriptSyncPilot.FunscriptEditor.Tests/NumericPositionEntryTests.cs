@@ -207,6 +207,48 @@ public sealed class NumericPositionEntryTests
     }
 
     [TestMethod]
+    public void CompletedActionDragCommitsAsOneUndoableMove()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(5000, 50));
+            script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            timeline.LoadScript(script);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetPlayheadAtFollowAnchor(5);
+
+            var x = TimelineX(timeline, 5);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, MouseButtons button, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Left, x, y);
+            Mouse("OnMouseMove", MouseButtons.Left, x + 20, y - 10);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "The document stays unchanged during preview.");
+            Mouse("OnMouseUp", MouseButtons.Left, x + 20, y - 10);
+
+            Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
+            Assert.IsTrue(session.CanUndo);
+            Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.DocumentRevision)));
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "One undo reverts the completed gesture as a single move.");
+            Assert.IsFalse(session.CanUndo);
+            form.Close();
+        });
+    }
+
+    [TestMethod]
     public void Routing_UnfocusedTimelineDoesNotConsumePositionKey()
     {
         RunSta(() =>

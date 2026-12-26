@@ -9,6 +9,7 @@ internal sealed class EditorApplication : IDisposable
     private readonly Func<Funscript> _createDocument;
     private readonly Func<ActionHistory> _createHistory;
     private readonly Func<MpvSession> _createPlayback;
+    private readonly IPlaybackProcessHost _playbackProcessHost;
     private readonly Func<SynchronizationContext> _createViewContext;
     private readonly Func<string, Funscript>? _loadDocument;
     private readonly Action<Funscript, string>? _saveDocument;
@@ -21,11 +22,13 @@ internal sealed class EditorApplication : IDisposable
         Func<MpvSession>? createPlayback = null,
         Func<SynchronizationContext>? createViewContext = null,
         Func<string, Funscript>? loadDocument = null,
-        Action<Funscript, string>? saveDocument = null)
+        Action<Funscript, string>? saveDocument = null,
+        IPlaybackProcessHost? playbackProcessHost = null)
     {
         _createDocument = createDocument ?? (() => new Funscript());
         _createHistory = createHistory ?? (() => new ActionHistory());
         _createPlayback = createPlayback ?? (() => new MpvSession());
+        _playbackProcessHost = playbackProcessHost ?? new SystemPlaybackProcessHost();
         _createViewContext = createViewContext ?? (() => SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext());
         _loadDocument = loadDocument;
         _saveDocument = saveDocument;
@@ -38,7 +41,7 @@ internal sealed class EditorApplication : IDisposable
             throw new InvalidOperationException("The editor application already has a session.");
 
         _session = new EditorSession(_createDocument(), _createHistory(), _createPlayback, _createViewContext,
-            _loadDocument, _saveDocument);
+            _loadDocument, _saveDocument, _playbackProcessHost);
         return _session;
     }
 
@@ -67,6 +70,7 @@ internal sealed class EditorSession : IDisposable
     private Funscript _document;
     private EditorEditingWorkflow _editing;
     private readonly EditorDocumentWorkflow _documents;
+    private readonly EditorPlaybackWorkflow _playbackWorkflow;
 
     private readonly List<ViewRegistration> _views = [];
     internal event Action<EditorCommand>? CommandRequested;
@@ -104,6 +108,9 @@ internal sealed class EditorSession : IDisposable
 
         switch (command)
         {
+            case SeekPlaybackCommand or TogglePlaybackCommand or StepPlaybackCommand or SetPlaybackSpeedCommand:
+                _playbackWorkflow.Execute((EditorPlaybackCommand)command);
+                return true;
             case SelectTimelineActionCommand select:
             {
                 var changed = _editing.Select(select.Index);
@@ -153,12 +160,15 @@ internal sealed class EditorSession : IDisposable
 
     internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback,
         Func<SynchronizationContext> createViewContext, Func<string, Funscript>? loadDocument,
-        Action<Funscript, string>? saveDocument)
+        Action<Funscript, string>? saveDocument, IPlaybackProcessHost? playbackProcessHost = null)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
         History = history ?? throw new ArgumentNullException(nameof(history));
-        _createPlayback = createPlayback ?? throw new ArgumentNullException(nameof(createPlayback));
+        ArgumentNullException.ThrowIfNull(createPlayback);
+        _createPlayback = createPlayback;
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
+        _playbackWorkflow = new EditorPlaybackWorkflow(createPlayback, playbackProcessHost ?? new SystemPlaybackProcessHost());
+        _playbackWorkflow.StateChanged += OnPlaybackWorkflowStateChanged;
         _editing = new EditorEditingWorkflow(_document, History);
         _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
     }
@@ -174,12 +184,28 @@ internal sealed class EditorSession : IDisposable
     }
     internal string? DocumentPath { get; private set; }
     internal ActionHistory History { get; }
-    internal MpvSession? Playback { get; set; }
+    internal MpvSession? Playback
+    {
+        get => _playbackWorkflow.Session;
+        set => _playbackWorkflow.AdoptSessionForCompatibility(value);
+    }
+    internal EditorPlaybackWorkflow PlaybackWorkflow => _playbackWorkflow;
+    internal CancellationToken PlaybackLifetimeToken => _playbackWorkflow.LifetimeToken;
+    internal Task LaunchPlaybackAsync(string executable, string videoPath, string pipe) =>
+        _playbackWorkflow.LaunchAsync(executable, videoPath, pipe);
+    internal Task AttachPlaybackAsync(string pipe) => _playbackWorkflow.AttachAsync(pipe);
+    internal void DetachPlayback() => _playbackWorkflow.Detach();
+    internal void ShutdownPlayback() => _playbackWorkflow.Shutdown();
     internal int? SelectedActionIndex => _editing.SelectedActionIndex;
     internal long DocumentRevision => _documentRevision;
     internal bool IsDirty => History.IsDirty;
     internal bool CanUndo => History.CanUndo;
     internal bool CanRedo => History.CanRedo;
+
+    private void OnPlaybackWorkflowStateChanged()
+    {
+        if (!_disposed) PublishState();
+    }
 
     private void ReplaceDocument(Funscript document, string? path)
     {
@@ -244,6 +270,7 @@ internal sealed class EditorSession : IDisposable
         var document = _publishedDocument;
         var selectionHistory = new EditorSelectionHistoryState(
             _editing.SelectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
+        _playbackGeneration = _playbackWorkflow.Generation;
         var playback = Playback is { } mpv
             ? new EditorPlaybackState(_playbackGeneration, true, mpv.IsPaused, mpv.PositionSeconds,
                 mpv.DurationSeconds, mpv.FrameRate, mpv.Speed)
@@ -292,16 +319,17 @@ internal sealed class EditorSession : IDisposable
     internal MpvSession CreatePlayback()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _playbackGeneration++;
-        return _createPlayback();
+        var session = _createPlayback();
+        _playbackWorkflow.AdoptSessionForCompatibility(session);
+        return session;
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        Playback?.Dispose();
-        Playback = null;
+        _playbackWorkflow.StateChanged -= OnPlaybackWorkflowStateChanged;
+        _playbackWorkflow.Dispose();
         foreach (var registration in _views.ToArray()) RemoveView(registration);
         _views.Clear();
         CommandRequested = null;

@@ -57,7 +57,7 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 
 ### M5 - Playback workflow
 
-- [ ] Move mpv launch/attach/detach, identity/cancellation, transport/seek/speed workflows, delayed seek confirmation, and owned-process cleanup behind a focused playback workflow coordinated by the session.
+- [x] Move mpv launch/attach/detach, identity/cancellation, transport/seek/speed workflows, delayed seek confirmation, and owned-process cleanup behind a focused playback workflow coordinated by the session. `EditorSession` coordinates an `EditorPlaybackWorkflow` with an injectable process host; playback commands, seek generations/confirmation, keyboard speed ordering and owned-process lifecycle are outside MainForm. Views retain command input and presentation.
 - [ ] Keep transport controls, keyboard translation, readouts and timeline presentation in views; pass explicit commands and render published observations.
 - [ ] Preserve external-player ownership, launch defaults, pause/position/duration/frame-rate/speed observation, stale callback rejection, keyboard-speed ordering, and shutdown behavior.
 - [ ] Remove form-owned mpv fields/workflow implementations and compatibility paths after all callers/tests migrate.

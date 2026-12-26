@@ -15,14 +15,14 @@ public sealed class MpvSessionReplacementTests
     [TestMethod]
     public void Editor_UsesMillisecondPrecisionWhenConfirmingSeekPosition()
     {
-        Assert.IsFalse(EditorForm.IsPositionNearSeekTarget(5, 4), "A stale position before the target must not confirm it.");
-        Assert.IsTrue(EditorForm.IsPositionNearSeekTarget(5, 5.0004), "A sub-millisecond difference is within seek precision.");
-        Assert.IsFalse(EditorForm.IsPositionNearSeekTarget(5, 5.001), "A neighboring millisecond timestamp must remain distinguishable.");
-        Assert.IsTrue(EditorForm.IsPositionNearSeekTarget(5, 4.9996), "A sub-millisecond difference is within seek precision.");
-        Assert.IsFalse(EditorForm.IsPositionNearSeekTarget(5, 6), "A stale position after the target must not confirm it.");
+        Assert.IsFalse(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 4), "A stale position before the target must not confirm it.");
+        Assert.IsTrue(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 5.0004), "A sub-millisecond difference is within seek precision.");
+        Assert.IsFalse(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 5.001), "A neighboring millisecond timestamp must remain distinguishable.");
+        Assert.IsTrue(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 4.9996), "A sub-millisecond difference is within seek precision.");
+        Assert.IsFalse(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 6), "A stale position after the target must not confirm it.");
 
-        Assert.IsTrue(EditorForm.IsPositionNearSeekTarget(5, 5.016, 30), "A reported position within half a 30 fps frame confirms the seek.");
-        Assert.IsFalse(EditorForm.IsPositionNearSeekTarget(5, 5.017, 30), "A position beyond half a frame does not confirm the seek.");
+        Assert.IsTrue(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 5.016, 30), "A reported position within half a 30 fps frame confirms the seek.");
+        Assert.IsFalse(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 5.017, 30), "A position beyond half a frame does not confirm the seek.");
     }
 
     [TestMethod]
@@ -33,19 +33,15 @@ public sealed class MpvSessionReplacementTests
         var editorSession = GetField<EditorSession>(form, "_session");
         var timeline = (TimelineControl)GetField(form, "_timeline");
         editorSession.Playback = session;
-        var pendingType = typeof(EditorForm).GetNestedType("PendingMpvSeek", BindingFlags.NonPublic)!;
-        var superseded = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 2.0, 1L], culture: null)!;
-        var current = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 3.0, 2L], culture: null)!;
-        SetField(form, "_mpvSeekGeneration", 2L);
-        SetField(form, "_pendingMpvSeek", current);
+        var workflow = editorSession.PlaybackWorkflow;
+        var superseded = workflow.BeginSeek(session, 2.0)!;
+        var current = workflow.BeginSeek(session, 3.0)!;
         timeline.SetPlayhead(3.0);
 
-        Assert.IsFalse((bool)InvokeResult(form, "IsCurrentPendingSeek", superseded)!,
+        Assert.IsFalse(workflow.IsCurrent(superseded),
             "An older seek generation must no longer own paused navigation state.");
-        Assert.IsTrue((bool)InvokeResult(form, "IsCurrentPendingSeek", current)!);
-        Assert.IsFalse((bool)InvokeResult(form, "ShouldApplyMpvPositionUpdate", session)!,
+        Assert.IsTrue(workflow.IsCurrent(current));
+        Assert.IsFalse(workflow.ShouldApplyPosition(session),
             "An observation matching an older seek must not replace the newest paused navigation target.");
         Assert.AreEqual(3.0, timeline.PlayheadSeconds);
     }
@@ -56,21 +52,15 @@ public sealed class MpvSessionReplacementTests
         using var form = new EditorForm(new EditorSettings());
         using var session = new MpvSession();
         var timeline = (TimelineControl)GetField(form, "_timeline");
+        var editorSession = GetField<EditorSession>(form, "_session");
+        editorSession.Playback = session;
         timeline.SetPlayhead(3.0);
-        SetField(form, "_mpv", session);
-
-        var pendingType = typeof(EditorForm).GetNestedType("PendingMpvSeek", BindingFlags.NonPublic)!;
-        var pending = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null, args: [session, 3.0, 1L], culture: null)!;
-        SetField(form, "_mpvSeekGeneration", 1L);
-        SetField(form, "_pendingMpvSeek", pending);
-
-        Invoke(form, "KeepRequestedPausedSeek", pending, 1.0);
-
-        Assert.AreSame(pending, GetField(form, "_pendingMpvSeek"));
+        var workflow = editorSession.PlaybackWorkflow;
+        var pending = workflow.BeginSeek(session, 3.0)!;
+        Assert.IsTrue(workflow.IsCurrent(pending));
         Assert.AreEqual(3.0, timeline.PlayheadSeconds,
             "An unconfirmed mpv position must not roll the paused navigation cursor back.");
-        Assert.IsFalse((bool)InvokeResult(form, "ShouldApplyMpvPositionUpdate", session)!);
+        Assert.IsFalse(workflow.ShouldApplyPosition(session));
     }
 
     [STATestMethod]
@@ -96,7 +86,7 @@ public sealed class MpvSessionReplacementTests
         Invoke(form, "OnMpvPauseChanged", staleSession, false);
         Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
         Invoke(form, "OnMpvSpeedChanged", staleSession, 1.5d);
-        Invoke(form, "OnMpvDisconnected", staleSession);
+        Invoke(form, "OnPlaybackDisconnected", staleSession);
         editorSession.Playback = currentSession;
         PumpUiQueue();
 
@@ -157,9 +147,6 @@ public sealed class MpvSessionReplacementTests
     }
 
     private static void Invoke(object target, string method, params object[] arguments) =>
-        target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
-
-    private static object? InvokeResult(object target, string method, params object[] arguments) =>
         target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
 
     private static Task InvokeTask(object target, string method, params object[] arguments) =>

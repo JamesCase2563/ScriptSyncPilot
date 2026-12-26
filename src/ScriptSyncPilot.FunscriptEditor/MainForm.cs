@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ScriptSyncPilot.Common;
 
 namespace ScriptSyncPilot.FunscriptEditor;
@@ -14,11 +13,6 @@ public sealed class MainForm : Form, IEditorSessionView
     private enum KeypadPlaybackDirection { Forward, Backward }
     private enum KeypadSpeedMode { WholeNumber, Fractional }
 
-    private const double SeekPositionToleranceSeconds = 0.0005;
-    private const int PendingSeekVerificationDelayMs = 200;
-    private const int PendingSeekVerificationTimeoutMs = 2500;
-    private const int PendingSeekQueryTimeoutMs = 500;
-    private const int PendingSeekRetryDelayMs = 150;
 
     private readonly EditorSettings _settings;
     private readonly EditorSession _session;
@@ -77,23 +71,12 @@ public sealed class MainForm : Form, IEditorSessionView
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private PendingMpvSeek? _pendingMpvSeek;
-    private long _mpvSeekGeneration;
-    private Process? _ownedMpvProcess;
-    private string? _ownedMpvPipe;
-    private CancellationTokenSource _lifetimeCts = new();
-    private readonly SemaphoreSlim _playbackTransitionGate = new(1, 1);
     private bool _isClosing;
-    private string? _activePipe;
     private bool _syncingZoom;
     private bool _syncingSpeed;
     private double? _observedPlaybackSpeed;
     private KeypadPlaybackDirection _keypadPlaybackDirection = KeypadPlaybackDirection.Forward;
     private KeypadSpeedMode _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
-    private decimal? _pendingKeyboardSpeed;
-    private MpvSession? _pendingKeyboardSpeedSession;
-    private bool _keyboardSpeedWriteActive;
-    private long _keyboardSpeedGeneration;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -200,6 +183,11 @@ public sealed class MainForm : Form, IEditorSessionView
         VisibleChanged += (_, _) => _formRegistration?.SetVisible(Visible);
         _timeline.VisibleChanged += (_, _) => _timelineRegistration?.SetVisible(_timeline.Visible);
         _session.CommandRequested += OnEditorCommandRequested;
+        _session.PlaybackWorkflow.Attached += OnPlaybackAttached;
+        _session.PlaybackWorkflow.Detached += OnPlaybackDetached;
+        _session.PlaybackWorkflow.Disconnected += OnPlaybackDisconnected;
+        _session.PlaybackWorkflow.Failed += Log;
+        _session.PlaybackWorkflow.PositionConfirmed += OnPlaybackPositionConfirmed;
         _timeline.RenderState(_session.State);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
         {
@@ -242,6 +230,11 @@ public sealed class MainForm : Form, IEditorSessionView
             _formRegistration?.Dispose();
             _timelineRegistration?.Dispose();
             _session.CommandRequested -= OnEditorCommandRequested;
+            _session.PlaybackWorkflow.Attached -= OnPlaybackAttached;
+            _session.PlaybackWorkflow.Detached -= OnPlaybackDetached;
+            _session.PlaybackWorkflow.Disconnected -= OnPlaybackDisconnected;
+            _session.PlaybackWorkflow.Failed -= Log;
+            _session.PlaybackWorkflow.PositionConfirmed -= OnPlaybackPositionConfirmed;
             _session.Dispose();
         }
         base.Dispose(disposing);
@@ -251,16 +244,60 @@ public sealed class MainForm : Form, IEditorSessionView
     {
         switch (command)
         {
-            case SeekPlaybackCommand seek: OnSeekRequested(seek.Seconds); break;
-            case TogglePlaybackCommand: _ = TogglePlayPauseAsync(); break;
             case KeypadInputCommand keypad: OnKeypadKeyRequested(keypad.Key); break;
-            case StepPlaybackCommand step when step.FrameStep: _ = StepFrameAsync(step.Seconds > 0); break;
-            case StepPlaybackCommand step: _ = StepAsync(step.Seconds); break;
-            case SetPlaybackSpeedCommand speed: _ = SetPlaybackSpeedAsync(speed.Speed); break;
             case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Previous }: _timeline.NavigateToPreviousAction(); break;
             case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Selected }: _timeline.NavigateToSelectedAction(); break;
             case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Next }: _timeline.NavigateToNextAction(); break;
         }
+    }
+
+    private void OnPlaybackAttached(MpvSession session)
+    {
+        session.PositionChanged += seconds => OnMpvPositionChanged(session, seconds);
+        session.PauseChanged += paused => OnMpvPauseChanged(session, paused);
+        session.DurationChanged += seconds => OnMpvDurationChanged(session, seconds);
+        session.SpeedChanged += speed => OnMpvSpeedChanged(session, speed);
+        session.FrameRateChanged += frameRate => OnMpvFrameRateChanged(session, frameRate);
+        var activePipe = _session.PlaybackWorkflow.ActivePipe;
+        _attachButton.Text = "Detach";
+        OnMpvPositionChanged(session, session.PositionSeconds);
+        OnMpvPauseChanged(session, session.IsPaused);
+        OnMpvDurationChanged(session, session.DurationSeconds);
+        _timeline.VideoFrameRate = session.FrameRate;
+        SetPlaybackControlsEnabled(true);
+        if (session.Speed is { } speed) OnMpvSpeedChanged(session, speed);
+        _ = RefreshMpvFrameRateAsync(session, _session.PlaybackLifetimeToken);
+        Log($"Attached to mpv IPC pipe '{activePipe}'.");
+    }
+
+    private void OnPlaybackDetached(MpvSession session)
+    {
+        _attachButton.Text = "Attach";
+        _timeline.UpdateDuration(0);
+        _timeline.VideoFrameRate = null;
+        SetPlaybackControlsEnabled(false);
+    }
+
+    private void OnPlaybackPositionConfirmed(MpvSession session, double seconds)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(_session.Playback, session)) return;
+            _timeline.SetPlayheadAtFollowAnchor(seconds);
+            _timeLabel.Text = $"{seconds:0.000} / {session.DurationSeconds:0.000} s";
+        });
+    }
+
+    private void OnPlaybackDisconnected(MpvSession session)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(_session.Playback, session)) return;
+            Log($"mpv disconnected ('{_session.PlaybackWorkflow.ActivePipe}').");
+            ShutdownPlayback();
+        });
     }
 
     private Control BuildMenu()
@@ -509,10 +546,7 @@ public sealed class MainForm : Form, IEditorSessionView
             return;
         }
 
-        QueueKeyboardSpeedTarget(speed, session);
-        if (_keyboardSpeedWriteActive) return;
-        _keyboardSpeedWriteActive = true;
-        _ = DrainKeyboardSpeedAsync(session, _keyboardSpeedGeneration);
+        _ = _session.PlaybackWorkflow.QueueKeyboardSpeedAsync(speed);
     }
 
     internal static bool TryMapKeypadSpeed(
@@ -902,105 +936,23 @@ public sealed class MainForm : Form, IEditorSessionView
             return;
         }
 
+        var pipe = $@"\\.\pipe\ssp-funscript-editor-{Environment.ProcessId}";
         _launchButton.Enabled = false;
         _attachButton.Enabled = false;
-        var transitionAcquired = false;
         try
         {
-            await _playbackTransitionGate.WaitAsync();
-            transitionAcquired = true;
-            ShutdownPlayback();
-            var pipe = $@"\\.\pipe\ssp-funscript-editor-{Environment.ProcessId}";
-            try
-            {
-                _ownedMpvProcess = Process.Start(new ProcessStartInfo
-                {
-                    FileName = _settings.MpvPath,
-                    ArgumentList = { $"--input-ipc-server={pipe}", "--pause", "--speed=1", _videoPathBox.Text },
-                    UseShellExecute = false,
-                });
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
-            {
-                Log($"Failed to launch mpv ('{_settings.MpvPath}'): {ex.Message}");
-                return;
-            }
-
+            await _session.LaunchPlaybackAsync(_settings.MpvPath, _videoPathBox.Text, pipe);
             _pipeBox.Text = pipe;
-            _ownedMpvPipe = pipe;
-            await AttachAsync(pipe);
         }
-        finally
-        {
-            if (transitionAcquired) _playbackTransitionGate.Release();
-            _launchButton.Enabled = !_isClosing;
-            _attachButton.Enabled = !_isClosing;
-        }
+        finally { _launchButton.Enabled = !_isClosing; _attachButton.Enabled = !_isClosing; }
     }
 
     private async Task AttachExistingAsync()
     {
         _launchButton.Enabled = false;
         _attachButton.Enabled = false;
-        var transitionAcquired = false;
-        try
-        {
-            await _playbackTransitionGate.WaitAsync();
-            transitionAcquired = true;
-            var pipe = _pipeBox.Text;
-            var preserveOwnedPlayer = _ownedMpvProcess is { HasExited: false }
-                && string.Equals(pipe, _ownedMpvPipe, StringComparison.OrdinalIgnoreCase);
-            ShutdownPlayback(terminateOwnedMpv: !preserveOwnedPlayer);
-            await AttachAsync(pipe);
-        }
-        finally
-        {
-            if (transitionAcquired) _playbackTransitionGate.Release();
-            _launchButton.Enabled = !_isClosing;
-            _attachButton.Enabled = !_isClosing;
-        }
-    }
-
-    private async Task AttachAsync(string pipe)
-    {
-        var lifetimeCts = new CancellationTokenSource();
-        _lifetimeCts = lifetimeCts;
-        var mpv = _session.CreatePlayback();
-        mpv.PositionChanged += seconds => OnMpvPositionChanged(mpv, seconds);
-        mpv.PauseChanged += paused => OnMpvPauseChanged(mpv, paused);
-        mpv.DurationChanged += seconds => OnMpvDurationChanged(mpv, seconds);
-        mpv.SpeedChanged += speed => OnMpvSpeedChanged(mpv, speed);
-        mpv.FrameRateChanged += frameRate => OnMpvFrameRateChanged(mpv, frameRate);
-        mpv.Disconnected += () => OnMpvDisconnected(mpv);
-
-        try
-        {
-            await mpv.AttachAsync(pipe, lifetimeCts.Token);
-            if (_isClosing || lifetimeCts.IsCancellationRequested || !ReferenceEquals(_lifetimeCts, lifetimeCts))
-            {
-                mpv.Dispose();
-                return;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or ArgumentException)
-        {
-            Log($"Could not attach to '{pipe}': {ex.Message}");
-            mpv.Dispose();
-            if (ReferenceEquals(_lifetimeCts, lifetimeCts)) ShutdownPlayback();
-            return;
-        }
-
-        _session.Playback = mpv;
-        _activePipe = pipe;
-        _attachButton.Text = "Detach";
-        OnMpvPositionChanged(mpv, mpv.PositionSeconds);
-        OnMpvPauseChanged(mpv, mpv.IsPaused);
-        OnMpvDurationChanged(mpv, mpv.DurationSeconds);
-        _timeline.VideoFrameRate = mpv.FrameRate;
-        SetPlaybackControlsEnabled(true);
-        if (mpv.Speed is { } speed) OnMpvSpeedChanged(mpv, speed);
-        _ = RefreshMpvFrameRateAsync(mpv, lifetimeCts.Token);
-        Log($"Attached to mpv IPC pipe '{pipe}'.");
+        try { await _session.AttachPlaybackAsync(_pipeBox.Text); }
+        finally { _launchButton.Enabled = !_isClosing; _attachButton.Enabled = !_isClosing; }
     }
 
     private void SetPlaybackControlsEnabled(bool enabled)
@@ -1032,40 +984,11 @@ public sealed class MainForm : Form, IEditorSessionView
         BeginInvoke(() =>
         {
             if (!ReferenceEquals(_session.Playback, session)) return;
-            if (!ShouldApplyMpvPositionUpdate(session)) return;
+            if (!_session.PlaybackWorkflow.ShouldApplyPosition(session)) return;
             _timeline.SetPlayhead(seconds, followPlayback: !session.IsPaused);
             _timeLabel.Text = $"{seconds:0.000} / {session.DurationSeconds:0.000} s";
             _session.PublishState();
         });
-    }
-
-    private bool ShouldApplyMpvPositionUpdate(MpvSession session)
-    {
-        if (_pendingMpvSeek is not { } pending || !ReferenceEquals(pending.Session, session))
-            return true;
-
-        if (!session.IsPaused)
-        {
-            _pendingMpvSeek = null;
-            return true;
-        }
-
-        // time-pos notifications carry no seek generation, so even a plausible value
-        // may belong to an older paused seek. The correlated get_property response
-        // reconciles the current generation instead.
-        return false;
-    }
-
-    internal static bool IsPositionNearSeekTarget(double targetSeconds, double reportedPositionSeconds) =>
-        IsPositionNearSeekTarget(targetSeconds, reportedPositionSeconds, frameRate: null);
-
-    internal static bool IsPositionNearSeekTarget(double targetSeconds, double reportedPositionSeconds, double? frameRate)
-    {
-        if (!double.IsFinite(targetSeconds) || !double.IsFinite(reportedPositionSeconds)) return false;
-        var tolerance = frameRate is > 0 && double.IsFinite(frameRate.Value)
-            ? Math.Max(SeekPositionToleranceSeconds, 0.5 / frameRate.Value)
-            : SeekPositionToleranceSeconds;
-        return Math.Abs(reportedPositionSeconds - targetSeconds) <= tolerance;
     }
 
     private void OnMpvPauseChanged(MpvSession session, bool paused)
@@ -1075,8 +998,6 @@ public sealed class MainForm : Form, IEditorSessionView
         {
             if (!ReferenceEquals(_session.Playback, session)) return;
             _playPauseButton.Text = paused ? "Play" : "Pause";
-            if (!paused && _pendingMpvSeek is { } pending && ReferenceEquals(pending.Session, session))
-                _pendingMpvSeek = null;
             _session.PublishState();
         });
     }
@@ -1134,13 +1055,10 @@ public sealed class MainForm : Form, IEditorSessionView
                         _speedLabel.Text = $"Player rate: {speed:G}x";
                         _speedInput.Enabled = true;
                         _resetSpeedButton.Enabled = true;
-                        if (_pendingKeyboardSpeedSession is not null
-                            && ReferenceEquals(_pendingKeyboardSpeedSession, session)
-                            && _pendingKeyboardSpeed is { } pending
+                        if (_session.PlaybackWorkflow.PendingKeyboardSpeed is { } pending
                             && _speedInput.Value == pending)
                         {
-                            _pendingKeyboardSpeed = null;
-                            _pendingKeyboardSpeedSession = null;
+                            _session.PlaybackWorkflow.ClearKeyboardSpeed();
                         }
                         _session.PublishState();
                     }
@@ -1153,30 +1071,12 @@ public sealed class MainForm : Form, IEditorSessionView
         }
     }
 
-    private void OnMpvDisconnected(MpvSession disconnectedSession)
-    {
-        if (IsDisposed) return;
-        BeginInvoke(() =>
-        {
-            if (!ReferenceEquals(_session.Playback, disconnectedSession)) return;
-
-            Log($"mpv disconnected ('{_activePipe}').");
-            ShutdownPlayback();
-        });
-    }
-
     // Relative seek by whole seconds (positive or negative); single-frame steps go through StepFrameAsync.
     private async Task StepAsync(double deltaSeconds)
     {
-        var session = _session.Playback;
-        if (session is null) return;
-        var cancellationToken = _lifetimeCts.Token;
-        var generation = BeginRelativeSeek();
         try
         {
-            await session.SeekRelativeAsync(deltaSeconds, cancellationToken);
-            if (session.IsPaused)
-                await AlignPausedTransportSeekAsync(session, generation, cancellationToken);
+            await _session.PlaybackWorkflow.StepAsync(deltaSeconds, frameStep: false);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
         {
@@ -1186,15 +1086,9 @@ public sealed class MainForm : Form, IEditorSessionView
 
     private async Task StepFrameAsync(bool forward)
     {
-        var session = _session.Playback;
-        if (session is null) return;
-        var cancellationToken = _lifetimeCts.Token;
-        var generation = BeginRelativeSeek();
         try
         {
-            await session.StepFrameAsync(forward, cancellationToken);
-            if (session.IsPaused)
-                await AlignPausedTransportSeekAsync(session, generation, cancellationToken);
+            await _session.PlaybackWorkflow.StepAsync(forward ? 1 : -1, frameStep: true);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
         {
@@ -1202,39 +1096,6 @@ public sealed class MainForm : Form, IEditorSessionView
         }
     }
 
-    private long BeginRelativeSeek()
-    {
-        var generation = ++_mpvSeekGeneration;
-        _pendingMpvSeek = null;
-        return generation;
-    }
-
-    private async Task AlignPausedTransportSeekAsync(MpvSession session, long generation, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(PendingSeekVerificationDelayMs, cancellationToken);
-            using var queryTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            queryTimeout.CancelAfter(PendingSeekQueryTimeoutMs);
-            var actualSeconds = await session.GetPositionAsync(queryTimeout.Token);
-            if (cancellationToken.IsCancellationRequested
-                || generation != _mpvSeekGeneration
-                || !ReferenceEquals(_session.Playback, session)
-                || !session.IsPaused)
-                return;
-
-            _timeline.SetPlayheadAtFollowAnchor(actualSeconds);
-            _timeLabel.Text = $"{actualSeconds:0.000} / {session.DurationSeconds:0.000} s";
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
-        {
-            if (generation == _mpvSeekGeneration && ReferenceEquals(_session.Playback, session))
-                Log($"Could not update the paused seek position: {ex.Message}");
-        }
-    }
 
     private void OnFormKeyDown(object? sender, KeyEventArgs e)
     {
@@ -1281,7 +1142,7 @@ public sealed class MainForm : Form, IEditorSessionView
         if (_session.Playback is null || !_speedInput.Enabled || direction is not (-1 or 1))
             return Task.CompletedTask;
 
-        var current = _pendingKeyboardSpeed
+        var current = _session.PlaybackWorkflow.PendingKeyboardSpeed
             ?? (_observedPlaybackSpeed is { } observed
                 ? decimal.Round((decimal)observed, _speedInput.DecimalPlaces)
                 : _speedInput.Value);
@@ -1294,19 +1155,7 @@ public sealed class MainForm : Form, IEditorSessionView
 
         var session = _session.Playback;
         if (session is null) return Task.CompletedTask;
-        QueueKeyboardSpeedTarget(clamped, session);
-        var generation = _keyboardSpeedGeneration;
-        if (_keyboardSpeedWriteActive) return Task.CompletedTask;
-
-        _keyboardSpeedWriteActive = true;
-        return DrainKeyboardSpeedAsync(session, generation);
-    }
-
-    private void QueueKeyboardSpeedTarget(decimal target, MpvSession? session)
-    {
-        if (session is null) return;
-        _pendingKeyboardSpeed = target;
-        _pendingKeyboardSpeedSession = session;
+        return _session.PlaybackWorkflow.QueueKeyboardSpeedAsync(clamped);
     }
 
     private async Task<bool> SetPlaybackDirectionAsync(bool forward)
@@ -1315,7 +1164,7 @@ public sealed class MainForm : Form, IEditorSessionView
         if (session is null || _isClosing) return false;
         try
         {
-            await session.SetPlayDirectionAsync(forward, _lifetimeCts.Token);
+            await _session.PlaybackWorkflow.SetDirectionAsync(forward);
             return true;
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
@@ -1340,35 +1189,9 @@ public sealed class MainForm : Form, IEditorSessionView
         return target != current;
     }
 
-    private async Task DrainKeyboardSpeedAsync(MpvSession session, long generation)
-    {
-        decimal? sent = null;
-        while (ReferenceEquals(_session.Playback, session) && generation == _keyboardSpeedGeneration)
-        {
-            var target = _pendingKeyboardSpeed;
-            if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session)) break;
-            if (target == sent) break;
-
-            sent = target;
-            if (!await SetPlaybackSpeedAsync((double)target.Value, session))
-            {
-                if (generation == _keyboardSpeedGeneration) ClearPendingKeyboardSpeed();
-                break;
-            }
-
-            if (_pendingKeyboardSpeed == sent) break;
-        }
-
-        if (generation == _keyboardSpeedGeneration)
-            _keyboardSpeedWriteActive = false;
-    }
-
     private void ClearPendingKeyboardSpeed()
     {
-        _pendingKeyboardSpeed = null;
-        _pendingKeyboardSpeedSession = null;
-        _keyboardSpeedGeneration++;
-        _keyboardSpeedWriteActive = false;
+        _session.PlaybackWorkflow.ClearKeyboardSpeed();
     }
 
     private void OnPatternDialogKeyDown(KeyEventArgs e)
@@ -1394,32 +1217,6 @@ public sealed class MainForm : Form, IEditorSessionView
             e.SuppressKeyPress = true;
             return;
         }
-    }
-
-    private async Task TogglePlayPauseAsync()
-    {
-        if (_session.Playback is null) return;
-        try
-        {
-            await _session.Playback.SetPauseAsync(!_session.Playback.IsPaused, _lifetimeCts.Token);
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException)
-        {
-            Log($"Play/pause failed: {ex.Message}");
-        }
-    }
-
-    private async Task<bool> SetPlaybackSpeedAsync(double speed, MpvSession? expectedSession = null)
-    {
-        var session = _session.Playback;
-        if (session is null || _isClosing || (expectedSession is not null && !ReferenceEquals(session, expectedSession))) return false;
-        var token = _lifetimeCts.Token;
-        return await SendPlaybackSpeedAsync(
-            session,
-            (capturedSession, cancellationToken) => capturedSession.SetSpeedAsync(speed, cancellationToken),
-            token,
-            capturedSession => !_isClosing && ReferenceEquals(_session.Playback, capturedSession),
-            Log);
     }
 
     internal static async Task<bool> SendPlaybackSpeedAsync<TSession>(
@@ -1455,12 +1252,7 @@ public sealed class MainForm : Form, IEditorSessionView
     {
         var session = _session.Playback;
         if (session is null) return;
-        var generation = ++_mpvSeekGeneration;
-        var pending = session.IsPaused
-            ? new PendingMpvSeek(session, seconds, generation)
-            : null;
-        _pendingMpvSeek = pending;
-        _ = SeekAsync(session, seconds, pending);
+        _ = _session.PlaybackWorkflow.SeekAsync(seconds);
     }
 
     private void MovePlayheadTo(double seconds)
@@ -1469,130 +1261,10 @@ public sealed class MainForm : Form, IEditorSessionView
         OnSeekRequested(seconds);
     }
 
-    private async Task SeekAsync(MpvSession session, double seconds, PendingMpvSeek? pendingSeek)
-    {
-        try
-        {
-            await session.SeekAsync(seconds, _lifetimeCts.Token);
-            if (pendingSeek is not null)
-                _ = VerifyPendingPausedSeekAsync(pendingSeek);
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException)
-        {
-            Log($"Seek failed: {ex.Message}");
-            if (pendingSeek is not null && IsCurrentPendingSeek(pendingSeek))
-            {
-                _pendingMpvSeek = null;
-                _timeline.SetPlayheadAtFollowAnchor(session.PositionSeconds);
-            }
-        }
-    }
-
-    private async Task VerifyPendingPausedSeekAsync(PendingMpvSeek pendingSeek)
-    {
-        try
-        {
-            await Task.Delay(PendingSeekVerificationDelayMs, _lifetimeCts.Token);
-            var deadline = Environment.TickCount64 + PendingSeekVerificationTimeoutMs;
-            var retriedSeek = false;
-            double? lastActualSeconds = null;
-
-            while (IsCurrentPendingSeek(pendingSeek) && pendingSeek.Session.IsPaused)
-            {
-                try
-                {
-                    using var queryTimeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
-                    queryTimeout.CancelAfter(PendingSeekQueryTimeoutMs);
-                    var actualSeconds = await pendingSeek.Session.GetPositionAsync(queryTimeout.Token);
-                    if (!IsCurrentPendingSeek(pendingSeek) || !pendingSeek.Session.IsPaused) return;
-                    lastActualSeconds = actualSeconds;
-
-                    if (IsPositionNearSeekTarget(pendingSeek.TargetSeconds, actualSeconds, pendingSeek.Session.FrameRate))
-                    {
-                        _pendingMpvSeek = null;
-                        _timeline.SetPlayheadAtFollowAnchor(actualSeconds);
-                        _timeLabel.Text = $"{actualSeconds:0.000} / {pendingSeek.Session.DurationSeconds:0.000} s";
-                        return;
-                    }
-                }
-                catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (OperationCanceledException)
-                {
-                    // Retry below while this seek generation remains current.
-                }
-
-                if (!IsCurrentPendingSeek(pendingSeek) || !pendingSeek.Session.IsPaused) return;
-                if (!retriedSeek)
-                {
-                    await pendingSeek.Session.SeekAsync(pendingSeek.TargetSeconds, _lifetimeCts.Token);
-                    retriedSeek = true;
-                }
-
-                if (Environment.TickCount64 >= deadline)
-                {
-                    if (!IsCurrentPendingSeek(pendingSeek)) return;
-                    KeepRequestedPausedSeek(pendingSeek, lastActualSeconds);
-                    _pendingMpvSeek = null;
-                    return;
-                }
-
-                await Task.Delay(PendingSeekRetryDelayMs, _lifetimeCts.Token);
-            }
-        }
-        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
-        {
-            if (IsCurrentPendingSeek(pendingSeek))
-            {
-                Log($"Could not verify the paused mpv seek: {ex.Message}");
-                _pendingMpvSeek = null;
-            }
-        }
-    }
-
-    private bool IsCurrentPendingSeek(PendingMpvSeek pendingSeek) =>
-        ReferenceEquals(_pendingMpvSeek, pendingSeek)
-        && pendingSeek.Generation == _mpvSeekGeneration
-        && ReferenceEquals(_session.Playback, pendingSeek.Session);
-
-    private void KeepRequestedPausedSeek(PendingMpvSeek pendingSeek, double? lastActualSeconds)
-    {
-        if (!IsCurrentPendingSeek(pendingSeek)) return;
-        if (lastActualSeconds is { } actualSeconds)
-            Log($"mpv did not confirm the requested point at {pendingSeek.TargetSeconds:0.000} s (last reported {actualSeconds:0.000} s); resuming position updates.");
-        else
-            Log("Could not verify the paused mpv seek; resuming position updates.");
-    }
-
     private void ShutdownPlayback(bool terminateOwnedMpv = true)
     {
-        _lifetimeCts.Cancel();
-        _session.Playback?.Dispose();
-        _session.Playback = null;
-        _pendingMpvSeek = null;
-        _mpvSeekGeneration++;
-        _activePipe = null;
-        _attachButton.Text = "Attach";
-        _timeline.UpdateDuration(0);
-        _timeline.VideoFrameRate = null;
-        SetPlaybackControlsEnabled(false);
-
-        if (terminateOwnedMpv && _ownedMpvProcess is { HasExited: false })
-        {
-            try { _ownedMpvProcess.Kill(); }
-            catch (InvalidOperationException) { }
-        }
-        if (terminateOwnedMpv)
-        {
-            _ownedMpvProcess = null;
-            _ownedMpvPipe = null;
-        }
+        if (terminateOwnedMpv) _session.ShutdownPlayback();
+        else _session.DetachPlayback();
     }
 
-    private sealed record PendingMpvSeek(MpvSession Session, double TargetSeconds, long Generation);
 }

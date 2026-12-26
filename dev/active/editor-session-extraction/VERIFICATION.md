@@ -277,6 +277,20 @@ git diff --check
 
 Result: the formerly failing focused tests passed (7 total); the full editor suite passed all 600 tests, with 0 failed or skipped; `git diff --check` passed.
 
+## M5.1 playback workflow extraction - 2026-12-26
+
+Added `EditorPlaybackWorkflow` as the playback owner coordinated by `EditorSession`. It serializes launch/attach transitions, tracks playback generations, owns cancellation, attaches/detaches `MpvSession`, and terminates only a process started by the editor. Process launch/liveness/termination use an injectable `IPlaybackProcessHost`. Session playback commands now route through the workflow. Relative/absolute seeks, paused seek confirmation and retry, speed writes, and keyboard speed queuing are workflow responsibilities. MainForm retains UI command translation and playback/timeline rendering.
+
+Verification commands:
+
+```powershell
+dotnet build src/ScriptSyncPilot.FunscriptEditor/ScriptSyncPilot.FunscriptEditor.csproj --no-restore -m:1 --verbosity minimal
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: editor and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Migrated seek ownership tests to exercise the workflow boundary. Tests were not executed here; playback workflow verification and a real mpv integration trial remain for M5.5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

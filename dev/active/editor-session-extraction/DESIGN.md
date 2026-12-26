@@ -68,6 +68,10 @@ These are implementation questions, not authorization to change user-visible beh
 | Shutdown ordering | Accepted close saves settings, removes the message filter, then shuts playback down; declined dirty close leaves the app active. | Define close admission, cancellation and idempotent disposal across session and view, including queued callback invalidation and shutdown errors. |
 | Meaning of “group” | No multi-selection/group-edit feature exists. One completed drag and one atomic pattern replacement each produce one history entry. | **Resolved for M3 (2026-12-25):** preserve this meaning and do not introduce multi-action selection as part of extraction. |
 
+### Close-admission decision (2026-12-26)
+
+Keep the staged close flow. The GUI requests shutdown; if the document is dirty, the session reports that a save decision is needed and remains active. The GUI presents its existing save/discard/cancel choice and sends the result back. Cancel leaves the session alive; accepted close proceeds through shutdown. Do not add an `ignoreDirty` shortcut to the initial request. An autosaving host can save successfully before requesting shutdown.
+
 ### M3 decisions (2026-12-25)
 
 - Preserve the existing action-index selection behavior and remapping outcomes; do not add stable action IDs.

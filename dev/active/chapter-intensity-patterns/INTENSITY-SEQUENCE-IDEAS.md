@@ -17,6 +17,12 @@ For the first comparisons, hold pattern shape and start phase constant. Use a 20
 
 Make four adjacent 20 second sections with the same 20–80 range and cycle counts of 3, 5, 8, and 11. That is approximately 9, 15, 24, and 33 full cycles per minute.
 
+Corrections: 
+- Use range: 0-90,
+- Cycle count: 3, 5, 8, 11, 15, 20, 25, 32, 40, 45.
+- That makes 9, 15, 24, 33, 45, 75, 96, 120, 135 full cycles per minute
+- We stop at 45 because this makes ~400pps (max speed for The handy)
+
 **Question:** Does “more intense” read clearly as faster movement when the stroke range stays the same?
 
 ### B. Range ladder, fixed cadence

@@ -169,6 +169,19 @@ git diff --check
 
 Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
 
+## M3.3 pattern candidate commit - 2026-12-25
+
+Kept PatternInsertionDialog's apply-time generation and MainForm's `PatternInsertionPlan` conflict resolution. MainForm now submits the resolved candidate directly through the same document-revision-checked `ReplaceTimelineActionsCommand` used by timeline replacement, so the session editing workflow applies it and records its `ActionEdit`. `Funscript.ReplaceActionsAtomically` rejects identical candidates before history changes; dirty state, undo, and redo therefore remain untouched for a no-op. Stop/Replace/Merge planning and boundary behavior remain in Common and MainForm.
+
+Verification command:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

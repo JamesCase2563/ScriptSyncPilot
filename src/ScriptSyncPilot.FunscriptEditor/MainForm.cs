@@ -372,7 +372,7 @@ public sealed class MainForm : Form, IEditorSessionView
         }
 
         var candidate = plan.Resolve(choice, mergeChoice);
-        _timeline.ReplaceActions(candidate.Actions, generated.StartMs);
+        _session.Dispatch(new ReplaceTimelineActionsCommand(candidate.Actions, _session.DocumentRevision));
         return true;
     }
 

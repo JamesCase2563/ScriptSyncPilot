@@ -123,6 +123,27 @@ public sealed class EditorDocumentWorkflowTests
         }
     }
 
+    [TestMethod]
+    public void ReplacementAndCloseAdmissionReportDiscardNeedWithoutChangingSession()
+    {
+        var document = Script(new FunscriptAction(0, 10));
+        using var application = new EditorApplication(createDocument: () => document);
+        var session = application.CreateSession();
+        _ = session.State;
+
+        Assert.AreEqual(DocumentAdmission.Ready, session.RequestDocumentReplacement());
+        Assert.AreEqual(DocumentAdmission.Ready, session.RequestClose());
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.AreEqual(DocumentAdmission.RequiresDiscardConfirmation, session.RequestDocumentReplacement());
+        Assert.AreEqual(DocumentAdmission.RequiresDiscardConfirmation, session.RequestClose());
+
+        Assert.IsFalse(session.ResolveClose(DocumentPromptAnswer.KeepEditing));
+        Assert.IsTrue(session.IsDirty);
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(2000, 80, true, session.DocumentRevision)),
+            "Canceling close leaves the session active for further edits.");
+        Assert.IsTrue(session.ResolveClose(DocumentPromptAnswer.DiscardChanges));
+    }
+
     private static Funscript Script(params FunscriptAction[] actions)
     {
         var script = new Funscript();

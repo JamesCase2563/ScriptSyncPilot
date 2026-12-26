@@ -189,17 +189,17 @@ internal sealed class EditorSession : IDisposable
         PublishState(documentChanged: true);
     }
 
-    internal void MarkSaved()
-    {
-        History.MarkSaved();
-        PublishState();
-    }
-
     internal DocumentOperationResult NewDocument(DocumentPromptAnswer answer) => _documents.New(answer);
 
     internal DocumentOperationResult OpenDocument(string path, DocumentPromptAnswer answer) => _documents.Open(path, answer);
 
     internal DocumentOperationResult SaveDocument(string path) => _documents.Save(path);
+
+    internal DocumentAdmission RequestDocumentReplacement() => _documents.RequestReplacement();
+
+    internal DocumentAdmission RequestClose() => _documents.RequestClose();
+
+    internal bool ResolveClose(DocumentPromptAnswer answer) => _documents.ResolveClose(answer);
 
     private EditorDocumentWorkflow CreateDocumentWorkflow(Func<string, Funscript>? loadDocument,
         Action<Funscript, string>? saveDocument) => new(

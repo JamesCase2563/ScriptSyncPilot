@@ -15,6 +15,12 @@ internal enum DocumentOperationStatus
     Failed,
 }
 
+internal enum DocumentAdmission
+{
+    Ready,
+    RequiresDiscardConfirmation,
+}
+
 internal sealed record DocumentOperationResult(DocumentOperationStatus Status, Exception? Error = null)
 {
     public bool Succeeded => Status == DocumentOperationStatus.Completed;
@@ -52,6 +58,15 @@ internal sealed class EditorDocumentWorkflow
         _replaceDocument(new Funscript(), null);
         return new(DocumentOperationStatus.Completed);
     }
+
+    public DocumentAdmission RequestReplacement() =>
+        _isDirty() ? DocumentAdmission.RequiresDiscardConfirmation : DocumentAdmission.Ready;
+
+    public DocumentAdmission RequestClose() =>
+        _isDirty() ? DocumentAdmission.RequiresDiscardConfirmation : DocumentAdmission.Ready;
+
+    public bool ResolveClose(DocumentPromptAnswer answer) =>
+        !_isDirty() || answer == DocumentPromptAnswer.DiscardChanges;
 
     public DocumentOperationResult Open(string path, DocumentPromptAnswer answer)
     {

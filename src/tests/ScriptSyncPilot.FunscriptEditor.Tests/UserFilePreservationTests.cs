@@ -36,7 +36,7 @@ public sealed class UserFilePreservationTests
                 [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], session.DocumentRevision)));
             var editedActions = script.Actions.ToArray();
 
-            typeof(MainForm).GetMethod("NewScript", PrivateInstance)!.Invoke(form, null);
+            typeof(MainForm).GetMethod("RequestNewDocument", PrivateInstance)!.Invoke(form, null);
             Assert.AreSame(script, session.Document);
             Assert.AreEqual(path, session.DocumentPath);
             Assert.IsTrue(session.IsDirty);

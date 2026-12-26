@@ -237,6 +237,19 @@ git diff --check
 
 Result: 4 editor workflow/preservation tests and 15 Common Funscript tests passed, 0 failed or skipped; `git diff --check` passed.
 
+## M4.4 form document authority removal - 2026-12-26
+
+Removed MainForm's direct reads of the session's mutable document, path, dirty flag, and history booleans. MainForm now reads the published state for display and chooser defaults, asks the document workflow whether replacement or close requires discard confirmation, and passes the prompt answer back. The workflow revalidates admission before transition. The staged close flow keeps the session alive when the user cancels; a new headless test verifies further edits remain possible. Pattern planning now uses one published document snapshot and submits its revision, so a candidate planned against an older document is rejected. Removed the direct session `MarkSaved` helper and duplicate title update method; UI file handlers are named as request/chooser adapters, and all saved checkpoints flow through `SaveDocument`.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorDocumentWorkflowTests|FullyQualifiedName~UserFilePreservationTests|FullyQualifiedName~EditorEditingWorkflowTests|FullyQualifiedName~NumericPositionEntryTests|FullyQualifiedName~TimelineNavigationTests" --verbosity minimal
+git diff --check
+```
+
+Result: 40 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed. Source scan confirms MainForm no longer references session `Document`, `DocumentPath`, `IsDirty`, `CanUndo`, `CanRedo`, `MarkSaved`, or `ReplaceDocument` members.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

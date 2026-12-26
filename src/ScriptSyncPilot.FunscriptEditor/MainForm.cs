@@ -77,8 +77,6 @@ public sealed class MainForm : Form, IEditorSessionView
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private bool IsDirty => _session.State.SelectionHistory.IsDirty;
-
     private PendingMpvSeek? _pendingMpvSeek;
     private long _mpvSeekGeneration;
     private Process? _ownedMpvProcess;
@@ -214,7 +212,13 @@ public sealed class MainForm : Form, IEditorSessionView
 
         FormClosing += (_, e) =>
         {
-            if (IsDirty && !ConfirmDiscardChanges()) { e.Cancel = true; return; }
+            if (_session.RequestClose() == DocumentAdmission.RequiresDiscardConfirmation)
+            {
+                var answer = ConfirmDiscardChanges()
+                    ? DocumentPromptAnswer.DiscardChanges
+                    : DocumentPromptAnswer.KeepEditing;
+                if (!_session.ResolveClose(answer)) { e.Cancel = true; return; }
+            }
             _isClosing = true;
             _settings.LastVideoPath = _videoPathBox.Text;
             _settings.MpvIpcPipe = _pipeBox.Text;
@@ -263,19 +267,19 @@ public sealed class MainForm : Form, IEditorSessionView
     {
         var menu = new MenuStrip();
         var file = new ToolStripMenuItem("File");
-        file.DropDownItems.Add(new ToolStripMenuItem("New Funscript", null, (_, _) => NewScript())
+        file.DropDownItems.Add(new ToolStripMenuItem("New Funscript", null, (_, _) => RequestNewDocument())
         {
             ShortcutKeys = Keys.Control | Keys.N,
         });
-        file.DropDownItems.Add(new ToolStripMenuItem("Open Funscript…", null, (_, _) => OpenScript())
+        file.DropDownItems.Add(new ToolStripMenuItem("Open Funscript…", null, (_, _) => RequestOpenDocument())
         {
             ShortcutKeys = Keys.Control | Keys.O,
         });
-        file.DropDownItems.Add(new ToolStripMenuItem("Save Funscript", null, (_, _) => SaveScript(false))
+        file.DropDownItems.Add(new ToolStripMenuItem("Save Funscript", null, (_, _) => RequestSaveDocument(false))
         {
             ShortcutKeys = Keys.Control | Keys.S,
         });
-        file.DropDownItems.Add("Save Funscript As…", null, (_, _) => SaveScript(true));
+        file.DropDownItems.Add("Save Funscript As…", null, (_, _) => RequestSaveDocument(true));
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add("Open Video…", null, (_, _) => OpenVideo());
         file.DropDownItems.Add(new ToolStripSeparator());
@@ -287,8 +291,8 @@ public sealed class MainForm : Form, IEditorSessionView
         var redo = new ToolStripMenuItem("Redo", null, (_, _) => _session.Dispatch(new RedoTimelineCommand(_session.DocumentRevision))) { ShortcutKeys = Keys.Control | Keys.Y };
         edit.DropDownOpening += (_, _) =>
         {
-            undo.Enabled = _session.CanUndo;
-            redo.Enabled = _session.CanRedo;
+            undo.Enabled = _session.State.SelectionHistory.CanUndo;
+            redo.Enabled = _session.State.SelectionHistory.CanRedo;
         };
         // Shortcuts only fire on enabled items, so re-enable once the menu closes.
         edit.DropDownClosed += (_, _) => undo.Enabled = redo.Enabled = true;
@@ -309,8 +313,8 @@ public sealed class MainForm : Form, IEditorSessionView
             _timeline.SpeedScaleMode,
             _timeline.ManualSpeedColorRange,
             _timeline.FittedSpeedColorRange,
-            _session.Document.Actions,
-            _session.DocumentPath is not null);
+            _session.State.Document.Actions,
+            _session.State.Document.Path is not null);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _timeline.ConfigureSpeedColoring(
@@ -333,7 +337,7 @@ public sealed class MainForm : Form, IEditorSessionView
 
         _patternDialog = new PatternInsertionDialog(
             () => _timeline.PlayheadSeconds,
-            () => _session.Document.Actions,
+            () => _session.State.Document.Actions,
             _settings,
             ApplyPattern,
             OnPatternDialogKeyDown,
@@ -350,10 +354,11 @@ public sealed class MainForm : Form, IEditorSessionView
 
     private bool ApplyPattern(GeneratedPattern generated)
     {
+        var document = _session.State.Document;
         PatternInsertionPlan plan;
         try
         {
-            plan = PatternInsertionPlan.Create(_session.Document.Actions, generated);
+            plan = PatternInsertionPlan.Create(document.Actions, generated);
         }
         catch (ArgumentException ex)
         {
@@ -376,7 +381,7 @@ public sealed class MainForm : Form, IEditorSessionView
         }
 
         var candidate = plan.Resolve(choice, mergeChoice);
-        _session.Dispatch(new ReplaceTimelineActionsCommand(candidate.Actions, _session.DocumentRevision));
+        _session.Dispatch(new ReplaceTimelineActionsCommand(candidate.Actions, document.Revision));
         return true;
     }
 
@@ -402,13 +407,13 @@ public sealed class MainForm : Form, IEditorSessionView
         videoButtons.Controls.Add(openVideo);
 
         var openScript = new Button { Text = "Open…", AutoSize = true };
-        openScript.Click += (_, _) => OpenScript();
+        openScript.Click += (_, _) => RequestOpenDocument();
         var newScript = new Button { Text = "New", AutoSize = true };
-        newScript.Click += (_, _) => NewScript();
+        newScript.Click += (_, _) => RequestNewDocument();
         var saveScript = new Button { Text = "Save", AutoSize = true };
-        saveScript.Click += (_, _) => SaveScript(false);
+        saveScript.Click += (_, _) => RequestSaveDocument(false);
         var saveScriptAs = new Button { Text = "Save As…", AutoSize = true };
-        saveScriptAs.Click += (_, _) => SaveScript(true);
+        saveScriptAs.Click += (_, _) => RequestSaveDocument(true);
         var scriptButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
         scriptButtons.Controls.Add(newScript);
         scriptButtons.Controls.Add(openScript);
@@ -809,13 +814,6 @@ public sealed class MainForm : Form, IEditorSessionView
         _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
     }
 
-    private void UpdateTitle()
-    {
-        var state = _session.State;
-        _scriptPathBox.Text = state.Document.Path ?? "";
-        Text = $"ScriptSyncPilot – Funscript Editor – {(state.Document.Path is null ? "untitled" : Path.GetFileName(state.Document.Path))}{(state.SelectionHistory.IsDirty ? " *" : "")}";
-    }
-
     void IEditorSessionView.RenderState(EditorSessionState state) => RenderState(state);
 
     private void RenderState(EditorSessionState state)
@@ -832,18 +830,17 @@ public sealed class MainForm : Form, IEditorSessionView
     private bool ConfirmDiscardChangesFromUser() =>
         MessageBox.Show(this, "Discard unsaved changes?", "ScriptSyncPilot", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
 
-    private void NewScript()
+    private void RequestNewDocument()
     {
-        var answer = GetDocumentPromptAnswer();
+        var answer = GetDocumentPromptAnswer(_session.RequestDocumentReplacement());
         if (!_session.NewDocument(answer).Succeeded) return;
         _patternDialog?.InvalidatePreview();
-        UpdateTitle();
     }
 
-    private void OpenScript()
+    private void RequestOpenDocument()
     {
-        var answer = GetDocumentPromptAnswer();
-        if (IsDirty && answer != DocumentPromptAnswer.DiscardChanges) return;
+        var answer = GetDocumentPromptAnswer(_session.RequestDocumentReplacement());
+        if (answer == DocumentPromptAnswer.KeepEditing) return;
         using var dlg = new OpenFileDialog { Filter = "Funscript|*.funscript;*.json|All files|*.*" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var result = _session.OpenDocument(dlg.FileName, answer);
@@ -855,11 +852,10 @@ public sealed class MainForm : Form, IEditorSessionView
         }
         if (!result.Succeeded) return;
         _patternDialog?.InvalidatePreview();
-        UpdateTitle();
         Log($"Loaded funscript with {_session.State.Document.Actions.Count} actions from {dlg.FileName}.");
     }
 
-    private void SaveScript(bool forcePickPath)
+    private void RequestSaveDocument(bool forcePickPath)
     {
         var path = _session.State.Document.Path;
         if (forcePickPath || path is null)
@@ -877,12 +873,11 @@ public sealed class MainForm : Form, IEditorSessionView
             return;
         }
         if (!result.Succeeded) return;
-        UpdateTitle();
         Log($"Saved {_session.State.Document.Actions.Count} actions to {path}.");
     }
 
-    private DocumentPromptAnswer GetDocumentPromptAnswer() =>
-        !IsDirty || ConfirmDiscardChanges()
+    private DocumentPromptAnswer GetDocumentPromptAnswer(DocumentAdmission admission) =>
+        admission != DocumentAdmission.RequiresDiscardConfirmation || ConfirmDiscardChanges()
             ? DocumentPromptAnswer.DiscardChanges
             : DocumentPromptAnswer.KeepEditing;
 
@@ -1377,13 +1372,13 @@ public sealed class MainForm : Form, IEditorSessionView
             switch (e.KeyCode)
             {
                 case Keys.N:
-                    NewScript();
+                    RequestNewDocument();
                     break;
                 case Keys.O:
-                    OpenScript();
+                    RequestOpenDocument();
                     break;
                 case Keys.S:
-                    SaveScript(false);
+                    RequestSaveDocument(false);
                     break;
                 default:
                     return;

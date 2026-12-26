@@ -28,18 +28,18 @@ public sealed class UserFilePreservationTests
 
         try
         {
-            SetField(form, "_script", script);
-            SetField(form, "_scriptPath", path);
             var timeline = GetField<TimelineControl>(form, "_timeline");
+            var session = GetField<EditorSession>(form, "_session");
+            session.ReplaceDocument(script, path);
             timeline.LoadScript(script);
-            Assert.IsTrue(timeline.ReplaceActions(
-                [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], 1000));
+            Assert.IsTrue(session.Dispatch(new ReplaceTimelineActionsCommand(
+                [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], session.DocumentRevision)));
             var editedActions = script.Actions.ToArray();
 
             typeof(MainForm).GetMethod("NewScript", PrivateInstance)!.Invoke(form, null);
-            Assert.AreSame(script, GetField<Funscript>(form, "_script"));
-            Assert.AreEqual(path, GetField<string>(form, "_scriptPath"));
-            Assert.IsTrue(timeline.History.IsDirty);
+            Assert.AreSame(script, session.Document);
+            Assert.AreEqual(path, session.DocumentPath);
+            Assert.IsTrue(session.IsDirty);
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(path));
 
             var closing = new FormClosingEventArgs(CloseReason.UserClosing, false);
@@ -48,7 +48,7 @@ public sealed class UserFilePreservationTests
             Assert.IsTrue(closing.Cancel);
             Assert.AreEqual(2, confirmationCount);
             Assert.IsFalse(GetField<bool>(form, "_isClosing"));
-            Assert.IsTrue(timeline.History.IsDirty);
+            Assert.IsTrue(session.IsDirty);
             CollectionAssert.AreEqual(editedActions, script.Actions.ToArray());
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(path));
         }
@@ -63,6 +63,4 @@ public sealed class UserFilePreservationTests
     private static T GetField<T>(object target, string name) =>
         (T)target.GetType().GetField(name, PrivateInstance)!.GetValue(target)!;
 
-    private static void SetField(object target, string name, object? value) =>
-        target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
 }

@@ -196,7 +196,6 @@ public sealed class MainForm : Form, IEditorSessionView
                 if (!_isClosing && _timeline.CanFocus) _timeline.Focus();
             };
 
-        _timeline.UseHistory(_session.History);
         _timeline.BindCommands(_session);
         _formRegistration = _session.RegisterView(this);
         _timelineRegistration = _session.RegisterView(_timeline);

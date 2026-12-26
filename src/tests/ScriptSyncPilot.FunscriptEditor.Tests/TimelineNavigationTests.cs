@@ -39,7 +39,6 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(2.0, timeline.PlayheadSeconds);
         Assert.AreEqual(originalZoom, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
         Assert.AreEqual(4, seeks.Count);
     }
 
@@ -67,7 +66,6 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(100.0, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(new[] { 1.0 }, seeks);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
@@ -167,7 +165,6 @@ public sealed class TimelineNavigationTests
         CollectionAssert.AreEqual(new[] { 2.0, 2.0 }, seeks);
         CollectionAssert.AreEqual(actions, script.Actions.ToArray());
         Assert.AreEqual(zoom, timeline.PixelsPerSecond);
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
@@ -185,7 +182,6 @@ public sealed class TimelineNavigationTests
 
         Assert.AreEqual(4.5, timeline.PlayheadSeconds);
         Assert.AreEqual(0, seeks.Count);
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
@@ -249,7 +245,6 @@ public sealed class TimelineNavigationTests
         CollectionAssert.AreEqual(new[] { 2.0, 1.0, 3.0 }, seeks);
         Assert.AreEqual(originalZoom, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
         form.Close();
     }
 

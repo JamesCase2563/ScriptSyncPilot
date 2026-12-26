@@ -69,7 +69,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     public event Action<double>? SeekRequested;
     public event EventHandler? PlayPauseRequested;
-    public event EventHandler? ScriptChanged;
     public event EventHandler? ZoomChanged;
     public event EventHandler? NavigationAvailabilityChanged;
     public event Action<TimelineMovementReadout?>? MovementReadoutChanged;
@@ -151,13 +150,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         }
     }
 
-    /// <summary>Undo/redo history of the loaded script; reset by <see cref="LoadScript"/>.</summary>
-    [System.ComponentModel.Browsable(false)]
-    public ActionHistory History { get; private set; } = new();
-
-    internal void UseHistory(ActionHistory history) =>
-        History = history ?? throw new ArgumentNullException(nameof(history));
-
     [System.ComponentModel.Browsable(false)]
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public double PixelsPerSecond
@@ -201,7 +193,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         TabStop = true;
         BackColor = Color.FromArgb(30, 30, 30);
         Padding = Padding.Empty;
-        ScriptChanged += (_, _) => ReclampZoom();
         Controls.Add(_scrollBar);
         LayoutScrollBar();
         _scrollBar.Scroll += (_, _) =>
@@ -224,7 +215,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         _draggingIndex = null;
         _dragBefore = null;
         _dragPreviewActions = null;
-        if (_dispatchCommand is null) History.Reset();
         ReclampZoom();
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -262,69 +252,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         return ActiveSpeedColorRange.MapColor(speed);
     }
 
-    /// <summary>Replaces all actions as one history entry. Returns false for a no-op.</summary>
-    public bool ReplaceActions(IEnumerable<FunscriptAction> actions, int preferredSelectionAt)
-    {
-        FinishDrag();
-        var candidate = actions.ToArray();
-        if (_dispatchCommand is not null)
-            return DispatchEdit(new ReplaceTimelineActionsCommand(candidate, CurrentDocumentRevision));
-        var before = _script.Actions.ToArray();
-        if (!_script.ReplaceActionsAtomically(candidate)) return false;
-        var edit = ActionEdit.Between(before, _script.Actions);
-        History.Record(edit);
-
-        _scrubbing = false;
-        _selectedIndex = edit is { Inserted.Count: > 0 } ? edit.Index : null;
-        UpdateMovementReadout();
-
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        Invalidate();
-        return true;
-    }
-
-    public bool Undo()
-    {
-        FinishDrag();
-        return _dispatchCommand is not null
-            ? DispatchEdit(new UndoTimelineCommand(CurrentDocumentRevision))
-            : ApplyHistory(History.Undo);
-    }
-
-    public bool Redo()
-    {
-        FinishDrag();
-        return _dispatchCommand is not null
-            ? DispatchEdit(new RedoTimelineCommand(CurrentDocumentRevision))
-            : ApplyHistory(History.Redo);
-    }
-
-    private bool ApplyHistory(Func<Funscript, ActionEdit?> step)
-    {
-        FinishDrag();
-        if (step(_script) is not { } applied) return false;
-        _scrubbing = false;
-        _selectedIndex = applied.Inserted.Count > 0 ? applied.Index : null;
-        UpdateMovementReadout();
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        Invalidate();
-        return true;
-    }
-
-    /// <summary>Applies a small edit and records the resulting delta; raises ScriptChanged only on a real change.</summary>
-    private bool Commit(Action mutate)
-    {
-        FinishDrag();
-        var before = _script.Actions.ToArray();
-        mutate();
-        if (!History.Record(ActionEdit.Between(before, _script.Actions))) return false;
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        return true;
-    }
-
     /// <summary>Records an in-progress drag as one history entry.</summary>
     private void FinishDrag()
     {
@@ -353,9 +280,8 @@ public sealed class TimelineControl : Control, IEditorSessionView
                 DispatchEdit(new MoveTimelineActionCommand(sourceAt, selected.At, selected.Pos, dragRevision));
             return;
         }
-
-        if (_script.ReplaceActionsAtomically(preview) && History.Record(ActionEdit.Between(before, _script.Actions)))
-            ScriptChanged?.Invoke(this, EventArgs.Empty);
+        _selectedIndex = _selectionBeforeDrag;
+        _selectionBeforeDrag = null;
     }
 
     private void CancelDrag()
@@ -995,8 +921,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         FinishDrag();
         if (_dispatchCommand is not null)
             DispatchEdit(new InsertTimelineActionCommand(at, pos, SelectResult: false, CurrentDocumentRevision));
-        else
-            Commit(() => _script.AddOrReplace(new FunscriptAction(at, pos)));
         Invalidate();
     }
 
@@ -1193,14 +1117,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
                 UpdateMovementReadout();
                 Invalidate();
             }
-            else
-            {
-                Commit(() => _script.RemoveAt(index));
-                _selectedIndex = null;
-                NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-                UpdateMovementReadout();
-                Invalidate();
-            }
             e.Handled = true;
         }
     }
@@ -1284,11 +1200,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         {
             _dispatchCommand(new InsertTimelineActionCommand(at, position, SelectResult: true, CurrentDocumentRevision));
         }
-        else
-        {
-            Commit(() => _script.AddOrReplace(new FunscriptAction(at, position)));
-        }
-        var actions = DisplayActions;
+        var actions = _script.Actions;
         for (var i = 0; i < actions.Count; i++)
         {
             if (actions[i].At != at) continue;

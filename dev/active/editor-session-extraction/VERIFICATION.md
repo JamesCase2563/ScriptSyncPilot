@@ -182,6 +182,19 @@ git diff --check
 
 Result: build passed with 0 warnings and 0 errors; `git diff --check` passed. Tests were not run.
 
+## M3.4 headless edit/history tests - 2026-12-26
+
+Moved edit semantics into `EditorEditingWorkflowTests`, exercising insert/no-op/redo, selection, move/delete, atomic replacement, saved checkpoints, dirty state, and redo invalidation through `EditorSession` without constructing MainForm or TimelineControl. Updated remaining timeline tests to bind a session only where they exercise editing input or drag commit; geometry, pan, zoom, playback follow, and key decoding remain UI-level tests. Drag coverage now asserts that movement changes only the local preview until completion. Removed TimelineControl's standalone `ActionHistory`, undo/redo/commit/replacement methods, and unused `ScriptChanged` event.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorEditingWorkflowTests|FullyQualifiedName~NumericPositionEntryTests|FullyQualifiedName~TimelineNavigationTests|FullyQualifiedName~UserFilePreservationTests" --verbosity minimal
+git diff --check
+```
+
+Result: 35 targeted tests passed, 0 failed or skipped. The first run exposed an incorrect dirty-state expectation in the new replacement test; the test was corrected to checkpoint before replacing, then the same targeted suite passed. The initial build also identified the now-removed unused `ScriptChanged` event.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

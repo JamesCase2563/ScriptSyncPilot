@@ -72,6 +72,10 @@ public sealed class NumericPositionEntryTests
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
             var script = new Funscript();
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
             timeline.LoadScript(script);
             form.Show();
             form.Activate();
@@ -167,6 +171,10 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(5000, 50));
             script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
             timeline.LoadScript(script);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -182,7 +190,7 @@ public sealed class NumericPositionEntryTests
 
             Mouse("OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
             Mouse("OnMouseMove", new MouseEventArgs(MouseButtons.Left, 1, x + 20, y - 10, 0));
-            Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "Dragging changes only the local preview until release.");
 
             typeof(TimelineControl).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(timeline, [new KeyEventArgs(Keys.Delete)]);
@@ -193,7 +201,7 @@ public sealed class NumericPositionEntryTests
             Mouse("OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, x + 300, y - 20, 0));
             Assert.AreEqual(1, script.Actions.Count);
             Assert.AreEqual(new FunscriptAction(30000, 80), script.Actions[0]);
-            Assert.IsTrue(timeline.History.CanUndo);
+            Assert.IsTrue(session.CanUndo);
             form.Close();
         });
     }
@@ -222,57 +230,21 @@ public sealed class NumericPositionEntryTests
     }
 
     [TestMethod]
-    public void Insertion_ReplacesWithoutDuplicatesAndPreservesNoOpRedo()
-    {
-        RunSta(() =>
-        {
-            var script = new Funscript();
-            script.AddOrReplace(new FunscriptAction(0, 0));
-            script.AddOrReplace(new FunscriptAction(2000, 100));
-            using var timeline = new TimelineControl();
-            timeline.LoadScript(script);
-            timeline.SetPlayhead(1.2345);
-            var changes = 0;
-            timeline.ScriptChanged += (_, _) => changes++;
-            timeline.InsertPositionAtPlayhead(30);
-            CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 0), new FunscriptAction(1234, 30), new FunscriptAction(2000, 100) }, script.Actions.ToArray());
-            Assert.AreEqual(1, changes);
-            Assert.AreEqual(1.2345, timeline.PlayheadSeconds);
-            timeline.History.MarkSaved();
-            timeline.InsertPositionAtPlayhead(70);
-            Assert.AreEqual(3, script.Actions.Count);
-            Assert.AreEqual(70, script.Actions[1].Pos);
-            Assert.IsTrue(timeline.Undo());
-            Assert.IsFalse(timeline.History.IsDirty);
-            Assert.IsTrue(timeline.History.CanRedo);
-            var beforeNoOp = changes;
-            timeline.InsertPositionAtPlayhead(30);
-            Assert.AreEqual(beforeNoOp, changes);
-            Assert.IsTrue(timeline.History.CanRedo);
-            Assert.IsFalse(timeline.History.IsDirty);
-            Assert.IsTrue(timeline.Redo());
-            Assert.AreEqual(70, script.Actions[1].Pos);
-            Assert.IsTrue(timeline.Undo());
-            timeline.InsertPositionAtPlayhead(90);
-            Assert.IsFalse(timeline.History.CanRedo);
-            Assert.IsTrue(timeline.Undo());
-            Assert.IsTrue(timeline.Undo());
-            Assert.AreEqual(2, script.Actions.Count);
-        });
-    }
-
-    [TestMethod]
     public void Insertion_ValidatesRangeAndClampsPlayheadOnEmptyDocument()
     {
         RunSta(() =>
         {
             var script = new Funscript();
             using var timeline = new TimelineControl();
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
             timeline.LoadScript(script);
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(-1));
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(101));
             Assert.AreEqual(0, script.Actions.Count);
-            Assert.IsFalse(timeline.History.CanUndo);
+            Assert.IsFalse(session.CanUndo);
             timeline.SetPlayhead(-1);
             timeline.InsertPositionAtPlayhead(0);
             Assert.AreEqual(new FunscriptAction(0, 0), script.Actions[0]);
@@ -298,9 +270,7 @@ public sealed class NumericPositionEntryTests
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayhead(12);
             var seeks = 0;
-            var changes = 0;
             timeline.SeekRequested += _ => seeks++;
-            timeline.ScriptChanged += (_, _) => changes++;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             void Mouse(string method, MouseButtons button, int x) =>
                 typeof(TimelineControl).GetMethod(method,
@@ -330,8 +300,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(0, scrollbar.Value);
             Assert.AreEqual(12.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.AreEqual(0, changes);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(2, script.Actions.Count);
             form.Close();
         });
@@ -353,9 +321,7 @@ public sealed class NumericPositionEntryTests
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             var seeks = 0;
-            var changes = 0;
             timeline.SeekRequested += _ => seeks++;
-            timeline.ScriptChanged += (_, _) => changes++;
             var start = new MouseEventArgs(MouseButtons.Left, 1, 500, 30, 0);
             var actionPoint = new MouseEventArgs(
                 MouseButtons.Left, 1, TimelineX(timeline, 0),
@@ -382,8 +348,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(100.0, timeline.PixelsPerSecond);
             Assert.AreEqual(30.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.AreEqual(0, changes);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(2, script.Actions.Count);
             form.Close();
         });
@@ -400,6 +364,10 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(1000, 50));
             script.AddOrReplace(new FunscriptAction(60000, 100));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
             timeline.LoadScript(script);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -421,7 +389,7 @@ public sealed class NumericPositionEntryTests
                 .Invoke(timeline, [new MouseEventArgs(MouseButtons.Left, 1, x + 20, y, 0)]);
 
             Assert.AreEqual(1200, script.Actions[0].At);
-            Assert.IsTrue(timeline.History.CanUndo);
+            Assert.IsTrue(session.CanUndo);
             Assert.AreEqual(0, seeks);
             form.Close();
         });
@@ -498,7 +466,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(100.0, timeline.PixelsPerSecond);
             Assert.AreEqual(0.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(0, script.Actions.Count);
 
             var offscreenAnchorX = timeline.Padding.Left - 80;
@@ -624,7 +591,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(25.0, timeline.PlayheadSeconds);
             Assert.AreEqual(115.0, timeline.PixelsPerSecond, 0.001);
             Assert.AreEqual(0, seeks);
-            Assert.IsFalse(timeline.History.CanUndo);
             CollectionAssert.AreEqual(new[] { new FunscriptAction(1000, 20), new FunscriptAction(30000, 80) }, script.Actions.ToArray());
             form.Close();
         });

@@ -86,7 +86,7 @@ internal sealed class EditorSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(view);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var context = SynchronizationContext.Current ?? _createViewContext()
+        var context = _createViewContext() ?? SynchronizationContext.Current
             ?? throw new InvalidOperationException("The view context factory did not create a synchronization context.");
         var registration = new ViewRegistration(this, view, context);
         _views.Add(registration);

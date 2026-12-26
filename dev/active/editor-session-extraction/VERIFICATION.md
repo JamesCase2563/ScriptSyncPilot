@@ -261,7 +261,21 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 git diff --check
 ```
 
-Result: 9 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed.
+Result: 9 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed. The initial full-suite run found four stale test failures; these were fixed and the final full-suite result is recorded below.
+
+## Full editor suite after test-seam migration - 2026-12-26
+
+Changed view registration to prefer the injected synchronization-context factory, which makes the queued-context test deterministic even when the test runner has its own current context. Migrated the three playback tests from the removed MainForm `_mpv` field to the session-owned `EditorSession.Playback` seam.
+
+Verification commands:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorSessionViewRegistrationTests|FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~SpeedObservation_RoundsStoredValueBeforeSpinnerStep" --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: the formerly failing focused tests passed (7 total); the full editor suite passed all 600 tests, with 0 failed or skipped; `git diff --check` passed.
 
 ## Manual GUI and mpv trial
 

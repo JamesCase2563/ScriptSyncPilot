@@ -30,8 +30,9 @@ public sealed class MpvSessionReplacementTests
     {
         using var form = new EditorForm(new EditorSettings());
         using var session = new MpvSession();
+        var editorSession = GetField<EditorSession>(form, "_session");
         var timeline = (TimelineControl)GetField(form, "_timeline");
-        SetField(form, "_mpv", session);
+        editorSession.Playback = session;
         var pendingType = typeof(EditorForm).GetNestedType("PendingMpvSeek", BindingFlags.NonPublic)!;
         var superseded = Activator.CreateInstance(pendingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null, args: [session, 2.0, 1L], culture: null)!;
@@ -79,7 +80,8 @@ public sealed class MpvSessionReplacementTests
         using var staleSession = new MpvSession();
         using var currentSession = new MpvSession();
         _ = form.Handle;
-        SetField(form, "_mpv", staleSession);
+        var editorSession = GetField<EditorSession>(form, "_session");
+        editorSession.Playback = staleSession;
         SetField(form, "_activePipe", "old-pipe");
 
         var timeline = (TimelineControl)GetField(form, "_timeline");
@@ -95,10 +97,10 @@ public sealed class MpvSessionReplacementTests
         Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
         Invoke(form, "OnMpvSpeedChanged", staleSession, 1.5d);
         Invoke(form, "OnMpvDisconnected", staleSession);
-        SetField(form, "_mpv", currentSession);
+        editorSession.Playback = currentSession;
         PumpUiQueue();
 
-        Assert.AreSame(currentSession, GetField(form, "_mpv"));
+        Assert.AreSame(currentSession, editorSession.Playback);
         Assert.AreEqual(0d, timeline.PlayheadSeconds);
         Assert.AreEqual(originalDuration, timeline.DurationSeconds);
         Assert.AreEqual("Play", playPause.Text);

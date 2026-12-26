@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.Common;
 using ScriptSyncPilot.FunscriptEditor;
+using System.Text.Json;
 
 namespace ScriptSyncPilot.FunscriptEditor.Tests;
 
@@ -85,6 +86,41 @@ public sealed class EditorDocumentWorkflowTests
         Assert.AreEqual("save-as.funscript", savedPath);
         Assert.AreEqual("save-as.funscript", session.DocumentPath);
         Assert.IsFalse(session.IsDirty);
+    }
+
+    [TestMethod]
+    public void WorkflowRoundTripKeepsEmptyDocumentAndUnknownJsonProperties()
+    {
+        const string json = """
+            { "version": "1.0", "metadata": { "title": "preserve" }, "custom": { "enabled": true }, "actions": [] }
+            """;
+        var directory = Path.Combine(Path.GetTempPath(), $"ScriptSyncPilot-document-workflow-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var inputPath = Path.Combine(directory, "input.funscript");
+        var outputPath = Path.Combine(directory, "output.funscript");
+        File.WriteAllText(inputPath, json);
+
+        try
+        {
+            using var application = new EditorApplication();
+            var session = application.CreateSession();
+            Assert.IsTrue(session.OpenDocument(inputPath, DocumentPromptAnswer.DiscardChanges).Succeeded);
+            Assert.AreEqual(0, session.Document.Actions.Count);
+            Assert.IsFalse(session.IsDirty);
+            Assert.IsTrue(session.SaveDocument(outputPath).Succeeded);
+
+            using var saved = JsonDocument.Parse(File.ReadAllText(outputPath));
+            Assert.AreEqual("1.0", saved.RootElement.GetProperty("version").GetString());
+            Assert.AreEqual("preserve", saved.RootElement.GetProperty("metadata").GetProperty("title").GetString());
+            Assert.IsTrue(saved.RootElement.GetProperty("custom").GetProperty("enabled").GetBoolean());
+            Assert.AreEqual(0, saved.RootElement.GetProperty("actions").GetArrayLength());
+            Assert.AreEqual(outputPath, session.DocumentPath);
+            Assert.IsFalse(session.IsDirty);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static Funscript Script(params FunscriptAction[] actions)

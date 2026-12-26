@@ -223,6 +223,20 @@ git diff --check
 
 Result: build passed with 0 warnings and 0 errors; 39 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed. Tests cover KeepEditing admission before load, failed-open preservation, successful open/new reset, and failed/successful save path and checkpoint behavior. A full editor-suite run completed with 593 passed and 4 failed: three playback tests still target the removed `MainForm._mpv` field, and `EditorSessionViewRegistrationTests` failed only in the full run while passing in the targeted run (its injected synchronization context is bypassed when the test runner supplies a current context). These are outside M4.1; playback migration is scheduled for M5.
 
+## M4.3 document compatibility and persistence - 2026-12-26
+
+Kept Common Funscript serialization and staged atomic-save behavior unchanged. Added an end-to-end session workflow test that opens, saves, and reloads an empty document with unknown root metadata intact. Existing Common tests cover empty document variants, lowercase action fields and reload compatibility, unknown root properties, invalid replacement atomicity, and failed staged writes preserving the destination and removing temporary files. The document workflow test verifies that a failed save does not update the selected path or clear dirty state. Reviewed settings paths: pattern insertion/conflict choices still call `EditorSettings.Save` immediately, and MainForm still saves EditorSettings best-effort only after accepted close; no settings timing change was introduced.
+
+Verification commands:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorDocumentWorkflowTests|FullyQualifiedName~UserFilePreservationTests" --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~FunscriptTests" --verbosity minimal
+git diff --check
+```
+
+Result: 4 editor workflow/preservation tests and 15 Common Funscript tests passed, 0 failed or skipped; `git diff --check` passed.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

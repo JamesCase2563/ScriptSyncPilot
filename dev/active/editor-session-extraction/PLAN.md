@@ -51,7 +51,7 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 
 - [x] Move New/Open/Save/Save As admission and state transitions into a focused document workflow using explicit paths and prompt answers. `EditorDocumentWorkflow` handles New/Open prompt cancellation and load/save failures; Save As is Save with the selected path, and chooser cancellation leaves state untouched. See [M4.1 verification](VERIFICATION.md#m41-document-workflow---2026-12-26).
 - [x] Keep dialogs and unsaved-change prompts in MainForm; session owns whether a transition proceeds and the resulting document/path/history state. The workflow rechecks discard answers and commits path/checkpoint only after successful save.
-- [ ] Preserve empty documents, unknown JSON properties, file compatibility, atomic save, failed-save dirty/path preservation, and settings behavior.
+- [x] Preserve empty documents, unknown JSON properties, file compatibility, atomic save, failed-save dirty/path preservation, and settings behavior. Common file-format and staged-save tests pass; document workflow tests verify empty/unknown-property round trips and failed-save state preservation. Existing immediate pattern preference writes and best-effort accepted-close settings persistence remain in place. See [M4.3 verification](VERIFICATION.md#m43-document-compatibility-and-persistence---2026-12-26).
 - [ ] Remove form-owned script/path/dirty decisions and superseded load/save helpers after migration.
 - [ ] Verify cancel/failure/retry behavior and that saving marks only the successfully persisted current document revision.
 

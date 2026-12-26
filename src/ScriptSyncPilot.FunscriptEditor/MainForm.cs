@@ -77,7 +77,7 @@ public sealed class MainForm : Form, IEditorSessionView
     private readonly Button _selectedPointButton = new() { Text = "Selected point", AutoSize = true, Enabled = false };
     private readonly Button _nextPointButton = new() { Text = "Next point", AutoSize = true, Enabled = false };
 
-    private bool IsDirty => _session.IsDirty;
+    private bool IsDirty => _session.State.SelectionHistory.IsDirty;
 
     private PendingMpvSeek? _pendingMpvSeek;
     private long _mpvSeekGeneration;
@@ -202,9 +202,14 @@ public sealed class MainForm : Form, IEditorSessionView
         VisibleChanged += (_, _) => _formRegistration?.SetVisible(Visible);
         _timeline.VisibleChanged += (_, _) => _timelineRegistration?.SetVisible(_timeline.Visible);
         _session.CommandRequested += OnEditorCommandRequested;
-        _timeline.LoadScript(_session.Document);
+        _timeline.RenderState(_session.State);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
-            LoadScriptFrom(_settings.LastScriptPath);
+        {
+            var startupDocument = _session.OpenDocument(_settings.LastScriptPath, DocumentPromptAnswer.DiscardChanges);
+            if (startupDocument.Status == DocumentOperationStatus.Failed)
+                MessageBox.Show(this, startupDocument.Error?.Message ?? "The funscript could not be opened.",
+                    "Could not open funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
         _session.PublishState(documentChanged: true);
 
         FormClosing += (_, e) =>
@@ -217,7 +222,7 @@ public sealed class MainForm : Form, IEditorSessionView
             _settings.SpeedScaleMode = _timeline.SpeedScaleMode;
             _settings.ManualSpeedMinimumPpS = _timeline.ManualSpeedColorRange.Minimum;
             _settings.ManualSpeedMaximumPpS = _timeline.ManualSpeedColorRange.Maximum;
-            if (_session.DocumentPath is not null) _settings.LastScriptPath = _session.DocumentPath;
+            if (_session.State.Document.Path is { } scriptPath) _settings.LastScriptPath = scriptPath;
             _settings.Save();
             if (_wheelFilter is not null) Application.RemoveMessageFilter(_wheelFilter);
             ShutdownPlayback();
@@ -829,40 +834,34 @@ public sealed class MainForm : Form, IEditorSessionView
 
     private void NewScript()
     {
-        if (IsDirty && !ConfirmDiscardChanges()) return;
-        _session.ReplaceDocument(new Funscript(), path: null);
-        _timeline.LoadScript(_session.Document);
+        var answer = GetDocumentPromptAnswer();
+        if (!_session.NewDocument(answer).Succeeded) return;
         _patternDialog?.InvalidatePreview();
         UpdateTitle();
     }
 
     private void OpenScript()
     {
-        if (IsDirty && !ConfirmDiscardChanges()) return;
+        var answer = GetDocumentPromptAnswer();
+        if (IsDirty && answer != DocumentPromptAnswer.DiscardChanges) return;
         using var dlg = new OpenFileDialog { Filter = "Funscript|*.funscript;*.json|All files|*.*" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        LoadScriptFrom(dlg.FileName);
-    }
-
-    private void LoadScriptFrom(string path)
-    {
-        try
+        var result = _session.OpenDocument(dlg.FileName, answer);
+        if (result.Status == DocumentOperationStatus.Failed)
         {
-            _session.ReplaceDocument(Funscript.Load(path), path);
-            _timeline.LoadScript(_session.Document);
-            _patternDialog?.InvalidatePreview();
-            UpdateTitle();
-            Log($"Loaded funscript with {_session.Document.Actions.Count} actions from {path}.");
+            MessageBox.Show(this, result.Error?.Message ?? "The funscript could not be opened.",
+                "Could not open funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(this, ex.Message, "Could not open funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        if (!result.Succeeded) return;
+        _patternDialog?.InvalidatePreview();
+        UpdateTitle();
+        Log($"Loaded funscript with {_session.State.Document.Actions.Count} actions from {dlg.FileName}.");
     }
 
     private void SaveScript(bool forcePickPath)
     {
-        var path = _session.DocumentPath;
+        var path = _session.State.Document.Path;
         if (forcePickPath || path is null)
         {
             using var dlg = new SaveFileDialog { Filter = "Funscript|*.funscript", FileName = path ?? "script.funscript" };
@@ -870,19 +869,22 @@ public sealed class MainForm : Form, IEditorSessionView
             path = dlg.FileName;
         }
 
-        try
+        var result = _session.SaveDocument(path);
+        if (result.Status == DocumentOperationStatus.Failed)
         {
-            _session.Document.Save(path);
-            _session.DocumentPath = path;
-            _session.MarkSaved();
-            UpdateTitle();
-            Log($"Saved {_session.Document.Actions.Count} actions to {path}.");
+            MessageBox.Show(this, result.Error?.Message ?? "The funscript could not be saved.",
+                "Could not save funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(this, ex.Message, "Could not save funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        if (!result.Succeeded) return;
+        UpdateTitle();
+        Log($"Saved {_session.State.Document.Actions.Count} actions to {path}.");
     }
+
+    private DocumentPromptAnswer GetDocumentPromptAnswer() =>
+        !IsDirty || ConfirmDiscardChanges()
+            ? DocumentPromptAnswer.DiscardChanges
+            : DocumentPromptAnswer.KeepEditing;
 
     private void OpenVideo()
     {

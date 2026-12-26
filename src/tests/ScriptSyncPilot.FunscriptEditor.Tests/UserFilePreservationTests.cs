@@ -18,7 +18,6 @@ public sealed class UserFilePreservationTests
         var path = Path.Combine(Path.GetTempPath(), $"ScriptSyncPilot-cancel-{Guid.NewGuid():N}.funscript");
         File.WriteAllText(path, originalJson);
         var originalBytes = File.ReadAllBytes(path);
-        var script = Funscript.Load(path);
         var confirmationCount = 0;
         using var form = new MainForm(new EditorSettings(), () =>
         {
@@ -30,7 +29,8 @@ public sealed class UserFilePreservationTests
         {
             var timeline = GetField<TimelineControl>(form, "_timeline");
             var session = GetField<EditorSession>(form, "_session");
-            session.ReplaceDocument(script, path);
+            Assert.IsTrue(session.OpenDocument(path, DocumentPromptAnswer.DiscardChanges).Succeeded);
+            var script = session.Document;
             timeline.LoadScript(script);
             Assert.IsTrue(session.Dispatch(new ReplaceTimelineActionsCommand(
                 [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], session.DocumentRevision)));

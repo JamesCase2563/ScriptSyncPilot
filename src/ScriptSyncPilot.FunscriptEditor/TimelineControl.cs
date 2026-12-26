@@ -31,7 +31,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private readonly HScrollBar _scrollBar = new() { Height = 17 };
 
-    private Funscript _script = new();
+    private IReadOnlyList<FunscriptAction> _actions = Array.Empty<FunscriptAction>();
     private EditorDocumentState? _publishedDocument;
     private long _publishedStateRevision = -1;
     private GeneratedPattern? _patternPreview;
@@ -99,7 +99,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
     public bool CanNavigateToNextAction => FindNextActionIndex() >= 0;
 
     [System.ComponentModel.Browsable(false)]
-    public bool CanNavigateToSelectedAction => _selectedIndex is { } index && index >= 0 && index < _script.Actions.Count;
+    public bool CanNavigateToSelectedAction => _selectedIndex is { } index && index >= 0 && index < DisplayActions.Count;
 
     [System.ComponentModel.Browsable(false)]
     public double PlayheadSeconds => _playheadSeconds;
@@ -115,7 +115,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private long CurrentDocumentRevision => _getDocumentRevision?.Invoke() ?? _publishedDocument?.Revision ?? 0;
     private IReadOnlyList<FunscriptAction> DisplayActions =>
-        _dragPreviewActions ?? _publishedDocument?.Actions ?? _script.Actions;
+        _dragPreviewActions ?? _actions;
 
     private bool DispatchEdit(EditorDocumentCommand command) => _dispatchCommand?.Invoke(command) ?? false;
 
@@ -126,6 +126,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         if (_dragBefore is not null && state.Document.Revision != _dragDocumentRevision) CancelDrag();
         _publishedStateRevision = state.Revision;
         _publishedDocument = state.Document;
+        _actions = state.Document.Actions;
         if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
         UpdateMovementReadout();
         Invalidate();
@@ -209,7 +210,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         PanEnd(setFollowAnchor: false);
         _movementReadout = null;
         MovementReadoutChanged?.Invoke(null);
-        _script = script;
+        _actions = script.Actions;
         FitSpeedColorScaleToCurrentScript();
         _selectedIndex = null;
         _draggingIndex = null;
@@ -237,7 +238,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     public void FitSpeedColorScaleToCurrentScript()
     {
-        _fittedSpeedColorRange = SegmentSpeedScaleCalculator.FitToScript(_script.Actions);
+        _fittedSpeedColorRange = SegmentSpeedScaleCalculator.FitToScript(DisplayActions);
         SpeedColorScaleChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
@@ -357,23 +358,24 @@ public sealed class TimelineControl : Control, IEditorSessionView
     public bool NavigateToPreviousAction()
     {
         var index = FindPreviousActionIndex();
-        return index >= 0 && NavigateToAction(_script.Actions[index]);
+        return index >= 0 && NavigateToAction(DisplayActions[index]);
     }
 
     /// <summary>Moves to the closest action strictly after the playhead and requests a seek.</summary>
     public bool NavigateToNextAction()
     {
         var index = FindNextActionIndex();
-        return index >= 0 && NavigateToAction(_script.Actions[index]);
+        return index >= 0 && NavigateToAction(DisplayActions[index]);
     }
 
     /// <summary>Moves to the selected action and requests a seek, or returns false when none is selected.</summary>
     public bool NavigateToSelectedAction()
     {
-        if (_selectedIndex is not { } index || index < 0 || index >= _script.Actions.Count)
+        var actions = DisplayActions;
+        if (_selectedIndex is not { } index || index < 0 || index >= actions.Count)
             return false;
 
-        return NavigateToAction(_script.Actions[index]);
+        return NavigateToAction(actions[index]);
     }
 
     private bool NavigateToAction(FunscriptAction action)
@@ -386,7 +388,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private int FindPreviousActionIndex()
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var referenceSeconds = GetNavigationReferenceSeconds();
         var low = 0;
         var high = actions.Count;
@@ -401,7 +403,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private int FindNextActionIndex()
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var referenceSeconds = GetNavigationReferenceSeconds();
         var low = 0;
         var high = actions.Count;
@@ -416,8 +418,9 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private double GetNavigationReferenceSeconds()
     {
-        var alignedIndex = FindPlayheadAlignedActionIndex(_script.Actions, _playheadSeconds);
-        return alignedIndex >= 0 ? _script.Actions[alignedIndex].At / 1000.0 : _playheadSeconds;
+        var actions = DisplayActions;
+        var alignedIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);
+        return alignedIndex >= 0 ? actions[alignedIndex].At / 1000.0 : _playheadSeconds;
     }
 
     private int FindPlayheadAlignedActionIndex(IReadOnlyList<FunscriptAction> actions, double playheadSeconds)
@@ -893,7 +896,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
             FinishDrag();
             SelectAction(index);
             _draggingIndex = index;
-            _dragBefore = _script.Actions.ToArray();
+            _dragBefore = DisplayActions.ToArray();
             _dragPreviewActions = _dragBefore.ToList();
             _selectionBeforeDrag = index;
             _dragSourceAt = _dragBefore[index].At;
@@ -943,7 +946,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
         if (_draggingIndex is { } index)
         {
-            var actions = _dragPreviewActions ?? _script.Actions;
+            var actions = DisplayActions;
             var minAt = index > 0 ? actions[index - 1].At + 1 : 0;
             var maxAt = index < actions.Count - 1 ? actions[index + 1].At - 1 : (int)(DurationSeconds * 1000);
             var at = Math.Clamp((int)Math.Round(XToTime(e.X) * 1000), Math.Min(minAt, maxAt), Math.Max(minAt, maxAt));
@@ -1200,7 +1203,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         {
             _dispatchCommand(new InsertTimelineActionCommand(at, position, SelectResult: true, CurrentDocumentRevision));
         }
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         for (var i = 0; i < actions.Count; i++)
         {
             if (actions[i].At != at) continue;
@@ -1266,7 +1269,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
             || location.Y < TrackTop || location.Y > TrackBottom)
             return null;
 
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var left = location.X - SegmentHoverRadius;
         var right = location.X + SegmentHoverRadius;
         var firstAction = FindFirstActionAtOrAfterX(actions, left);

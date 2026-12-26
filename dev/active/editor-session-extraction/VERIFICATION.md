@@ -209,6 +209,20 @@ git diff --check
 
 Result: 22 editor tests and 49 Common tests passed, 0 failed or skipped; `git diff --check` passed.
 
+## M4.1 document workflow - 2026-12-26
+
+Added `EditorDocumentWorkflow` with explicit New/Open/Save paths and discard answers plus completed/cancelled/failed results. MainForm continues to collect chooser paths and prompt answers; the session workflow enforces dirty replacement admission, loads candidates before replacing the current document, and updates path plus saved checkpoint only after persistence succeeds. Save As uses the same Save operation with the chooser's explicit path. New/Open replacement and Save path changes publish session state; TimelineControl now reads the immutable published action snapshot rather than retaining a mutable Funscript reference. Recorded the M4 decisions in DESIGN.md: preserve prompt/cancel/failure behavior, keep dialogs in MainForm, keep dirty state as data, retain immediate pattern preference writes, and retain best-effort close-time EditorSettings persistence.
+
+Verification commands:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorDocumentWorkflowTests|FullyQualifiedName~UserFilePreservationTests|FullyQualifiedName~EditorEditingWorkflowTests|FullyQualifiedName~NumericPositionEntryTests|FullyQualifiedName~TimelineNavigationTests|FullyQualifiedName~EditorSessionViewRegistrationTests" --verbosity minimal
+git diff --check
+```
+
+Result: build passed with 0 warnings and 0 errors; 39 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed. Tests cover KeepEditing admission before load, failed-open preservation, successful open/new reset, and failed/successful save path and checkpoint behavior. A full editor-suite run completed with 593 passed and 4 failed: three playback tests still target the removed `MainForm._mpv` field, and `EditorSessionViewRegistrationTests` failed only in the full run while passing in the targeted run (its injected synchronization context is bypassed when the test runner supplies a current context). These are outside M4.1; playback migration is scheduled for M5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

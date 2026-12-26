@@ -10,6 +10,8 @@ internal sealed class EditorApplication : IDisposable
     private readonly Func<ActionHistory> _createHistory;
     private readonly Func<MpvSession> _createPlayback;
     private readonly Func<SynchronizationContext> _createViewContext;
+    private readonly Func<string, Funscript>? _loadDocument;
+    private readonly Action<Funscript, string>? _saveDocument;
     private EditorSession? _session;
     private bool _disposed;
 
@@ -17,12 +19,16 @@ internal sealed class EditorApplication : IDisposable
         Func<Funscript>? createDocument = null,
         Func<ActionHistory>? createHistory = null,
         Func<MpvSession>? createPlayback = null,
-        Func<SynchronizationContext>? createViewContext = null)
+        Func<SynchronizationContext>? createViewContext = null,
+        Func<string, Funscript>? loadDocument = null,
+        Action<Funscript, string>? saveDocument = null)
     {
         _createDocument = createDocument ?? (() => new Funscript());
         _createHistory = createHistory ?? (() => new ActionHistory());
         _createPlayback = createPlayback ?? (() => new MpvSession());
         _createViewContext = createViewContext ?? (() => SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext());
+        _loadDocument = loadDocument;
+        _saveDocument = saveDocument;
     }
 
     public EditorSession CreateSession()
@@ -31,7 +37,8 @@ internal sealed class EditorApplication : IDisposable
         if (_session is not null)
             throw new InvalidOperationException("The editor application already has a session.");
 
-        _session = new EditorSession(_createDocument(), _createHistory(), _createPlayback, _createViewContext);
+        _session = new EditorSession(_createDocument(), _createHistory(), _createPlayback, _createViewContext,
+            _loadDocument, _saveDocument);
         return _session;
     }
 
@@ -59,6 +66,7 @@ internal sealed class EditorSession : IDisposable
     private string? _publishedDocumentPath;
     private Funscript _document;
     private EditorEditingWorkflow _editing;
+    private readonly EditorDocumentWorkflow _documents;
 
     private readonly List<ViewRegistration> _views = [];
     internal event Action<EditorCommand>? CommandRequested;
@@ -144,25 +152,27 @@ internal sealed class EditorSession : IDisposable
     }
 
     internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback,
-        Func<SynchronizationContext> createViewContext)
+        Func<SynchronizationContext> createViewContext, Func<string, Funscript>? loadDocument,
+        Action<Funscript, string>? saveDocument)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
         History = history ?? throw new ArgumentNullException(nameof(history));
         _createPlayback = createPlayback ?? throw new ArgumentNullException(nameof(createPlayback));
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
         _editing = new EditorEditingWorkflow(_document, History);
+        _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
     }
 
     internal Funscript Document
     {
         get => _document;
-        set
+        private set
         {
             _document = value ?? throw new ArgumentNullException(nameof(value));
             _editing = new EditorEditingWorkflow(_document, History);
         }
     }
-    internal string? DocumentPath { get; set; }
+    internal string? DocumentPath { get; private set; }
     internal ActionHistory History { get; }
     internal MpvSession? Playback { get; set; }
     internal int? SelectedActionIndex => _editing.SelectedActionIndex;
@@ -171,7 +181,7 @@ internal sealed class EditorSession : IDisposable
     internal bool CanUndo => History.CanUndo;
     internal bool CanRedo => History.CanRedo;
 
-    internal void ReplaceDocument(Funscript document, string? path)
+    private void ReplaceDocument(Funscript document, string? path)
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
         DocumentPath = path;
@@ -181,6 +191,28 @@ internal sealed class EditorSession : IDisposable
 
     internal void MarkSaved()
     {
+        History.MarkSaved();
+        PublishState();
+    }
+
+    internal DocumentOperationResult NewDocument(DocumentPromptAnswer answer) => _documents.New(answer);
+
+    internal DocumentOperationResult OpenDocument(string path, DocumentPromptAnswer answer) => _documents.Open(path, answer);
+
+    internal DocumentOperationResult SaveDocument(string path) => _documents.Save(path);
+
+    private EditorDocumentWorkflow CreateDocumentWorkflow(Func<string, Funscript>? loadDocument,
+        Action<Funscript, string>? saveDocument) => new(
+        () => Document,
+        () => IsDirty,
+        ReplaceDocument,
+        MarkSavedAtPath,
+        loadDocument,
+        saveDocument);
+
+    private void MarkSavedAtPath(string path)
+    {
+        DocumentPath = path;
         History.MarkSaved();
         PublishState();
     }

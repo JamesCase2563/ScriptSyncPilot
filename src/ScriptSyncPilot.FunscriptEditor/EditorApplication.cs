@@ -58,6 +58,7 @@ internal sealed class EditorSession : IDisposable
 {
     private readonly Func<MpvSession> _createPlayback;
     private readonly Func<SynchronizationContext> _createViewContext;
+    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
     private bool _disposed;
     private long _revision;
     private long _documentRevision;
@@ -74,6 +75,9 @@ internal sealed class EditorSession : IDisposable
 
     private readonly List<ViewRegistration> _views = [];
     internal event Action<EditorCommand>? CommandRequested;
+    internal event Action<MpvSession>? PlaybackAttached;
+    internal event Action<MpvSession>? PlaybackDisconnected;
+    internal event Action<string>? PlaybackFailed;
 
     private sealed class ViewRegistration(EditorSession owner, IEditorSessionView view, SynchronizationContext context) : IEditorViewRegistration
     {
@@ -104,11 +108,13 @@ internal sealed class EditorSession : IDisposable
         if (_disposed) return false;
         if (command is EditorDocumentCommand documentCommand && documentCommand.DocumentRevision != _documentRevision) return false;
         if (command is EditorPlaybackCommand playbackCommand
-            && (Playback is null || playbackCommand.PlaybackGeneration != _playbackGeneration)) return false;
+            && (playbackCommand.PlaybackGeneration != _playbackGeneration
+                || (_playbackWorkflow.IsTransitioning && playbackCommand is (LaunchPlaybackCommand or AttachPlaybackCommand))
+                || (Playback is null && playbackCommand is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand and not KeypadInputCommand))) return false;
 
         switch (command)
         {
-            case SeekPlaybackCommand or TogglePlaybackCommand or StepPlaybackCommand or SetPlaybackSpeedCommand:
+            case EditorPlaybackCommand playback when playback is not KeypadInputCommand:
                 _playbackWorkflow.Execute((EditorPlaybackCommand)command);
                 return true;
             case SelectTimelineActionCommand select:
@@ -169,6 +175,9 @@ internal sealed class EditorSession : IDisposable
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
         _playbackWorkflow = new EditorPlaybackWorkflow(createPlayback, playbackProcessHost ?? new SystemPlaybackProcessHost());
         _playbackWorkflow.StateChanged += OnPlaybackWorkflowStateChanged;
+        _playbackWorkflow.Attached += session => PostToOwnerThread(() => PlaybackAttached?.Invoke(session));
+        _playbackWorkflow.Disconnected += session => PostToOwnerThread(() => PlaybackDisconnected?.Invoke(session));
+        _playbackWorkflow.Failed += message => PostToOwnerThread(() => PlaybackFailed?.Invoke(message));
         _editing = new EditorEditingWorkflow(_document, History);
         _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
     }
@@ -190,12 +199,8 @@ internal sealed class EditorSession : IDisposable
         set => _playbackWorkflow.AdoptSessionForCompatibility(value);
     }
     internal EditorPlaybackWorkflow PlaybackWorkflow => _playbackWorkflow;
-    internal CancellationToken PlaybackLifetimeToken => _playbackWorkflow.LifetimeToken;
-    internal Task LaunchPlaybackAsync(string executable, string videoPath, string pipe) =>
-        _playbackWorkflow.LaunchAsync(executable, videoPath, pipe);
-    internal Task AttachPlaybackAsync(string pipe) => _playbackWorkflow.AttachAsync(pipe);
-    internal void DetachPlayback() => _playbackWorkflow.Detach();
-    internal void ShutdownPlayback() => _playbackWorkflow.Shutdown();
+    internal bool IsCurrentPlayback(MpvSession session) => ReferenceEquals(_playbackWorkflow.Session, session);
+    internal void ShutdownPlayback() => Dispatch(new StopPlaybackCommand(_playbackGeneration));
     internal int? SelectedActionIndex => _editing.SelectedActionIndex;
     internal long DocumentRevision => _documentRevision;
     internal bool IsDirty => History.IsDirty;
@@ -204,7 +209,27 @@ internal sealed class EditorSession : IDisposable
 
     private void OnPlaybackWorkflowStateChanged()
     {
-        if (!_disposed) PublishState();
+        PostToOwnerThread(() => PublishState());
+    }
+
+    private void PostToOwnerThread(Action callback)
+    {
+        if (_disposed) return;
+        if (Environment.CurrentManagedThreadId == _ownerThreadId)
+        {
+            callback();
+            return;
+        }
+        var registration = _views.FirstOrDefault(view => view.Active && view.Visible);
+        if (registration is null)
+        {
+            callback();
+            return;
+        }
+        registration?.Context.Post(_ =>
+        {
+            if (!_disposed) callback();
+        }, null);
     }
 
     private void ReplaceDocument(Funscript document, string? path)
@@ -271,10 +296,10 @@ internal sealed class EditorSession : IDisposable
         var selectionHistory = new EditorSelectionHistoryState(
             _editing.SelectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
         _playbackGeneration = _playbackWorkflow.Generation;
-        var playback = Playback is { } mpv
-            ? new EditorPlaybackState(_playbackGeneration, true, mpv.IsPaused, mpv.PositionSeconds,
-                mpv.DurationSeconds, mpv.FrameRate, mpv.Speed)
-            : new EditorPlaybackState(_playbackGeneration, false, true, 0, 0, null, null);
+        var playback = new EditorPlaybackState(_playbackGeneration, _playbackWorkflow.IsConnected,
+            _playbackWorkflow.IsPaused, _playbackWorkflow.PositionSeconds, _playbackWorkflow.DurationSeconds,
+            _playbackWorkflow.FrameRate, _playbackWorkflow.Speed, _playbackWorkflow.ActivePipe,
+            _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning);
         var commands = new EditorCommandAvailabilityState(
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
@@ -333,6 +358,9 @@ internal sealed class EditorSession : IDisposable
         foreach (var registration in _views.ToArray()) RemoveView(registration);
         _views.Clear();
         CommandRequested = null;
+        PlaybackAttached = null;
+        PlaybackDisconnected = null;
+        PlaybackFailed = null;
     }
 }
 
@@ -362,6 +390,13 @@ internal sealed record TogglePlaybackCommand(long PlaybackGeneration) : EditorPl
 internal sealed record KeypadInputCommand(Keys Key, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record StepPlaybackCommand(double Seconds, bool FrameStep, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record SetPlaybackSpeedCommand(double Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record SetPlaybackDirectionCommand(bool Forward, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record QueueKeyboardSpeedCommand(decimal Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record SetDirectionAndQueueSpeedCommand(bool Forward, decimal Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record LaunchPlaybackCommand(string Executable, string VideoPath, string Pipe, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record AttachPlaybackCommand(string Pipe, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record DetachPlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record StopPlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record NavigateTimelineCommand(TimelineNavigationDirection Direction) : EditorCommand;
 internal enum TimelineNavigationDirection { Previous, Selected, Next }
 
@@ -391,7 +426,10 @@ internal sealed record EditorPlaybackState(
     double PositionSeconds,
     double DurationSeconds,
     double? FrameRate,
-    double? Speed);
+    double? Speed,
+    string? Endpoint,
+    decimal? PendingKeyboardSpeed,
+    bool IsTransitioning);
 
 internal sealed record EditorCommandAvailabilityState(
     bool CanSave,

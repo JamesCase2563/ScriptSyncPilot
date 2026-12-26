@@ -291,6 +291,19 @@ git diff --check
 
 Result: editor and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Migrated seek ownership tests to exercise the workflow boundary. Tests were not executed here; playback workflow verification and a real mpv integration trial remain for M5.5.
 
+## M5.2 playback commands and published observations - 2026-12-26
+
+MainForm now sends generation-checked commands for launch, attach/detach, stop, play/pause, absolute/relative/frame seek, speed, direction, and queued keyboard speed. Keyboard shortcut and keypad mapping stays in the views. EditorSession publishes connection, pause, position, duration, frame rate, speed, endpoint, pending speed, and transition state. TimelineControl renders playhead/duration/frame rate from the snapshot; MainForm renders transport controls and playback readouts from the same snapshot. Mpv observations are captured by the playback workflow and session-delivered on the registered view context; obsolete form-side Mpv rendering callbacks were removed.
+
+Verification command:
+
+```powershell
+dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: editor, HandySync dependency, and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed. Full behavioral tests and manual mpv checks remain for M5.5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

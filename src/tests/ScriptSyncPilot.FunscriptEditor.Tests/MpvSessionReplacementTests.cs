@@ -71,31 +71,31 @@ public sealed class MpvSessionReplacementTests
         using var currentSession = new MpvSession();
         _ = form.Handle;
         var editorSession = GetField<EditorSession>(form, "_session");
+        Observe(staleSession, "time-pos", "42");
+        Observe(staleSession, "pause", "false");
+        Observe(staleSession, "duration", "120");
+        Observe(staleSession, "speed", "1.5");
         editorSession.Playback = staleSession;
-        SetField(form, "_activePipe", "old-pipe");
+        var staleSnapshot = editorSession.State;
 
         var timeline = (TimelineControl)GetField(form, "_timeline");
         var playPause = (Button)GetField(form, "_playPauseButton");
         var time = (Label)GetField(form, "_timeLabel");
         var speed = (Label)GetField(form, "_speedLabel");
-        var originalDuration = timeline.DurationSeconds;
-        var originalTime = time.Text;
-        var originalSpeed = speed.Text;
-
-        Invoke(form, "OnMpvPositionChanged", staleSession, 42d);
-        Invoke(form, "OnMpvPauseChanged", staleSession, false);
-        Invoke(form, "OnMpvDurationChanged", staleSession, 120d);
-        Invoke(form, "OnMpvSpeedChanged", staleSession, 1.5d);
-        Invoke(form, "OnPlaybackDisconnected", staleSession);
         editorSession.Playback = currentSession;
+        PumpUiQueue();
+        var currentDuration = timeline.DurationSeconds;
+        var currentTime = time.Text;
+        var currentSpeed = speed.Text;
+        Invoke(form, "RenderState", staleSnapshot);
         PumpUiQueue();
 
         Assert.AreSame(currentSession, editorSession.Playback);
         Assert.AreEqual(0d, timeline.PlayheadSeconds);
-        Assert.AreEqual(originalDuration, timeline.DurationSeconds);
+        Assert.AreEqual(currentDuration, timeline.DurationSeconds);
         Assert.AreEqual("Play", playPause.Text);
-        Assert.AreEqual(originalTime, time.Text);
-        Assert.AreEqual(originalSpeed, speed.Text);
+        Assert.AreEqual(currentTime, time.Text);
+        Assert.AreEqual(currentSpeed, speed.Text);
     }
 
     [STATestMethod]
@@ -148,6 +148,10 @@ public sealed class MpvSessionReplacementTests
 
     private static void Invoke(object target, string method, params object[] arguments) =>
         target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
+
+    private static void Observe(MpvSession session, string property, string value) =>
+        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(session,
+            new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
 
     private static Task InvokeTask(object target, string method, params object[] arguments) =>
         (Task)target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments)!;

@@ -128,6 +128,17 @@ public sealed class TimelineControl : Control, IEditorSessionView
         _publishedDocument = state.Document;
         _actions = state.Document.Actions;
         if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
+        if (state.Playback.IsConnected)
+        {
+            UpdateDuration(state.Playback.DurationSeconds);
+            VideoFrameRate = state.Playback.FrameRate;
+            SetPlayhead(state.Playback.PositionSeconds, followPlayback: !state.Playback.IsPaused);
+        }
+        else
+        {
+            UpdateDuration(0);
+            VideoFrameRate = null;
+        }
         UpdateMovementReadout();
         Invalidate();
     }

@@ -194,12 +194,11 @@ public sealed class PlaybackSpeedCommandTests
         try
         {
             _ = form.Handle;
+            Observe(session, "speed", "1.234");
             editorSession.Playback = session;
-            typeof(MainForm).GetMethod("OnMpvSpeedChanged", privateInstance)!.Invoke(form, new object[] { session, 1.234 });
             Application.DoEvents();
 
             Assert.AreEqual(1.23m, speedInput.Value);
-            editorSession.Playback = null;
             speedInput.UpButton();
             Assert.AreEqual(1.28m, speedInput.Value);
         }

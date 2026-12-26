@@ -19,6 +19,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private string? _activePipe;
     private string? _ownedPipe;
     private object? _ownedProcess;
+    private double _displayPositionSeconds;
+    private long _displayPositionGeneration;
+    private double? _observedFrameRate;
     private long _generation;
     private long _seekGeneration;
     private PendingSeek? _pendingSeek;
@@ -26,6 +29,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private MpvSession? _pendingKeyboardSpeedSession;
     private bool _keyboardSpeedWriteActive;
     private long _keyboardSpeedGeneration;
+    private bool _isTransitioning;
     private bool _disposed;
 
     public EditorPlaybackWorkflow(Func<MpvSession> createSession, IPlaybackProcessHost processHost)
@@ -39,18 +43,26 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public event Action<MpvSession>? Disconnected;
     public event Action<string>? Failed;
     public event Action? StateChanged;
-    public event Action<MpvSession, double>? PositionConfirmed;
     public MpvSession? Session => _session;
     public string? ActivePipe => _activePipe;
     public long Generation => _generation;
     public CancellationToken LifetimeToken => _lifetime.Token;
     public decimal? PendingKeyboardSpeed => _pendingKeyboardSpeed;
+    public bool IsConnected => _session is not null;
+    public bool IsTransitioning => _isTransitioning;
+    public bool IsPaused => _session?.IsPaused ?? true;
+    public double PositionSeconds => _session is null || _displayPositionGeneration != _generation ? 0 : _displayPositionSeconds;
+    public double DurationSeconds => _session?.DurationSeconds ?? 0;
+    public double? FrameRate => _session is null ? null : _observedFrameRate ?? _session.FrameRate;
+    public double? Speed => _session?.Speed;
 
     public void AdoptSessionForCompatibility(MpvSession? session)
     {
         ShutdownCore(terminateOwned: false);
         _lifetime = new CancellationTokenSource();
         _session = session;
+        _displayPositionSeconds = session?.PositionSeconds ?? 0;
+        _displayPositionGeneration = _generation;
         if (session is not null) Attached?.Invoke(session);
         StateChanged?.Invoke();
     }
@@ -61,6 +73,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(videoPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(pipe);
         await _transitionGate.WaitAsync();
+        _isTransitioning = true;
+        StateChanged?.Invoke();
         try
         {
             ShutdownCore(terminateOwned: true);
@@ -78,13 +92,20 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
             await AttachCoreAsync(pipe);
         }
-        finally { _transitionGate.Release(); }
+        finally
+        {
+            _isTransitioning = false;
+            StateChanged?.Invoke();
+            _transitionGate.Release();
+        }
     }
 
     public async Task AttachAsync(string pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
         await _transitionGate.WaitAsync();
+        _isTransitioning = true;
+        StateChanged?.Invoke();
         try
         {
             var preserveOwned = _ownedProcess is not null && _processHost.IsRunning(_ownedProcess)
@@ -92,7 +113,12 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             ShutdownCore(terminateOwned: !preserveOwned);
             await AttachCoreAsync(pipe);
         }
-        finally { _transitionGate.Release(); }
+        finally
+        {
+            _isTransitioning = false;
+            StateChanged?.Invoke();
+            _transitionGate.Release();
+        }
     }
 
     public void Detach() => ShutdownCore(terminateOwned: false);
@@ -119,8 +145,42 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             }
             _session = session;
             _activePipe = pipe;
+            _displayPositionSeconds = session.PositionSeconds;
+            _displayPositionGeneration = generation;
+            _observedFrameRate = session.FrameRate;
+            session.PositionChanged += seconds =>
+            {
+                if (!IsCurrent(session, generation) || _pendingSeek is not null) return;
+                _displayPositionSeconds = seconds;
+                StateChanged?.Invoke();
+            };
+            session.PauseChanged += paused =>
+            {
+                if (!IsCurrent(session, generation)) return;
+                if (!paused)
+                {
+                    _pendingSeek = null;
+                    _displayPositionSeconds = session.PositionSeconds;
+                }
+                StateChanged?.Invoke();
+            };
+            session.DurationChanged += _ => { if (IsCurrent(session, generation)) StateChanged?.Invoke(); };
+            session.FrameRateChanged += frameRate =>
+            {
+                if (!IsCurrent(session, generation)) return;
+                _observedFrameRate = frameRate;
+                StateChanged?.Invoke();
+            };
+            session.SpeedChanged += speed =>
+            {
+                if (!IsCurrent(session, generation)) return;
+                if (_pendingKeyboardSpeed is { } pending && Math.Abs((double)pending - speed) < 0.0001)
+                    ClearKeyboardSpeed();
+                StateChanged?.Invoke();
+            };
             Attached?.Invoke(session);
             StateChanged?.Invoke();
+            _ = RefreshFrameRateAsync(session, generation, lifetime.Token);
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or ArgumentException)
         {
@@ -143,6 +203,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         var previous = _session;
         _session = null;
         _activePipe = null;
+        _displayPositionSeconds = 0;
+        _displayPositionGeneration = _generation;
+        _observedFrameRate = null;
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         _lifetime.Dispose();
         previous?.Dispose();
@@ -160,7 +223,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public bool ShouldApplyPosition(MpvSession session)
     {
         if (_pendingSeek is not { } pending || !ReferenceEquals(pending.Session, session)) return true;
-        if (!session.IsPaused) { _pendingSeek = null; return true; }
+        if (!session.IsPaused) { _pendingSeek = null; _displayPositionSeconds = session.PositionSeconds; return true; }
         return false;
     }
 
@@ -185,7 +248,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                     if (IsPositionNearSeekTarget(pending.TargetSeconds, actual, pending.Session.FrameRate))
                     {
                         _pendingSeek = null;
-                        PositionConfirmed?.Invoke(pending.Session, actual);
+                        _displayPositionSeconds = actual;
+                        StateChanged?.Invoke();
                         return;
                     }
                 }
@@ -203,18 +267,22 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                         ? $"mpv did not confirm the requested point at {pending.TargetSeconds:0.000} s (last reported {actual:0.000} s); resuming position updates."
                         : "Could not verify the paused mpv seek; resuming position updates.");
                     _pendingSeek = null;
+                    _displayPositionSeconds = pending.TargetSeconds;
+                    StateChanged?.Invoke();
                     return;
                 }
                 await Task.Delay(PendingSeekRetryDelayMs, token);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or TimeoutException)
         {
             if (IsCurrent(pending))
             {
                 Failed?.Invoke($"Could not verify the paused mpv seek: {ex.Message}");
                 _pendingSeek = null;
+                _displayPositionSeconds = pending.TargetSeconds;
+                StateChanged?.Invoke();
             }
         }
     }
@@ -230,7 +298,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             var actual = await session.GetPositionAsync(timeout.Token);
             if (!token.IsCancellationRequested && generation == _seekGeneration
                 && ReferenceEquals(_session, session) && session.IsPaused)
-                PositionConfirmed?.Invoke(session, actual);
+            {
+                _displayPositionSeconds = actual;
+                StateChanged?.Invoke();
+            }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
@@ -245,6 +316,11 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         var generation = ++_seekGeneration;
         var pending = session.IsPaused ? new PendingSeek(session, targetSeconds, generation) : null;
         _pendingSeek = pending;
+        if (pending is not null)
+        {
+            _displayPositionSeconds = targetSeconds;
+            StateChanged?.Invoke();
+        }
         return pending;
     }
 
@@ -262,6 +338,21 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     internal sealed record PendingSeek(MpvSession Session, double TargetSeconds, long Generation);
 
+    private async Task RefreshFrameRateAsync(MpvSession session, long generation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var frameRate = await session.GetFrameRateAsync(cancellationToken);
+            if (!IsCurrent(session, generation)) return;
+            _observedFrameRate = frameRate;
+            StateChanged?.Invoke();
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The initial query is best effort; ongoing observations remain authoritative.
+        }
+    }
+
     public async Task SeekAsync(double seconds)
     {
         var session = _session;
@@ -278,7 +369,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             if (pending is not null && IsCurrent(pending))
             {
                 _pendingSeek = null;
-                PositionConfirmed?.Invoke(session, session.PositionSeconds);
+                _displayPositionSeconds = session.PositionSeconds;
+                StateChanged?.Invoke();
             }
             if (generation == _seekGeneration && ReferenceEquals(_session, session))
                 Failed?.Invoke($"Seek failed: {ex.Message}");
@@ -305,7 +397,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public async Task SetSpeedAsync(double speed)
     {
         var session = _session;
-        if (session is not null) await session.SetSpeedAsync(speed, _lifetime.Token);
+        if (session is null) return;
+        ClearKeyboardSpeed();
+        StateChanged?.Invoke();
+        await WriteSpeedAsync(session, speed);
     }
 
     public Task QueueKeyboardSpeedAsync(decimal target)
@@ -314,6 +409,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (session is null) return Task.CompletedTask;
         _pendingKeyboardSpeed = target;
         _pendingKeyboardSpeedSession = session;
+        StateChanged?.Invoke();
         if (_keyboardSpeedWriteActive) return Task.CompletedTask;
         _keyboardSpeedWriteActive = true;
         return DrainKeyboardSpeedAsync(session, _keyboardSpeedGeneration);
@@ -337,7 +433,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 var target = _pendingKeyboardSpeed;
                 if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session) || target == sent) break;
                 sent = target;
-                await SetSpeedAsync((double)target.Value);
+                await WriteSpeedAsync(session, (double)target.Value);
                 if (_pendingKeyboardSpeed == sent) break;
             }
         }
@@ -349,6 +445,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (generation == _keyboardSpeedGeneration) _keyboardSpeedWriteActive = false;
     }
 
+    private Task WriteSpeedAsync(MpvSession session, double speed) =>
+        session.SetSpeedAsync(speed, _lifetime.Token);
+
     public async Task SetDirectionAsync(bool forward)
     {
         var session = _session;
@@ -357,7 +456,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public void Execute(EditorPlaybackCommand command)
     {
-        if (_disposed || command.PlaybackGeneration != _generation || _session is null) return;
+        if (_disposed || command.PlaybackGeneration != _generation
+            || (_session is null && command is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand)) return;
         _ = ExecuteCoreAsync(command);
     }
 
@@ -371,6 +471,16 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 case TogglePlaybackCommand: await TogglePauseAsync(); break;
                 case StepPlaybackCommand step: await StepAsync(step.Seconds, step.FrameStep); break;
                 case SetPlaybackSpeedCommand speed: await SetSpeedAsync(speed.Speed); break;
+                case SetPlaybackDirectionCommand direction: await SetDirectionAsync(direction.Forward); break;
+                case QueueKeyboardSpeedCommand speed: await QueueKeyboardSpeedAsync(speed.Speed); break;
+                case SetDirectionAndQueueSpeedCommand combined:
+                    await SetDirectionAsync(combined.Forward);
+                    await QueueKeyboardSpeedAsync(combined.Speed);
+                    break;
+                case LaunchPlaybackCommand launch: await LaunchAsync(launch.Executable, launch.VideoPath, launch.Pipe); break;
+                case AttachPlaybackCommand attach: await AttachAsync(attach.Pipe); break;
+                case DetachPlaybackCommand: Detach(); break;
+                case StopPlaybackCommand: Shutdown(); break;
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)

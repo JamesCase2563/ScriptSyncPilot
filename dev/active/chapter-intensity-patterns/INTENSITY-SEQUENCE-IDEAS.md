@@ -97,6 +97,10 @@ Movement speed is estimated as `2 × full cycles × stroke span ÷ section durat
 
 **Question:** Does a wider stroke feel more intense even though the cadence does not change? Is range useful as an intensity control, or should it remain a separate pattern setting?
 
+**Answer:** Wider strokes feels more intense. This must also be part of the "intesnsity definition"
+- Physical sensation about the same as sample A, but psychological antisipation was not as tesnse as sampple A.
+- Section duration seemed a bit too long; maybe 15 seconds would be good.
+
 ### C. Combined low / medium / high chapters
 
 Create three 30 second chapters with these candidate settings:

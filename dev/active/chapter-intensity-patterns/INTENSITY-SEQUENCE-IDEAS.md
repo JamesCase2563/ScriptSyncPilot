@@ -19,7 +19,7 @@ Make four adjacent 20 second sections with the same 20–80 range and cycle coun
 
 Corrections: 
 - Use range: 0-90,
-- Cycle count: 3, 5, 8, 11, 15, 20, 25, 32, 40, 45.
+- Cycle count: 3, 5, 8, 11, 15, 20, 25, 32, 40, 50.
 - That makes 9, 15, 24, 33, 45, 75, 96, 120, 135 full cycles per minute
 - We stop at 45 because this makes ~400pps (max speed for The handy)
 

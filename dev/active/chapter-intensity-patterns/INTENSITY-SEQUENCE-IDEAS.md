@@ -13,21 +13,73 @@ For the first comparisons, hold pattern shape and start phase constant. Use a 20
 
 ## Sample sequences
 
-### A. Cadence ladder, fixed range
+### A.1 Cadence ladder, fixed range
 
-Make four adjacent 20 second sections with the same 20–80 range and cycle counts of 3, 5, 8, and 11. That is approximately 9, 15, 24, and 33 full cycles per minute.
+Use the updated main configuration below. Each row is one adjacent 20 second section, with the same shape, phase, and stroke range.
 
-Corrections: 
-- Use range: 0-90,
-- Cycle count: 3, 5, 8, 11, 15, 20, 25, 32, 40, 50.
-- That makes 9, 15, 24, 33, 45, 75, 96, 120, 135 full cycles per minute
-- We stop at 45 because this makes ~400pps (max speed for The handy)
+| Stroke range | Section duration | Cycles in section | Approx. full cycles/min |
+| --- | ---: | ---: | ---: |
+| 0–90 | 20s | 3 | 9 |
+| 0–90 | 20s | 5 | 15 |
+| 0–90 | 20s | 8 | 24 |
+| 0–90 | 20s | 11 | 33 |
+| 0–90 | 20s | 15 | 45 |
+| 0–90 | 20s | 20 | 60 |
+| 0–90 | 20s | 25 | 75 |
+| 0–90 | 20s | 32 | 96 |
+| 0–90 | 20s | 40 | 120 |
+| 0–90 | 20s | 45 | 135 |
+
+At a 0–90 range, 45 cycles in 20 seconds is about 405 positions per second for a triangle wave, close to the noted 400 pps limit.
+
+The source script also contains a 0–100 ladder with 20-second sections:
+
+| Stroke range | Section duration | Cycles in section | Approx. full cycles/min |
+| --- | ---: | ---: | ---: |
+| 0–100 | 20s | 3 | 9 |
+| 0–100 | 20s | 5 | 15 |
+| 0–100 | 20s | 8 | 24 |
+| 0–100 | 20s | 11 | 33 |
+| 0–100 | 20s | 15 | 45 |
+| 0–100 | 20s | 20 | 60 |
+| 0–100 | 20s | 25 | 75 |
+| 0–100 | 20s | 32 | 96 |
+| 0–100 | 20s | 40 | 120 |
+
+At 0–100, 40 cycles in 20 seconds is about 400 positions per second.
 
 **Question:** Does “more intense” read clearly as faster movement when the stroke range stays the same?
 
+**Answer:** Yes. This must definitely be a major part of the “intensity” definition.
+- Anticipation of increased speed.
+- Looks like 3 cycles over 20 seconds is below minimum speed; it stops and waits at max/min positions.
+
+### A.2. Longer sections, fixed range
+
+The source script contains a 0–80 stroke range ladder with 30-second sections and these tested values:
+
+| Stroke range | Section duration | Cycles in section | Approx. full cycles/min |
+| --- | ---: | ---: | ---: |
+| 0–80 | 30s | 3 | 6 |
+| 0–80 | 30s | 5 | 10 |
+| 0–80 | 30s | 8 | 16 |
+| 0–80 | 30s | 11 | 22 |
+| 0–80 | 30s | 15 | 30 |
+| 0–80 | 30s | 20 | 40 |
+| 0–80 | 30s | 25 | 50 |
+| 0–80 | 30s | 32 | 64 |
+| 0–80 | 30s | 40 | 80 |
+| 0–80 | 30s | 50 | 100 |
+| 0–80 | 30s | 62 | 124 |
+| 0–80 | 30s | 74 | 148 |
+
+At 0–80, 74 cycles in 30 seconds is about 395 positions per second.
+
+**Notes from the source file:** The file uses the funscript action-point format, so cycle counts above are reconstructed from endpoint reversals and cadence is approximate from millisecond timestamps. The three tested blocks occur around 0–205s (0–90, 20s sections), 1384–1744s (0–80, 30s sections), and 2531–2711s (0–100, 20s sections). The initial same-position action at about 4.9s is the movie-introduction bypass; it is an alignment offset, not part of the low-cadence sample.
+
 ### B. Range ladder, fixed cadence
 
-Make three adjacent 20 second sections with 8 full cycles each. Use ranges 40–60, 20–80, and 0–100.
+Make three adjacent 20 second sections with 8 full cycles each. Use ranges 20–40, 10–70, and 0–100.
 
 **Question:** Does a wider stroke feel more intense even though the cadence does not change? Is range useful as an intensity control, or should it remain a separate pattern setting?
 

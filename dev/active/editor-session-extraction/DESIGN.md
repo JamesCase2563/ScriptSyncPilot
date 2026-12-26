@@ -72,6 +72,13 @@ These are implementation questions, not authorization to change user-visible beh
 
 Keep the staged close flow. The GUI requests shutdown; if the document is dirty, the session reports that a save decision is needed and remains active. The GUI presents its existing save/discard/cancel choice and sends the result back. Cancel leaves the session alive; accepted close proceeds through shutdown. Do not add an `ignoreDirty` shortcut to the initial request. An autosaving host can save successfully before requesting shutdown.
 
+### M4 document and settings decisions (2026-12-26)
+
+- Preserve characterized New/Open/Save behavior: ask before replacing dirty content, ask before showing the Open chooser, and leave the current document/path/checkpoint unchanged on chooser cancel, load failure, save cancel, or save failure. Empty documents, unknown JSON properties, and atomic file writes remain supported.
+- The document workflow/session owns the document path, dirty fact, and saved checkpoint. MainForm owns dialogs and prompt presentation and passes explicit paths and answers. Dirty state is data; a host chooses whether to show a marker, prompt, or autosave.
+- Keep PatternInsertionDialog and PatternConflictDialog preferences durable when changed, matching current behavior. Keep EditorSettings close-time persistence best-effort after accepted close; a canceled close does not persist close-time settings.
+- An autosaving host saves before requesting shutdown. Failed autosave leaves the document dirty and the host decides how to proceed.
+
 ### M3 decisions (2026-12-25)
 
 - Preserve the existing action-index selection behavior and remapping outcomes; do not add stable action IDs.

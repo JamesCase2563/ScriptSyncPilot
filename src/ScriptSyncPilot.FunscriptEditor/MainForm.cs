@@ -872,6 +872,12 @@ public sealed class MainForm : Form, IEditorSessionView
                 "Could not save funscript", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        if (result.Status == DocumentOperationStatus.Stale)
+        {
+            MessageBox.Show(this, "The document changed while it was being saved. Save it again to persist the latest changes.",
+                "Document changed", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         if (!result.Succeeded) return;
         Log($"Saved {_session.State.Document.Actions.Count} actions to {path}.");
     }

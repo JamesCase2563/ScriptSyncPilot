@@ -250,6 +250,19 @@ git diff --check
 
 Result: 40 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed. Source scan confirms MainForm no longer references session `Document`, `DocumentPath`, `IsDirty`, `CanUndo`, `CanRedo`, `MarkSaved`, or `ReplaceDocument` members.
 
+## M4.5 document save revision and retry verification - 2026-12-26
+
+Save now captures the session document revision before persistence. After a successful write, the workflow updates path and saved checkpoint only if that exact revision is still current; otherwise it returns `Stale`, preserves dirty/path state, and MainForm asks the user to save again. Passing a null Save path represents chooser cancellation and has no state effect. Tests cover KeepEditing cancellation, failed Open preservation, canceled Save, failed Save followed by retry, and a save callback that commits a newer edit before returning; the old write does not mark the newer revision saved, and retrying with the current revision succeeds.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorDocumentWorkflowTests|FullyQualifiedName~UserFilePreservationTests|FullyQualifiedName~EditorEditingWorkflowTests" --verbosity minimal
+git diff --check
+```
+
+Result: 9 targeted editor tests passed, 0 failed or skipped; `git diff --check` passed.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

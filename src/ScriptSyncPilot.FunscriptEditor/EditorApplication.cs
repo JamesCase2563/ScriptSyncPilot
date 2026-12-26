@@ -193,7 +193,7 @@ internal sealed class EditorSession : IDisposable
 
     internal DocumentOperationResult OpenDocument(string path, DocumentPromptAnswer answer) => _documents.Open(path, answer);
 
-    internal DocumentOperationResult SaveDocument(string path) => _documents.Save(path);
+    internal DocumentOperationResult SaveDocument(string? path) => _documents.Save(path);
 
     internal DocumentAdmission RequestDocumentReplacement() => _documents.RequestReplacement();
 
@@ -204,17 +204,20 @@ internal sealed class EditorSession : IDisposable
     private EditorDocumentWorkflow CreateDocumentWorkflow(Func<string, Funscript>? loadDocument,
         Action<Funscript, string>? saveDocument) => new(
         () => Document,
+        () => DocumentRevision,
         () => IsDirty,
         ReplaceDocument,
         MarkSavedAtPath,
         loadDocument,
         saveDocument);
 
-    private void MarkSavedAtPath(string path)
+    private bool MarkSavedAtPath(string path, long expectedDocumentRevision)
     {
+        if (DocumentRevision != expectedDocumentRevision) return false;
         DocumentPath = path;
         History.MarkSaved();
         PublishState();
+        return true;
     }
 
     internal EditorSessionState State => _publishedState ?? PublishState(documentChanged: true);

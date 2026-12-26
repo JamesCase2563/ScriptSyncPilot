@@ -74,6 +74,11 @@ public sealed class EditorDocumentWorkflowTests
         Assert.IsTrue(session.SaveDocument("original.funscript").Succeeded);
         Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
 
+        var cancelled = session.SaveDocument(null);
+        Assert.AreEqual(DocumentOperationStatus.Cancelled, cancelled.Status);
+        Assert.AreEqual("original.funscript", session.DocumentPath);
+        Assert.IsTrue(session.IsDirty);
+
         failSave = true;
         var failed = session.SaveDocument("save-as.funscript");
         Assert.AreEqual(DocumentOperationStatus.Failed, failed.Status);
@@ -85,6 +90,40 @@ public sealed class EditorDocumentWorkflowTests
         Assert.IsTrue(saved.Succeeded);
         Assert.AreEqual("save-as.funscript", savedPath);
         Assert.AreEqual("save-as.funscript", session.DocumentPath);
+        Assert.IsFalse(session.IsDirty);
+    }
+
+    [TestMethod]
+    public void SaveDoesNotMarkANewerRevisionSavedAndCanBeRetried()
+    {
+        var document = Script(new FunscriptAction(0, 10));
+        EditorSession? session = null;
+        FunscriptAction[]? persistedActions = null;
+        var mutateDuringSave = true;
+        using var application = new EditorApplication(
+            createDocument: () => document,
+            saveDocument: (savedDocument, _) =>
+            {
+                persistedActions = savedDocument.Actions.ToArray();
+                if (!mutateDuringSave) return;
+                mutateDuringSave = false;
+                Assert.IsTrue(session!.Dispatch(new InsertTimelineActionCommand(
+                    2000, 80, true, session.DocumentRevision)));
+            });
+        session = application.CreateSession();
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+
+        var staleSave = session.SaveDocument("script.funscript");
+        Assert.AreEqual(DocumentOperationStatus.Stale, staleSave.Status);
+        CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 10), new FunscriptAction(1000, 50) }, persistedActions);
+        Assert.AreEqual(3, document.Actions.Count);
+        Assert.IsNull(session.DocumentPath);
+        Assert.IsTrue(session.IsDirty);
+
+        var retriedSave = session.SaveDocument("script.funscript");
+        Assert.IsTrue(retriedSave.Succeeded);
+        CollectionAssert.AreEqual(document.Actions.ToArray(), persistedActions);
+        Assert.AreEqual("script.funscript", session.DocumentPath);
         Assert.IsFalse(session.IsDirty);
     }
 

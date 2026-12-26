@@ -13,6 +13,7 @@ internal enum DocumentOperationStatus
     Completed,
     Cancelled,
     Failed,
+    Stale,
 }
 
 internal enum DocumentAdmission
@@ -30,21 +31,24 @@ internal sealed record DocumentOperationResult(DocumentOperationStatus Status, E
 internal sealed class EditorDocumentWorkflow
 {
     private readonly Func<Funscript> _getDocument;
+    private readonly Func<long> _getDocumentRevision;
     private readonly Func<bool> _isDirty;
     private readonly Action<Funscript, string?> _replaceDocument;
-    private readonly Action<string> _markSavedAtPath;
+    private readonly Func<string, long, bool> _markSavedAtPath;
     private readonly Func<string, Funscript> _load;
     private readonly Action<Funscript, string> _save;
 
     public EditorDocumentWorkflow(
         Func<Funscript> getDocument,
+        Func<long> getDocumentRevision,
         Func<bool> isDirty,
         Action<Funscript, string?> replaceDocument,
-        Action<string> markSavedAtPath,
+        Func<string, long, bool> markSavedAtPath,
         Func<string, Funscript>? load = null,
         Action<Funscript, string>? save = null)
     {
         _getDocument = getDocument ?? throw new ArgumentNullException(nameof(getDocument));
+        _getDocumentRevision = getDocumentRevision ?? throw new ArgumentNullException(nameof(getDocumentRevision));
         _isDirty = isDirty ?? throw new ArgumentNullException(nameof(isDirty));
         _replaceDocument = replaceDocument ?? throw new ArgumentNullException(nameof(replaceDocument));
         _markSavedAtPath = markSavedAtPath ?? throw new ArgumentNullException(nameof(markSavedAtPath));
@@ -85,13 +89,16 @@ internal sealed class EditorDocumentWorkflow
         }
     }
 
-    public DocumentOperationResult Save(string path)
+    public DocumentOperationResult Save(string? path)
     {
+        if (path is null) return new(DocumentOperationStatus.Cancelled);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         try
         {
-            _save(_getDocument(), path);
-            _markSavedAtPath(path);
+            var document = _getDocument();
+            var revision = _getDocumentRevision();
+            _save(document, path);
+            if (!_markSavedAtPath(path, revision)) return new(DocumentOperationStatus.Stale);
             return new(DocumentOperationStatus.Completed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

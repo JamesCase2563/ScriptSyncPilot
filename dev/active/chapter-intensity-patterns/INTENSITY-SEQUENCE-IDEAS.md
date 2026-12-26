@@ -79,7 +79,21 @@ At 0–80, 74 cycles in 30 seconds is about 395 positions per second.
 
 ### B. Range ladder, fixed cadence
 
-Make three adjacent 20 second sections with 8 full cycles each. Use ranges 20–40, 10–70, and 0–100.
+Make nine adjacent 20 second sections with 39 full cycles each. Keep Triangle shape and Pattern start mode for every section. Increase the stroke span through these ranges:
+
+| Stage | Stroke range | Span | Section duration | Full cycles | Approx. cadence | Approx. movement speed |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 20–40 | 20 | 20s | 39 | 117 cycles/min | 78 positions/s |
+| 2 | 15–45 | 30 | 20s | 39 | 117 cycles/min | 117 positions/s |
+| 3 | 10–50 | 40 | 20s | 39 | 117 cycles/min | 156 positions/s |
+| 4 | 5–55 | 50 | 20s | 39 | 117 cycles/min | 195 positions/s |
+| 5 | 0–60 | 60 | 20s | 39 | 117 cycles/min | 234 positions/s |
+| 6 | 0–70 | 70 | 20s | 39 | 117 cycles/min | 273 positions/s |
+| 7 | 0–80 | 80 | 20s | 39 | 117 cycles/min | 312 positions/s |
+| 8 | 0–90 | 90 | 20s | 39 | 117 cycles/min | 351 positions/s |
+| 9 | 0–100 | 100 | 20s | 39 | 117 cycles/min | 390 positions/s |
+
+Movement speed is estimated as `2 × full cycles × stroke span ÷ section duration`, so the widest stage comes close to the noted 400 positions/s limit while cycle cadence stays fixed. The source script uses 20 second sections and ranges 20–40, 10–70, and 0–100; this version keeps those endpoints and fills in intermediate spans. The script’s initial same-position action is a movie-introduction bypass, not part of the sample.
 
 **Question:** Does a wider stroke feel more intense even though the cadence does not change? Is range useful as an intensity control, or should it remain a separate pattern setting?
 

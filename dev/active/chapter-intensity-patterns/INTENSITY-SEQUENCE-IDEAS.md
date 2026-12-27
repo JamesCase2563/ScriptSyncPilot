@@ -52,7 +52,7 @@ At 0–100, 40 cycles in 20 seconds is about 400 positions per second.
 
 **Answer:** Yes. This must definitely be a major part of the “intensity” definition.
 - Anticipation of increased speed.
-- Looks like 3 cycles over 20 seconds is below minimum speed; it stops and waits at max/min positions.
+- Sample C stopped at its first two levels too. That suggests there may be a minimum speed below which the movement pauses at the endpoints. The 3-cycle stage in this sample also stops and waits at max/min positions.
 
 ### A.2. Longer sections, fixed range
 
@@ -98,20 +98,34 @@ Movement speed is estimated as `2 × full cycles × stroke span ÷ section durat
 **Question:** Does a wider stroke feel more intense even though the cadence does not change? Is range useful as an intensity control, or should it remain a separate pattern setting?
 
 **Answer:** Wider strokes feels more intense. This must also be part of the "intesnsity definition"
-- Physical sensation about the same as sample A, but psychological antisipation was not as tesnse as sampple A.
+- Tactility means the physical sensation and the body's automatic reaction to the strokes. Psychological anticipation means the mood building before or during the stronger movement. These reinforce each other: either can work on its own, but together they create a much stronger, qualitatively different experience.
+- Sample B's tactility was about the same as sample A's, but its psychological anticipation was less intense.
 - Section duration seemed a bit too long; maybe 15 seconds would be good.
 
 ### C. Combined low / medium / high chapters
 
-Create three 30 second chapters with these candidate settings:
+Create nine adjacent 30 second chapters. Keep Triangle shape and Pattern start mode constant, then increase both cadence and stroke span at each stage:
 
-| Chapter | Cycles | Approx. cadence | Range |
-| --- | ---: | ---: | ---: |
-| Low | 4 | 8 cycles/min | 35–65 |
-| Medium | 8 | 16 cycles/min | 20–80 |
-| High | 12 | 24 cycles/min | 0–100 |
+| Stage | Cycles in 30s | Approx. cadence | Stroke range | Span | Approx. movement speed |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 · Low | 4 | 8 cycles/min | 25-55 | 30 | 8 positions/s |
+| 2 | 8 | 16 cycles/min | 20-60 | 40 | 21 positions/s |
+| 3 | 14 | 28 cycles/min | 15-65 | 50 | 47 positions/s |
+| 4 | 20 | 40 cycles/min | 10-70 | 60 | 80 positions/s |
+| 5 | 28 | 56 cycles/min | 5-75 | 70 | 131 positions/s |
+| 6 | 36 | 72 cycles/min | 0-80 | 80 | 192 positions/s |
+| 7 | 44 | 88 cycles/min | 0-90 | 90 | 264 positions/s |
+| 8 | 52 | 104 cycles/min | 0-100 | 100 | 347 positions/s |
+| 9 · Maximum | 60 | 120 cycles/min | 0–100 | 100 | 400 positions/s |
 
-**Question:** Does changing cadence and range together make chapter labels intuitive, or is it hard to tell which control caused the difference?
+Movement speed is estimated as `2 × full cycles × stroke span ÷ 30s`. The last stage reaches the noted 400 positions/s limit; keep the same shape and start phase throughout so the combined cadence-and-range increase is the main difference.
+
+**Question:** Does changing cadence and range together make the stages feel like a clear build? Is it hard to tell which control caused each increase, and does reaching the maximum stage feel useful?
+
+**Answer:** I could clearly notice that the stages were changing, but I could not tell whether cadence or range was responsible for the difference I felt. That is useful: if the two controls work together and their individual contributions are hard to separate, we can use both to create the desired effect.
+- Combining cadence and range produced a stronger effect than changing either one alone. The two qualities reinforce each other, so the combined result is more than either control by itself.
+- 30 second stages are too long.
+- Try 15 second stages. A follow-up comparison could alternate which control increases at each stage, or gradually increase one while stepping the other, once gradual increase patterns are implemented.
 
 ### D. Increase / hold / decrease within one chapter
 

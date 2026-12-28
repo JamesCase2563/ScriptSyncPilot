@@ -304,6 +304,19 @@ git diff --check
 
 Result: editor, HandySync dependency, and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed. Full behavioral tests and manual mpv checks remain for M5.5.
 
+## M5.3 playback ownership and observation verification - 2026-12-27
+
+Added named-pipe playback tests that exercise the workflow with a controlled mpv IPC peer and injected process host. Coverage pins launch arguments (`--pause`, `--speed=1`, IPC pipe and video path), detach and matching-pipe reattach of an owned process, owned shutdown and replacement cleanup, external-player detach/shutdown preservation, pause/position/duration/frame-rate/speed observations, stale callbacks after replacement, and direction-before-keyboard-speed command order. Shutdown is also checked for idempotent process termination.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorPlaybackWorkflowTests" --verbosity minimal
+git diff --check
+```
+
+Result: all 5 focused playback workflow tests passed, 0 failed or skipped. These tests establish workflow behavior against a controlled IPC peer; no real mpv process or external player was exercised. The GUI/mpv integration trial remains outstanding for M5.5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

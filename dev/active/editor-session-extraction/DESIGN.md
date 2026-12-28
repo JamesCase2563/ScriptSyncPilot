@@ -98,7 +98,7 @@ Keep the staged close flow. The GUI requests shutdown; if the document is dirty,
 
 - No editor regression currently pins Open chooser cancellation, Open failure preserving current state, saved-path startup, Save/Save As cancellation, failed-save path/checkpoint preservation, or settings persistence on close. Source behavior is recorded in M1.5; add focused tests when document/settings ownership moves.
 - Pattern helper tests cover candidate planning, but no editor-level test pins dialog-to-commit integration, persisted choices, or the single history entry.
-- Playback tests cover stale observations and command ordering, but no deterministic editor test verifies owned-process launch/termination versus external-player preservation, and no real mpv trial has run.
+- M5.3 added deterministic named-pipe tests for launch defaults, owned/external process cleanup, playback observations, stale callback rejection, and direction/speed ordering. No real mpv trial has run; keep that as an integration check.
 - Selection has no headless document-workflow test because it is currently owned by TimelineControl. M3 must add session-level coverage for remapping and undo/redo selection.
 
 No contract is selected here for the remaining M3–M5 choices. Resolve each as its implementation boundary is introduced, recording any intentional behavior change and its test evidence. M2 choices are recorded below.

@@ -28,11 +28,12 @@ public sealed class MpvSessionReplacementTests
     [TestMethod]
     public void Editor_UsesGenerationToRejectSupersededPausedSeekResults()
     {
+        using var pipe = new MpvTestPipe();
         using var form = new EditorForm(new EditorSettings());
-        using var session = new MpvSession();
         var editorSession = GetField<EditorSession>(form, "_session");
         var timeline = (TimelineControl)GetField(form, "_timeline");
-        editorSession.Playback = session;
+        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
+        var session = editorSession.PlaybackWorkflow.Session!;
         var workflow = editorSession.PlaybackWorkflow;
         var superseded = workflow.BeginSeek(session, 2.0)!;
         var current = workflow.BeginSeek(session, 3.0)!;
@@ -49,11 +50,12 @@ public sealed class MpvSessionReplacementTests
     [STATestMethod]
     public void Editor_KeepsPausedNavigationCursorWhenMpvHasNotConfirmedSeek()
     {
+        using var pipe = new MpvTestPipe();
         using var form = new EditorForm(new EditorSettings());
-        using var session = new MpvSession();
         var timeline = (TimelineControl)GetField(form, "_timeline");
         var editorSession = GetField<EditorSession>(form, "_session");
-        editorSession.Playback = session;
+        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
+        var session = editorSession.PlaybackWorkflow.Session!;
         timeline.SetPlayhead(3.0);
         var workflow = editorSession.PlaybackWorkflow;
         var pending = workflow.BeginSeek(session, 3.0)!;
@@ -66,23 +68,25 @@ public sealed class MpvSessionReplacementTests
     [STATestMethod]
     public void Editor_DropsQueuedNotificationsAfterSessionReplacement()
     {
+        using var stalePipe = new MpvTestPipe();
+        using var currentPipe = new MpvTestPipe();
         using var form = new EditorForm(new EditorSettings());
-        using var staleSession = new MpvSession();
-        using var currentSession = new MpvSession();
         _ = form.Handle;
         var editorSession = GetField<EditorSession>(form, "_session");
+        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(stalePipe.PipePath)).GetAwaiter().GetResult();
+        var staleSession = editorSession.PlaybackWorkflow.Session!;
         Observe(staleSession, "time-pos", "42");
         Observe(staleSession, "pause", "false");
         Observe(staleSession, "duration", "120");
         Observe(staleSession, "speed", "1.5");
-        editorSession.Playback = staleSession;
         var staleSnapshot = editorSession.State;
 
         var timeline = (TimelineControl)GetField(form, "_timeline");
         var playPause = (Button)GetField(form, "_playPauseButton");
         var time = (Label)GetField(form, "_timeLabel");
         var speed = (Label)GetField(form, "_speedLabel");
-        editorSession.Playback = currentSession;
+        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(currentPipe.PipePath)).GetAwaiter().GetResult();
+        var currentSession = editorSession.PlaybackWorkflow.Session!;
         PumpUiQueue();
         var currentDuration = timeline.DurationSeconds;
         var currentTime = time.Text;
@@ -90,7 +94,7 @@ public sealed class MpvSessionReplacementTests
         Invoke(form, "RenderState", staleSnapshot);
         PumpUiQueue();
 
-        Assert.AreSame(currentSession, editorSession.Playback);
+        Assert.AreSame(currentSession, editorSession.PlaybackWorkflow.Session);
         Assert.AreEqual(0d, timeline.PlayheadSeconds);
         Assert.AreEqual(currentDuration, timeline.DurationSeconds);
         Assert.AreEqual("Play", playPause.Text);

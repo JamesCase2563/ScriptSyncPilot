@@ -1,8 +1,5 @@
-using System.IO.Pipes;
 using System.Reflection;
-using System.Text;
 using System.Text.Json;
-using System.Threading.Channels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ScriptSyncPilot.Common;
 
@@ -47,7 +44,7 @@ public sealed class EditorPlaybackWorkflowTests
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
-        using var external = new TestPipe();
+        using var external = new MpvTestPipe();
 
         await workflow.AttachAsync(external.PipePath);
         workflow.Detach();
@@ -63,7 +60,7 @@ public sealed class EditorPlaybackWorkflowTests
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
-        using var external = new TestPipe();
+        using var external = new MpvTestPipe();
         const string ownedPipe = @"\\.\pipe\editor-playback-replacement-test";
 
         await workflow.LaunchAsync("mpv-test.exe", "movie.mkv", ownedPipe);
@@ -82,8 +79,8 @@ public sealed class EditorPlaybackWorkflowTests
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
-        using var oldPipe = new TestPipe();
-        using var currentPipe = new TestPipe();
+        using var oldPipe = new MpvTestPipe();
+        using var currentPipe = new MpvTestPipe();
 
         await workflow.AttachAsync(oldPipe.PipePath);
         var oldSession = workflow.Session!;
@@ -126,7 +123,7 @@ public sealed class EditorPlaybackWorkflowTests
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
-        using var pipe = new TestPipe();
+        using var pipe = new MpvTestPipe();
 
         await workflow.AttachAsync(pipe.PipePath);
         await WaitUntilAsync(() => workflow.FrameRate == 30);
@@ -160,23 +157,23 @@ public sealed class EditorPlaybackWorkflowTests
 
     private sealed class RecordingPlaybackProcessHost : IPlaybackProcessHost, IDisposable
     {
-        public sealed class StartedProcess(string executable, IReadOnlyList<string> arguments, TestPipe pipe)
+        public sealed class StartedProcess(string executable, IReadOnlyList<string> arguments, MpvTestPipe pipe)
         {
             public string Executable { get; } = executable;
             public IReadOnlyList<string> Arguments { get; } = arguments;
-            public TestPipe Pipe { get; } = pipe;
+            public MpvTestPipe Pipe { get; } = pipe;
             public bool IsRunning { get; set; } = true;
             public int Terminations { get; set; }
         }
 
-        private readonly List<TestPipe> _pipes = [];
+        private readonly List<MpvTestPipe> _pipes = [];
         public List<StartedProcess> Started { get; } = [];
         public int TerminationCount => Started.Sum(process => process.Terminations);
 
         public object Start(string executable, IReadOnlyList<string> arguments)
         {
             var pipeArgument = arguments.Single(argument => argument.StartsWith("--input-ipc-server=", StringComparison.Ordinal));
-            var pipe = new TestPipe(pipeArgument["--input-ipc-server=".Length..]);
+            var pipe = new MpvTestPipe(pipeArgument["--input-ipc-server=".Length..]);
             _pipes.Add(pipe);
             var process = new StartedProcess(executable, arguments.ToArray(), pipe);
             Started.Add(process);
@@ -198,107 +195,4 @@ public sealed class EditorPlaybackWorkflowTests
         }
     }
 
-    private sealed class TestPipe : IDisposable
-    {
-        private readonly string _name;
-        private readonly NamedPipeServerStream _server;
-        private readonly CancellationTokenSource _lifetime = new(TimeSpan.FromSeconds(15));
-        private readonly Channel<string> _commands = Channel.CreateUnbounded<string>();
-        private readonly SemaphoreSlim _writeGate = new(1, 1);
-        private readonly Task _serverTask;
-        private bool _disposed;
-
-        public TestPipe(string? pipePath = null)
-        {
-            _name = pipePath is null ? $"ssp-editor-playback-{Guid.NewGuid():N}" : pipePath[(pipePath.LastIndexOf('\\') + 1)..];
-            PipePath = $@"\\.\pipe\{_name}";
-            _server = new NamedPipeServerStream(_name, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-            _serverTask = ServeAsync();
-        }
-
-        public string PipePath { get; }
-        private async Task ServeAsync()
-        {
-            try
-            {
-                while (!_lifetime.IsCancellationRequested)
-                {
-                    await _server.WaitForConnectionAsync(_lifetime.Token);
-                    using var reader = new StreamReader(_server, Encoding.UTF8, leaveOpen: true);
-                    while (await reader.ReadLineAsync(_lifetime.Token) is { } line)
-                    {
-                        _commands.Writer.TryWrite(line);
-                        await RespondToQueryAsync(line);
-                    }
-                    if (!_lifetime.IsCancellationRequested && _server.IsConnected) _server.Disconnect();
-                }
-            }
-            catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
-            {
-            }
-            finally
-            {
-                _commands.Writer.TryComplete();
-            }
-        }
-
-        private async Task RespondToQueryAsync(string line)
-        {
-            using var command = JsonDocument.Parse(line);
-            var root = command.RootElement;
-            if (!root.TryGetProperty("request_id", out var requestId)
-                || !root.TryGetProperty("command", out var values)
-                || values.GetArrayLength() < 2 || values[0].GetString() != "get_property") return;
-            var property = values[1].GetString();
-            var value = property == "container-fps" ? 24 : 30;
-            var response = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-            {
-                request_id = requestId.GetInt32(), error = "success", data = value
-            }) + "\n");
-            await _writeGate.WaitAsync(_lifetime.Token);
-            try
-            {
-                await _server.WriteAsync(response, _lifetime.Token);
-                await _server.FlushAsync(_lifetime.Token);
-            }
-            finally { _writeGate.Release(); }
-        }
-
-        public async Task SendPropertyAsync(string property, object value)
-        {
-            var line = JsonSerializer.Serialize(new { @event = "property-change", name = property, data = value }) + "\n";
-            await _writeGate.WaitAsync(_lifetime.Token);
-            try
-            {
-                await _server.WriteAsync(Encoding.UTF8.GetBytes(line), _lifetime.Token);
-                await _server.FlushAsync(_lifetime.Token);
-            }
-            finally { _writeGate.Release(); }
-        }
-
-        public async Task<string> ReadUntilCommandAsync(string property)
-        {
-            while (true)
-            {
-                var line = await _commands.Reader.ReadAsync(_lifetime.Token);
-                using var document = JsonDocument.Parse(line);
-                var command = document.RootElement.GetProperty("command");
-                if (command.GetArrayLength() >= 2
-                    && command[0].GetString() == "set_property"
-                    && command[1].GetString() == property) return line;
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            _lifetime.Cancel();
-            _server.Dispose();
-            try { _serverTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
-            _writeGate.Dispose();
-            _lifetime.Dispose();
-        }
-    }
 }

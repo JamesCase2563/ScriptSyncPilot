@@ -185,8 +185,8 @@ public sealed class PlaybackSpeedCommandTests
     [STATestMethod]
     public void SpeedObservation_RoundsStoredValueBeforeSpinnerStep()
     {
+        using var pipe = new MpvTestPipe();
         using var form = new MainForm();
-        using var session = new MpvSession();
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         var editorSession = (EditorSession)typeof(MainForm).GetField("_session", privateInstance)!.GetValue(form)!;
         var speedInput = (NumericUpDown)typeof(MainForm).GetField("_speedInput", privateInstance)!.GetValue(form)!;
@@ -194,8 +194,9 @@ public sealed class PlaybackSpeedCommandTests
         try
         {
             _ = form.Handle;
+            Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
+            var session = editorSession.PlaybackWorkflow.Session!;
             Observe(session, "speed", "1.234");
-            editorSession.Playback = session;
             Application.DoEvents();
 
             Assert.AreEqual(1.23m, speedInput.Value);
@@ -204,7 +205,7 @@ public sealed class PlaybackSpeedCommandTests
         }
         finally
         {
-            editorSession.Playback = null;
+            editorSession.PlaybackWorkflow.Detach();
             Application.RemoveMessageFilter(wheelFilter);
         }
     }
@@ -249,91 +250,4 @@ public sealed class PlaybackSpeedCommandTests
         Assert.AreEqual(1.00m, reset);
     }
 
-    [TestMethod]
-    public async Task SendPlaybackSpeedAsync_ReportsCurrentSessionFailureWithoutThrowing()
-    {
-        var session = new object();
-        var messages = new List<string>();
-
-        await MainForm.SendPlaybackSpeedAsync(
-            session,
-            static (_, _) => Task.FromException(new IOException("pipe closed")),
-            CancellationToken.None,
-            capturedSession => ReferenceEquals(session, capturedSession),
-            messages.Add);
-
-        CollectionAssert.AreEqual(new[] { "Speed change failed: pipe closed" }, messages);
-    }
-
-    [TestMethod]
-    public async Task SendPlaybackSpeedAsync_SuppressesFailureAfterSessionReplacement()
-    {
-        var session = new object();
-        var messages = new List<string>();
-
-        await MainForm.SendPlaybackSpeedAsync(
-            session,
-            static (_, _) => Task.FromException(new IOException("old pipe closed")),
-            CancellationToken.None,
-            static _ => false,
-            messages.Add);
-
-        Assert.AreEqual(0, messages.Count);
-    }
-
-    [TestMethod]
-    public void SendPlaybackSpeedAsync_LateCompletionUsesCapturedSessionAndDoesNotReportStaleFailure()
-    {
-        var capturedSession = new object();
-        var activeSession = capturedSession;
-        var completeWrite = new TaskCompletionSource();
-        var messages = new List<string>();
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            // The test deliberately completes the captured write after replacing the
-            // active session. Run the helper without the test adapter's sync context
-            // so the controlled continuation cannot be stranded by suite-level context
-            // scheduling.
-            SynchronizationContext.SetSynchronizationContext(null);
-            var write = MainForm.SendPlaybackSpeedAsync(
-                capturedSession,
-                (targetSession, _) =>
-                {
-                    Assert.AreSame(capturedSession, targetSession);
-                    return completeWrite.Task;
-                },
-                CancellationToken.None,
-                targetSession => ReferenceEquals(activeSession, targetSession),
-                messages.Add);
-
-            activeSession = new object();
-            completeWrite.SetException(new IOException("old pipe closed"));
-            write.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
-
-        Assert.AreEqual(0, messages.Count);
-    }
-
-    [TestMethod]
-    public void ApplySpeedUpdateIfCurrentSession_DropsQueuedUpdateAfterReplacement()
-    {
-        var oldSession = new object();
-        var activeSession = oldSession;
-        var displayedSpeed = 1.25;
-        Action queuedObservation = () => MainForm.ApplySpeedUpdateIfCurrentSession(
-            activeSession,
-            oldSession,
-            isClosing: false,
-            () => displayedSpeed = 0.5);
-
-        activeSession = new object();
-        queuedObservation();
-
-        Assert.AreEqual(1.25, displayedSpeed);
-    }
 }

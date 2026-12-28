@@ -1,0 +1,111 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+
+namespace ScriptSyncPilot.FunscriptEditor.Tests;
+
+internal sealed class MpvTestPipe : IDisposable
+{
+    private readonly string _name;
+    private readonly NamedPipeServerStream _server;
+    private readonly CancellationTokenSource _lifetime = new(TimeSpan.FromSeconds(15));
+    private readonly Channel<string> _commands = Channel.CreateUnbounded<string>();
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly Task _serverTask;
+    private bool _disposed;
+
+    public MpvTestPipe(string? pipePath = null)
+    {
+        _name = pipePath is null ? $"ssp-editor-playback-{Guid.NewGuid():N}" : pipePath[(pipePath.LastIndexOf('\\') + 1)..];
+        PipePath = $@"\\.\pipe\{_name}";
+        _server = new NamedPipeServerStream(_name, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        _serverTask = ServeAsync();
+    }
+
+    public string PipePath { get; }
+
+    private async Task ServeAsync()
+    {
+        try
+        {
+            while (!_lifetime.IsCancellationRequested)
+            {
+                await _server.WaitForConnectionAsync(_lifetime.Token);
+                using var reader = new StreamReader(_server, Encoding.UTF8, leaveOpen: true);
+                while (await reader.ReadLineAsync(_lifetime.Token) is { } line)
+                {
+                    _commands.Writer.TryWrite(line);
+                    await RespondToQueryAsync(line);
+                }
+                if (!_lifetime.IsCancellationRequested && _server.IsConnected) _server.Disconnect();
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            _commands.Writer.TryComplete();
+        }
+    }
+
+    private async Task RespondToQueryAsync(string line)
+    {
+        using var command = JsonDocument.Parse(line);
+        var root = command.RootElement;
+        if (!root.TryGetProperty("request_id", out var requestId)
+            || !root.TryGetProperty("command", out var values)
+            || values.GetArrayLength() < 2 || values[0].GetString() != "get_property") return;
+        var property = values[1].GetString();
+        var value = property == "container-fps" ? 24 : 30;
+        var response = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            request_id = requestId.GetInt32(), error = "success", data = value
+        }) + "\n");
+        await _writeGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            await _server.WriteAsync(response, _lifetime.Token);
+            await _server.FlushAsync(_lifetime.Token);
+        }
+        finally { _writeGate.Release(); }
+    }
+
+    public async Task SendPropertyAsync(string property, object value)
+    {
+        var line = JsonSerializer.Serialize(new { @event = "property-change", name = property, data = value }) + "\n";
+        await _writeGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            await _server.WriteAsync(Encoding.UTF8.GetBytes(line), _lifetime.Token);
+            await _server.FlushAsync(_lifetime.Token);
+        }
+        finally { _writeGate.Release(); }
+    }
+
+    public async Task<string> ReadUntilCommandAsync(string property)
+    {
+        while (true)
+        {
+            var line = await _commands.Reader.ReadAsync(_lifetime.Token);
+            using var document = JsonDocument.Parse(line);
+            var command = document.RootElement.GetProperty("command");
+            if (command.GetArrayLength() >= 2
+                && command[0].GetString() == "set_property"
+                && command[1].GetString() == property) return line;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _server.Dispose();
+        try { _serverTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+        _writeGate.Dispose();
+        _lifetime.Dispose();
+    }
+}

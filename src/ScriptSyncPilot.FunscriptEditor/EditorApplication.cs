@@ -56,7 +56,6 @@ internal sealed class EditorApplication : IDisposable
 /// <summary>Owns the editor's one document, history and optional playback connection.</summary>
 internal sealed class EditorSession : IDisposable
 {
-    private readonly Func<MpvSession> _createPlayback;
     private readonly Func<SynchronizationContext> _createViewContext;
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
     private bool _disposed;
@@ -75,8 +74,8 @@ internal sealed class EditorSession : IDisposable
 
     private readonly List<ViewRegistration> _views = [];
     internal event Action<EditorCommand>? CommandRequested;
-    internal event Action<MpvSession>? PlaybackAttached;
-    internal event Action<MpvSession>? PlaybackDisconnected;
+    internal event Action<string>? PlaybackAttached;
+    internal event Action<string>? PlaybackDisconnected;
     internal event Action<string>? PlaybackFailed;
 
     private sealed class ViewRegistration(EditorSession owner, IEditorSessionView view, SynchronizationContext context) : IEditorViewRegistration
@@ -110,7 +109,7 @@ internal sealed class EditorSession : IDisposable
         if (command is EditorPlaybackCommand playbackCommand
             && (playbackCommand.PlaybackGeneration != _playbackGeneration
                 || (_playbackWorkflow.IsTransitioning && playbackCommand is (LaunchPlaybackCommand or AttachPlaybackCommand))
-                || (Playback is null && playbackCommand is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand and not KeypadInputCommand))) return false;
+                || (_playbackWorkflow.Session is null && playbackCommand is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand and not KeypadInputCommand))) return false;
 
         switch (command)
         {
@@ -171,12 +170,19 @@ internal sealed class EditorSession : IDisposable
         _document = document ?? throw new ArgumentNullException(nameof(document));
         History = history ?? throw new ArgumentNullException(nameof(history));
         ArgumentNullException.ThrowIfNull(createPlayback);
-        _createPlayback = createPlayback;
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
         _playbackWorkflow = new EditorPlaybackWorkflow(createPlayback, playbackProcessHost ?? new SystemPlaybackProcessHost());
         _playbackWorkflow.StateChanged += OnPlaybackWorkflowStateChanged;
-        _playbackWorkflow.Attached += session => PostToOwnerThread(() => PlaybackAttached?.Invoke(session));
-        _playbackWorkflow.Disconnected += session => PostToOwnerThread(() => PlaybackDisconnected?.Invoke(session));
+        _playbackWorkflow.Attached += _ =>
+        {
+            var endpoint = _playbackWorkflow.ActivePipe ?? string.Empty;
+            PostToOwnerThread(() => PlaybackAttached?.Invoke(endpoint));
+        };
+        _playbackWorkflow.Disconnected += _ =>
+        {
+            var endpoint = _playbackWorkflow.ActivePipe ?? string.Empty;
+            PostToOwnerThread(() => PlaybackDisconnected?.Invoke(endpoint));
+        };
         _playbackWorkflow.Failed += message => PostToOwnerThread(() => PlaybackFailed?.Invoke(message));
         _editing = new EditorEditingWorkflow(_document, History);
         _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
@@ -193,14 +199,7 @@ internal sealed class EditorSession : IDisposable
     }
     internal string? DocumentPath { get; private set; }
     internal ActionHistory History { get; }
-    internal MpvSession? Playback
-    {
-        get => _playbackWorkflow.Session;
-        set => _playbackWorkflow.AdoptSessionForCompatibility(value);
-    }
     internal EditorPlaybackWorkflow PlaybackWorkflow => _playbackWorkflow;
-    internal bool IsCurrentPlayback(MpvSession session) => ReferenceEquals(_playbackWorkflow.Session, session);
-    internal void ShutdownPlayback() => Dispatch(new StopPlaybackCommand(_playbackGeneration));
     internal int? SelectedActionIndex => _editing.SelectedActionIndex;
     internal long DocumentRevision => _documentRevision;
     internal bool IsDirty => History.IsDirty;
@@ -304,9 +303,9 @@ internal sealed class EditorSession : IDisposable
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
             CanRedo: History.CanRedo,
-            CanTransport: Playback is not null,
-            CanSeek: Playback is not null,
-            CanChangeSpeed: Playback is not null);
+            CanTransport: _playbackWorkflow.Session is not null,
+            CanSeek: _playbackWorkflow.Session is not null,
+            CanChangeSpeed: _playbackWorkflow.Session is not null);
 
         _publishedState = new EditorSessionState(++_revision, document, selectionHistory, playback, commands);
         foreach (var view in _views.ToArray()) QueueViewState(view, _publishedState);
@@ -339,14 +338,6 @@ internal sealed class EditorSession : IDisposable
         if (!registration.Active) return;
         registration.Active = false;
         _views.Remove(registration);
-    }
-
-    internal MpvSession CreatePlayback()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var session = _createPlayback();
-        _playbackWorkflow.AdoptSessionForCompatibility(session);
-        return session;
     }
 
     public void Dispose()

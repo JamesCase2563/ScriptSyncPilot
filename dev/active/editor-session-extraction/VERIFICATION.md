@@ -317,6 +317,21 @@ git diff --check
 
 Result: all 5 focused playback workflow tests passed, 0 failed or skipped. These tests establish workflow behavior against a controlled IPC peer; no real mpv process or external player was exercised. The GUI/mpv integration trial remains outstanding for M5.5.
 
+## M5.4 form playback path removal - 2026-12-28
+
+Removed MainForm's cached observed-speed field and the superseded form-owned speed error/stale-update helpers. Speed stepping now reads the published playback observation or current speed input, while the reset control updates its input before dispatching the explicit speed command. MainForm's disconnect callback now only logs; `EditorPlaybackWorkflow` invalidates and cleans up the disconnected session and any owned process itself.
+
+Removed `EditorSession`'s mutable playback setter, compatibility adoption method, direct playback factory, and unused current-session/shutdown accessors. Playback observations remain available through immutable state; workflow-specific tests use the workflow boundary. Migrated form/session playback tests to attach through controlled named-pipe peers and removed tests that only exercised superseded MainForm helpers. Added a reusable `MpvTestPipe` test peer.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~PlaybackSpeedCommandTests|FullyQualifiedName~EditorPlaybackWorkflowTests" --verbosity minimal
+git diff --check
+```
+
+Result: all 18 focused playback workflow, speed, and stale-session tests passed, 0 failed or skipped; `git diff --check` passed. Full editor-suite and real-player integration checks remain for M7/M5.5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

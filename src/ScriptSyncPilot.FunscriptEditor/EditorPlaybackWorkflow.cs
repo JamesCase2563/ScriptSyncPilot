@@ -39,7 +39,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     }
 
     public event Action<MpvSession>? Attached;
-    public event Action<MpvSession>? Detached;
     public event Action<MpvSession>? Disconnected;
     public event Action<string>? Failed;
     public event Action? StateChanged;
@@ -55,17 +54,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public double DurationSeconds => _session?.DurationSeconds ?? 0;
     public double? FrameRate => _session is null ? null : _observedFrameRate ?? _session.FrameRate;
     public double? Speed => _session?.Speed;
-
-    public void AdoptSessionForCompatibility(MpvSession? session)
-    {
-        ShutdownCore(terminateOwned: false);
-        _lifetime = new CancellationTokenSource();
-        _session = session;
-        _displayPositionSeconds = session?.PositionSeconds ?? 0;
-        _displayPositionGeneration = _generation;
-        if (session is not null) Attached?.Invoke(session);
-        StateChanged?.Invoke();
-    }
 
     public async Task LaunchAsync(string executable, string videoPath, string pipe)
     {
@@ -133,7 +121,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         var generation = ++_generation;
         session.Disconnected += () =>
         {
-            if (IsCurrent(session, generation)) Disconnected?.Invoke(session);
+            if (!IsCurrent(session, generation)) return;
+            Disconnected?.Invoke(session);
+            ShutdownCore(terminateOwned: true);
         };
         try
         {
@@ -209,7 +199,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try { _lifetime.Cancel(); } catch (ObjectDisposedException) { }
         _lifetime.Dispose();
         previous?.Dispose();
-        if (previous is not null) Detached?.Invoke(previous);
         if (terminateOwned && _ownedProcess is { } process)
         {
             try { _processHost.Terminate(process); }
@@ -497,7 +486,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         _disposed = true;
         _lifetime.Dispose();
         Attached = null;
-        Detached = null;
         Disconnected = null;
         Failed = null;
         StateChanged = null;

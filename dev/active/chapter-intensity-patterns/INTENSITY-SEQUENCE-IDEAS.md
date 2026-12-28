@@ -150,6 +150,9 @@ The cadence-only version changes cycle count and keeps range fixed. The range-on
 
 **Question:** Should Increase/Decrease mean changing cycle rate, stroke range, or a named intensity value that maps to both?
 
+**Answer:** The range-only sample was much more efficient than the cadence-only sample. The range-only sequence held cadence at 120 cycles/min and changed stroke range; the cadence-only sequence held range at 0–90 and changed cadence from 48 to 132 cycles/min. Their calculated peak speeds are nearly the same (about 400 positions per second), so peak speed alone does not explain the difference in perceived effect. This result favors range as the more effective control in this comparison, while leaving open whether a combined intensity mapping could improve it further.
+- The hold phase worked well. Duration is also a meaningful factor: a level should last long enough to register, but not so long that it loses its effect. The useful duration likely depends on the sequence and intensity, so it should be tested rather than fixed from this sample alone.
+
 ### E. Build with partial recovery
 
 Try five 30 second chapters with target levels Low, Medium, Low-plus, High, and Maximum. Within each chapter, make a short increase at the beginning and then hold its target. Compare it with abrupt chapter-to-chapter steps.

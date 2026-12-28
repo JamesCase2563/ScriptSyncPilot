@@ -66,7 +66,7 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 ### M6 - Integrate and remove superseded paths
 
 - [x] Add a small player adapter boundary beneath the playback workflow so session-facing ownership and observations do not depend directly on `MpvSession`. `EditorPlaybackWorkflow` and `EditorSession` now own and observe `IEditorPlaybackAdapter`; `MpvPlaybackAdapter` forwards the existing `MpvSession` operations and events. Existing mpv lifecycle and IPC tests pass (605 editor tests); no alternate player or UI was added.
-- [ ] Audit every remaining MainForm/TimelineControl responsibility against DESIGN.md and document justified presentation responsibilities.
+- [x] Audit every remaining MainForm/TimelineControl responsibility against DESIGN.md and document justified presentation responsibilities. The M6.2 audit records view-local shell/input/rendering/geometry responsibilities and flags the remaining command, pattern-planning, and direct-load seams for M6.3. See [MainForm and TimelineControl responsibility audit](DESIGN.md#mainform-and-timelinecontrol-responsibility-audit-m62-2026-12-28).
 - [ ] Confirm no core document/edit/history/playback operation reads control Enabled/text/value state or routes through a form workflow callback.
 - [ ] Remove dead event bridges, aliases, duplicate state and test-only compatibility shims after the final caller migrates.
 - [ ] Update permanent FunscriptEditor architecture to describe implemented owners and remaining view responsibilities.

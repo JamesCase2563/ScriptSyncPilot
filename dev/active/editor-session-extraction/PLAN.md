@@ -65,6 +65,7 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 
 ### M6 - Integrate and remove superseded paths
 
+- [ ] Add a small player adapter boundary beneath the playback workflow so session-facing ownership and observations do not depend directly on `MpvSession`. Preserve the current mpv behavior; multi-player UI and additional player implementations remain out of scope.
 - [ ] Audit every remaining MainForm/TimelineControl responsibility against DESIGN.md and document justified presentation responsibilities.
 - [ ] Confirm no core document/edit/history/playback operation reads control Enabled/text/value state or routes through a form workflow callback.
 - [ ] Remove dead event bridges, aliases, duplicate state and test-only compatibility shims after the final caller migrates.

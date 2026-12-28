@@ -163,6 +163,10 @@ public sealed class PlaybackSpeedCommandTests
         Application.DoEvents();
     }
 
+    private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
+        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(((MpvPlaybackAdapter)adapter).UnderlyingSession,
+            new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
+
     private static void Observe(MpvSession session, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(session,
             new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });

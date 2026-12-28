@@ -11,11 +11,11 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private const int PendingSeekVerificationTimeoutMs = 2500;
     private const int PendingSeekQueryTimeoutMs = 500;
     private const int PendingSeekRetryDelayMs = 150;
-    private readonly Func<MpvSession> _createSession;
+    private readonly Func<IEditorPlaybackAdapter> _createSession;
     private readonly IPlaybackProcessHost _processHost;
     private readonly SemaphoreSlim _transitionGate = new(1, 1);
     private CancellationTokenSource _lifetime = new();
-    private MpvSession? _session;
+    private IEditorPlaybackAdapter? _session;
     private string? _activePipe;
     private string? _ownedPipe;
     private object? _ownedProcess;
@@ -26,23 +26,23 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private long _seekGeneration;
     private PendingSeek? _pendingSeek;
     private decimal? _pendingKeyboardSpeed;
-    private MpvSession? _pendingKeyboardSpeedSession;
+    private IEditorPlaybackAdapter? _pendingKeyboardSpeedSession;
     private bool _keyboardSpeedWriteActive;
     private long _keyboardSpeedGeneration;
     private bool _isTransitioning;
     private bool _disposed;
 
-    public EditorPlaybackWorkflow(Func<MpvSession> createSession, IPlaybackProcessHost processHost)
+    public EditorPlaybackWorkflow(Func<IEditorPlaybackAdapter> createSession, IPlaybackProcessHost processHost)
     {
         _createSession = createSession ?? throw new ArgumentNullException(nameof(createSession));
         _processHost = processHost ?? throw new ArgumentNullException(nameof(processHost));
     }
 
-    public event Action<MpvSession>? Attached;
-    public event Action<MpvSession>? Disconnected;
+    public event Action<IEditorPlaybackAdapter>? Attached;
+    public event Action<IEditorPlaybackAdapter>? Disconnected;
     public event Action<string>? Failed;
     public event Action? StateChanged;
-    public MpvSession? Session => _session;
+    public IEditorPlaybackAdapter? Session => _session;
     public string? ActivePipe => _activePipe;
     public long Generation => _generation;
     public CancellationToken LifetimeToken => _lifetime.Token;
@@ -180,7 +180,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
     }
 
-    private bool IsCurrent(MpvSession session, long generation) =>
+    private bool IsCurrent(IEditorPlaybackAdapter session, long generation) =>
         !_disposed && generation == _generation && (_session is null || ReferenceEquals(_session, session));
 
     private void ShutdownCore(bool terminateOwned)
@@ -209,7 +209,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         StateChanged?.Invoke();
     }
 
-    public bool ShouldApplyPosition(MpvSession session)
+    public bool ShouldApplyPosition(IEditorPlaybackAdapter session)
     {
         if (_pendingSeek is not { } pending || !ReferenceEquals(pending.Session, session)) return true;
         if (!session.IsPaused) { _pendingSeek = null; _displayPositionSeconds = session.PositionSeconds; return true; }
@@ -276,7 +276,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
     }
 
-    private async Task AlignPausedStepAsync(MpvSession session, long generation)
+    private async Task AlignPausedStepAsync(IEditorPlaybackAdapter session, long generation)
     {
         try
         {
@@ -300,7 +300,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
     }
 
-    internal PendingSeek? BeginSeek(MpvSession session, double targetSeconds)
+    internal PendingSeek? BeginSeek(IEditorPlaybackAdapter session, double targetSeconds)
     {
         var generation = ++_seekGeneration;
         var pending = session.IsPaused ? new PendingSeek(session, targetSeconds, generation) : null;
@@ -325,9 +325,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         return Math.Abs(reportedPositionSeconds - targetSeconds) <= tolerance;
     }
 
-    internal sealed record PendingSeek(MpvSession Session, double TargetSeconds, long Generation);
+    internal sealed record PendingSeek(IEditorPlaybackAdapter Session, double TargetSeconds, long Generation);
 
-    private async Task RefreshFrameRateAsync(MpvSession session, long generation, CancellationToken cancellationToken)
+    private async Task RefreshFrameRateAsync(IEditorPlaybackAdapter session, long generation, CancellationToken cancellationToken)
     {
         try
         {
@@ -412,7 +412,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         _keyboardSpeedWriteActive = false;
     }
 
-    private async Task DrainKeyboardSpeedAsync(MpvSession session, long generation)
+    private async Task DrainKeyboardSpeedAsync(IEditorPlaybackAdapter session, long generation)
     {
         try
         {
@@ -434,7 +434,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (generation == _keyboardSpeedGeneration) _keyboardSpeedWriteActive = false;
     }
 
-    private Task WriteSpeedAsync(MpvSession session, double speed) =>
+    private Task WriteSpeedAsync(IEditorPlaybackAdapter session, double speed) =>
         session.SetSpeedAsync(speed, _lifetime.Token);
 
     public async Task SetDirectionAsync(bool forward)

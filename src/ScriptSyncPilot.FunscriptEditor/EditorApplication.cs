@@ -8,7 +8,7 @@ internal sealed class EditorApplication : IDisposable
 {
     private readonly Func<Funscript> _createDocument;
     private readonly Func<ActionHistory> _createHistory;
-    private readonly Func<MpvSession> _createPlayback;
+    private readonly Func<IEditorPlaybackAdapter> _createPlayback;
     private readonly IPlaybackProcessHost _playbackProcessHost;
     private readonly Func<SynchronizationContext> _createViewContext;
     private readonly Func<string, Funscript>? _loadDocument;
@@ -19,7 +19,7 @@ internal sealed class EditorApplication : IDisposable
     public EditorApplication(
         Func<Funscript>? createDocument = null,
         Func<ActionHistory>? createHistory = null,
-        Func<MpvSession>? createPlayback = null,
+        Func<IEditorPlaybackAdapter>? createPlayback = null,
         Func<SynchronizationContext>? createViewContext = null,
         Func<string, Funscript>? loadDocument = null,
         Action<Funscript, string>? saveDocument = null,
@@ -27,7 +27,7 @@ internal sealed class EditorApplication : IDisposable
     {
         _createDocument = createDocument ?? (() => new Funscript());
         _createHistory = createHistory ?? (() => new ActionHistory());
-        _createPlayback = createPlayback ?? (() => new MpvSession());
+        _createPlayback = createPlayback ?? (() => new MpvPlaybackAdapter());
         _playbackProcessHost = playbackProcessHost ?? new SystemPlaybackProcessHost();
         _createViewContext = createViewContext ?? (() => SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext());
         _loadDocument = loadDocument;
@@ -163,7 +163,7 @@ internal sealed class EditorSession : IDisposable
         return true;
     }
 
-    internal EditorSession(Funscript document, ActionHistory history, Func<MpvSession> createPlayback,
+    internal EditorSession(Funscript document, ActionHistory history, Func<IEditorPlaybackAdapter> createPlayback,
         Func<SynchronizationContext> createViewContext, Func<string, Funscript>? loadDocument,
         Action<Funscript, string>? saveDocument, IPlaybackProcessHost? playbackProcessHost = null)
     {

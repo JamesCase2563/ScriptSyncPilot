@@ -17,7 +17,7 @@ public sealed class EditorSessionViewRegistrationTests
         using var application = new EditorApplication(
             () => { documentCreations++; return new Funscript(); },
             () => { historyCreations++; return new ActionHistory(); },
-            () => { playbackCreations++; return new MpvSession(); },
+            () => { playbackCreations++; return new MpvPlaybackAdapter(); },
             () => context);
         var session = application.CreateSession();
         Assert.ThrowsException<InvalidOperationException>(() => application.CreateSession(),

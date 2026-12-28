@@ -153,8 +153,8 @@ public sealed class MpvSessionReplacementTests
     private static void Invoke(object target, string method, params object[] arguments) =>
         target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
 
-    private static void Observe(MpvSession session, string property, string value) =>
-        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(session,
+    private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
+        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(((MpvPlaybackAdapter)adapter).UnderlyingSession,
             new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
 
     private static Task InvokeTask(object target, string method, params object[] arguments) =>

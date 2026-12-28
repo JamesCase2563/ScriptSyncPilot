@@ -14,7 +14,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void LaunchUsesPausedOneXDefaultsAndOnlyTerminatesItsOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         var pipe = MpvTestPipe.CreatePipePath();
 
         await workflow.LaunchAsync("mpv-test.exe", "movie file.mkv", pipe);
@@ -45,7 +45,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void ExternalPlayerIsNeverTerminatedByDetachOrShutdown() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var external = new MpvTestPipe();
 
         await workflow.AttachAsync(external.PipePath);
@@ -61,7 +61,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void ReplacingOwnedPlayerWithExternalPipeTerminatesOnlyTheOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var external = new MpvTestPipe();
         var ownedPipe = MpvTestPipe.CreatePipePath();
 
@@ -80,7 +80,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void ObservationsPublishAndCallbacksFromReplacedPlayerAreIgnored() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var oldPipe = new MpvTestPipe();
         using var currentPipe = new MpvTestPipe();
 
@@ -124,7 +124,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void DirectionAndQueuedKeyboardSpeedAreWrittenInOrder() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var pipe = new MpvTestPipe();
 
         await workflow.AttachAsync(pipe.PipePath);
@@ -141,7 +141,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var oldPipe = new MpvTestPipe();
         using var currentPipe = new MpvTestPipe();
         var failures = new ConcurrentQueue<string>();
@@ -163,7 +163,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void DisconnectDuringPausedSeekQueryCleansUpOwnedPlayer() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         var failures = new ConcurrentQueue<string>();
         workflow.Failed += failures.Enqueue;
 
@@ -185,7 +185,7 @@ public sealed class EditorPlaybackWorkflowTests
     public void CurrentTransportFailuresAreReportedByPlaybackWorkflow() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
         using var pipe = new MpvTestPipe();
         var failures = new ConcurrentQueue<string>();
         workflow.Failed += failures.Enqueue;
@@ -246,9 +246,10 @@ public sealed class EditorPlaybackWorkflowTests
     private static void RunPlaybackWork(Func<Task> action) =>
         Task.Run(action).GetAwaiter().GetResult();
 
-    private static void Observe(MpvSession session, string property, string value) =>
+    private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(session, [$"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}"]);
+            .Invoke(((MpvPlaybackAdapter)adapter).UnderlyingSession,
+                [$"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}"]);
 
     private static T GetField<T>(object target, string name) =>
         (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;

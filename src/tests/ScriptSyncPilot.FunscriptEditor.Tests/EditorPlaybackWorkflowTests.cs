@@ -138,6 +138,29 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void KeypadInputIsHandledByPlaybackWorkflowWithoutAFormCallback() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
+        using var pipe = new MpvTestPipe();
+
+        await workflow.AttachAsync(pipe.PipePath);
+        await pipe.SendPropertyAsync("speed", 1.0);
+        await WaitUntilAsync(() => workflow.Speed is not null);
+        workflow.Execute(new KeypadInputCommand(Keys.Divide, workflow.Generation));
+        await pipe.ReadUntilCommandAsync("play-direction");
+        workflow.Execute(new KeypadInputCommand(Keys.Subtract, workflow.Generation));
+        workflow.Execute(new KeypadInputCommand(Keys.NumPad2, workflow.Generation));
+
+        var direction = await pipe.ReadUntilCommandAsync("play-direction");
+        var speed = await pipe.ReadUntilCommandAsync("speed");
+        AssertCommand(direction, "set_property", "play-direction", "backward");
+        AssertCommand(speed, "set_property", "speed", 0.2);
+        Assert.IsFalse(workflow.KeypadDirectionForward);
+        Assert.IsFalse(workflow.KeypadWholeNumberMode);
+    });
+
+    [TestMethod]
     public void ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();

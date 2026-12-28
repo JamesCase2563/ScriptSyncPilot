@@ -287,8 +287,10 @@ public sealed class TimelineNavigationTests
 
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
         handler.Invoke(form, [Keys.Subtract]);
+        Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, fraction"));
         handler.Invoke(form, [Keys.Add]);
+        Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
         Assert.IsTrue(timeline.TabStop);
     }

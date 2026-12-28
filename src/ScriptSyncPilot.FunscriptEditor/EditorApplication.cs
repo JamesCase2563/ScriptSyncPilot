@@ -73,7 +73,6 @@ internal sealed class EditorSession : IDisposable
     private readonly EditorPlaybackWorkflow _playbackWorkflow;
 
     private readonly List<ViewRegistration> _views = [];
-    internal event Action<EditorCommand>? CommandRequested;
     internal event Action<string>? PlaybackAttached;
     internal event Action<string>? PlaybackDisconnected;
     internal event Action<string>? PlaybackFailed;
@@ -113,7 +112,7 @@ internal sealed class EditorSession : IDisposable
 
         switch (command)
         {
-            case EditorPlaybackCommand playback when playback is not KeypadInputCommand:
+            case EditorPlaybackCommand playback:
                 _playbackWorkflow.Execute((EditorPlaybackCommand)command);
                 return true;
             case SelectTimelineActionCommand select:
@@ -159,8 +158,7 @@ internal sealed class EditorSession : IDisposable
                 return changed;
             }
         }
-        CommandRequested?.Invoke(command);
-        return true;
+        return false;
     }
 
     internal EditorSession(Funscript document, ActionHistory history, Func<IEditorPlaybackAdapter> createPlayback,
@@ -298,7 +296,8 @@ internal sealed class EditorSession : IDisposable
         var playback = new EditorPlaybackState(_playbackGeneration, _playbackWorkflow.IsConnected,
             _playbackWorkflow.IsPaused, _playbackWorkflow.PositionSeconds, _playbackWorkflow.DurationSeconds,
             _playbackWorkflow.FrameRate, _playbackWorkflow.Speed, _playbackWorkflow.ActivePipe,
-            _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning);
+            _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning,
+            _playbackWorkflow.KeypadDirectionForward, _playbackWorkflow.KeypadWholeNumberMode);
         var commands = new EditorCommandAvailabilityState(
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
@@ -348,7 +347,6 @@ internal sealed class EditorSession : IDisposable
         _playbackWorkflow.Dispose();
         foreach (var registration in _views.ToArray()) RemoveView(registration);
         _views.Clear();
-        CommandRequested = null;
         PlaybackAttached = null;
         PlaybackDisconnected = null;
         PlaybackFailed = null;
@@ -383,14 +381,12 @@ internal sealed record StepPlaybackCommand(double Seconds, bool FrameStep, long 
 internal sealed record SetPlaybackSpeedCommand(double Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record SetPlaybackDirectionCommand(bool Forward, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record QueueKeyboardSpeedCommand(decimal Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
+internal sealed record AdjustPlaybackSpeedCommand(int Direction, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record SetDirectionAndQueueSpeedCommand(bool Forward, decimal Speed, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record LaunchPlaybackCommand(string Executable, string VideoPath, string Pipe, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record AttachPlaybackCommand(string Pipe, long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record DetachPlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
 internal sealed record StopPlaybackCommand(long PlaybackGeneration) : EditorPlaybackCommand(PlaybackGeneration);
-internal sealed record NavigateTimelineCommand(TimelineNavigationDirection Direction) : EditorCommand;
-internal enum TimelineNavigationDirection { Previous, Selected, Next }
-
 internal sealed record EditorSessionState(
     long Revision,
     EditorDocumentState Document,
@@ -420,7 +416,9 @@ internal sealed record EditorPlaybackState(
     double? Speed,
     string? Endpoint,
     decimal? PendingKeyboardSpeed,
-    bool IsTransitioning);
+    bool IsTransitioning,
+    bool KeypadDirectionForward,
+    bool KeypadWholeNumberMode);
 
 internal sealed record EditorCommandAvailabilityState(
     bool CanSave,

@@ -345,6 +345,21 @@ git diff --check
 
 Result: all 41 focused playback lifecycle, speed, replacement, and timeline tests passed, 0 failed or skipped. The IPC peer is controlled and in-process; no real mpv or external-player GUI trial was run. That remains an M7 manual integration check.
 
+## M6.3 view-to-workflow command boundary - 2026-12-28
+
+Removed the generic `EditorSession.CommandRequested` event and its MainForm handler. `EditorSession.Dispatch` now handles document/edit/history/playback commands directly and returns false for unowned commands. Keypad input goes from the control as an explicit `KeypadInputCommand` to `EditorPlaybackWorkflow`, which owns keypad direction/mode, maps keypad speeds, and applies keyboard speed steps from published player observations and workflow-owned limits. Those keypad observations are published in session playback state for display. Point-navigation buttons and timeline shortcuts call view-local timeline navigation directly; the resulting seek remains an explicit playback command.
+
+MainForm still reads control values at the UI edge to form explicit speed, video-path, and pipe commands and to persist UI settings. Rendering writes control `Enabled`, `Text`, and `Value` from immutable session state. No document/edit/history/playback owner reads those control values, and no core command is routed through a form callback.
+
+Verification commands:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --verbosity minimal
+git diff --check
+```
+
+Result: all 606 editor tests passed, 0 failed or skipped; `git diff --check` passed. A focused IPC test confirms keypad mode/direction/speed commands execute through the playback workflow, and session-dispatch coverage confirms unowned commands are rejected. Real-player GUI checks remain for M7.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

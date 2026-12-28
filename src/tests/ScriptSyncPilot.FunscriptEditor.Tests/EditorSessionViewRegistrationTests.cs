@@ -8,7 +8,7 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class EditorSessionViewRegistrationTests
 {
     [TestMethod]
-    public void AdditionalHiddenViewsReuseSessionStateAndDoNotCreatePlaybackOrDuplicateCommandHandlers()
+    public void AdditionalHiddenViewsReuseSessionStateWithoutCreatingAnotherPlaybackOwner()
     {
         var documentCreations = 0;
         var historyCreations = 0;
@@ -22,22 +22,20 @@ public sealed class EditorSessionViewRegistrationTests
         var session = application.CreateSession();
         Assert.ThrowsException<InvalidOperationException>(() => application.CreateSession(),
             "One application composition cannot create a second document/history owner.");
+        Assert.IsFalse(session.Dispatch(new UnhandledEditorCommand()),
+            "Unowned commands must be rejected instead of being routed through a form callback.");
         var first = new RecordingView();
         var second = new RecordingView();
         using var firstRegistration = session.RegisterView(first);
         using var secondRegistration = session.RegisterView(second);
         secondRegistration.SetVisible(false);
 
-        var commandCount = 0;
-        session.CommandRequested += _ => commandCount++;
-        session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Next));
         session.PublishState(documentChanged: true);
         context.Drain();
 
         Assert.AreEqual(1, documentCreations);
         Assert.AreEqual(1, historyCreations);
         Assert.AreEqual(0, playbackCreations);
-        Assert.AreEqual(1, commandCount);
         Assert.AreEqual(1, first.States.Count, "The stale initial snapshot must be skipped.");
         Assert.AreEqual(0, second.States.Count, "A hidden view must not receive updates.");
         Assert.AreSame(first.States[0].Document, session.State.Document,
@@ -61,6 +59,8 @@ public sealed class EditorSessionViewRegistrationTests
         public List<EditorSessionState> States { get; } = [];
         public void RenderState(EditorSessionState state) => States.Add(state);
     }
+
+    private sealed record UnhandledEditorCommand : EditorCommand;
 
     private sealed class QueuedSynchronizationContext : SynchronizationContext
     {

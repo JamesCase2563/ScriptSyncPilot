@@ -6,6 +6,10 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// <summary>Owns the playback connection, command lifetime, and any player process launched by this editor.</summary>
 internal sealed class EditorPlaybackWorkflow : IDisposable
 {
+    private const decimal KeyboardSpeedMinimum = 0.10m;
+    private const decimal KeyboardSpeedMaximum = 5.00m;
+    private const decimal KeyboardSpeedIncrement = 0.05m;
+    private const int KeyboardSpeedDecimalPlaces = 2;
     private const double SeekPositionToleranceSeconds = 0.0005;
     private const int PendingSeekVerificationDelayMs = 200;
     private const int PendingSeekVerificationTimeoutMs = 2500;
@@ -29,6 +33,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private IEditorPlaybackAdapter? _pendingKeyboardSpeedSession;
     private bool _keyboardSpeedWriteActive;
     private long _keyboardSpeedGeneration;
+    private bool _keypadDirectionForward = true;
+    private bool _keypadWholeNumberMode = true;
     private bool _isTransitioning;
     private bool _disposed;
 
@@ -47,6 +53,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public long Generation => _generation;
     public CancellationToken LifetimeToken => _lifetime.Token;
     public decimal? PendingKeyboardSpeed => _pendingKeyboardSpeed;
+    public bool KeypadDirectionForward => _keypadDirectionForward;
+    public bool KeypadWholeNumberMode => _keypadWholeNumberMode;
     public bool IsConnected => _session is not null;
     public bool IsTransitioning => _isTransitioning;
     public bool IsPaused => _session?.IsPaused ?? true;
@@ -392,6 +400,86 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         await WriteSpeedAsync(session, speed).ConfigureAwait(false);
     }
 
+    public async Task AdjustKeyboardSpeedAsync(int direction)
+    {
+        var session = _session;
+        if (session?.Speed is not { } observed || direction is not (-1 or 1)) return;
+
+        var current = _pendingKeyboardSpeed ?? decimal.Round((decimal)observed, KeyboardSpeedDecimalPlaces);
+        if ((current > KeyboardSpeedMaximum && direction > 0)
+            || (current < KeyboardSpeedMinimum && direction < 0))
+            return;
+        if (!TryCalculateKeyboardSpeed(current, direction, KeyboardSpeedIncrement,
+                KeyboardSpeedMinimum, KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var target))
+            return;
+        await QueueKeyboardSpeedAsync(target).ConfigureAwait(false);
+    }
+
+    private async Task HandleKeypadInputAsync(Keys key)
+    {
+        switch (key)
+        {
+            case Keys.Add:
+                _keypadWholeNumberMode = true;
+                StateChanged?.Invoke();
+                return;
+            case Keys.Subtract:
+                _keypadWholeNumberMode = false;
+                StateChanged?.Invoke();
+                return;
+            case Keys.Multiply:
+            case Keys.Divide:
+            {
+                var session = _session;
+                if (session?.Speed is null) return;
+                _keypadDirectionForward = key == Keys.Multiply;
+                StateChanged?.Invoke();
+                await SetDirectionAsync(_keypadDirectionForward).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        if (key is < Keys.NumPad0 or > Keys.NumPad9 || _session?.Speed is null) return;
+        var digit = (int)key - (int)Keys.NumPad0;
+        if (!TryMapKeypadSpeed(digit, _keypadWholeNumberMode, KeyboardSpeedMinimum,
+                KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
+            return;
+        await SetDirectionAsync(_keypadDirectionForward).ConfigureAwait(false);
+        await QueueKeyboardSpeedAsync(speed).ConfigureAwait(false);
+    }
+
+    internal static bool TryCalculateKeyboardSpeed(
+        decimal current,
+        int direction,
+        decimal increment,
+        decimal minimum,
+        decimal maximum,
+        int decimalPlaces,
+        out decimal target)
+    {
+        target = decimal.Round(current + direction * increment, decimalPlaces);
+        target = Math.Clamp(target, minimum, maximum);
+        return target != current;
+    }
+
+    internal static bool TryMapKeypadSpeed(
+        int digit,
+        bool wholeNumberMode,
+        decimal minimum,
+        decimal maximum,
+        int decimalPlaces,
+        out decimal speed)
+    {
+        speed = digit == 0 ? 1.0m : wholeNumberMode ? digit : digit / 10m;
+        if (digit is < 0 or > 9 || (wholeNumberMode && digit > Math.Floor((double)maximum)))
+        {
+            speed = 0;
+            return false;
+        }
+        speed = decimal.Round(Math.Clamp(speed, minimum, maximum), decimalPlaces);
+        return true;
+    }
+
     public Task QueueKeyboardSpeedAsync(decimal target)
     {
         var session = _session;
@@ -446,7 +534,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public void Execute(EditorPlaybackCommand command)
     {
         if (_disposed || command.PlaybackGeneration != _generation
-            || (_session is null && command is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand)) return;
+            || (_session is null && command is not LaunchPlaybackCommand and not AttachPlaybackCommand
+                and not StopPlaybackCommand and not KeypadInputCommand)) return;
         _ = ExecuteCoreAsync(command);
     }
 
@@ -462,6 +551,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 case SetPlaybackSpeedCommand speed: await SetSpeedAsync(speed.Speed).ConfigureAwait(false); break;
                 case SetPlaybackDirectionCommand direction: await SetDirectionAsync(direction.Forward).ConfigureAwait(false); break;
                 case QueueKeyboardSpeedCommand speed: await QueueKeyboardSpeedAsync(speed.Speed).ConfigureAwait(false); break;
+                case AdjustPlaybackSpeedCommand speed: await AdjustKeyboardSpeedAsync(speed.Direction).ConfigureAwait(false); break;
+                case KeypadInputCommand keypad: await HandleKeypadInputAsync(keypad.Key).ConfigureAwait(false); break;
                 case SetDirectionAndQueueSpeedCommand combined:
                     await SetDirectionAsync(combined.Forward).ConfigureAwait(false);
                     await QueueKeyboardSpeedAsync(combined.Speed).ConfigureAwait(false);

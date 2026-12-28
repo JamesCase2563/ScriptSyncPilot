@@ -10,10 +10,6 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// </summary>
 public sealed class MainForm : Form, IEditorSessionView
 {
-    private enum KeypadPlaybackDirection { Forward, Backward }
-    private enum KeypadSpeedMode { WholeNumber, Fractional }
-
-
     private readonly EditorSettings _settings;
     private readonly EditorSession _session;
     private IEditorViewRegistration? _formRegistration;
@@ -74,8 +70,6 @@ public sealed class MainForm : Form, IEditorSessionView
     private bool _isClosing;
     private bool _syncingZoom;
     private bool _syncingSpeed;
-    private KeypadPlaybackDirection _keypadPlaybackDirection = KeypadPlaybackDirection.Forward;
-    private KeypadSpeedMode _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
     private TimelineWheelFilter? _wheelFilter;
     private PatternInsertionDialog? _patternDialog;
 
@@ -161,12 +155,10 @@ public sealed class MainForm : Form, IEditorSessionView
         _forwardFrameButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(1, true, _session.State.Playback.Generation));
         _forward1SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(1, false, _session.State.Playback.Generation));
         _forward10SButton.Click += (_, _) => _session.Dispatch(new StepPlaybackCommand(10, false, _session.State.Playback.Generation));
-        _previousPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Previous));
-        _selectedPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Selected));
-        _nextPointButton.Click += (_, _) => _session.Dispatch(new NavigateTimelineCommand(TimelineNavigationDirection.Next));
+        _previousPointButton.Click += (_, _) => _timeline.NavigateToPreviousAction();
+        _selectedPointButton.Click += (_, _) => _timeline.NavigateToSelectedAction();
+        _nextPointButton.Click += (_, _) => _timeline.NavigateToNextAction();
         _timeline.NavigationAvailabilityChanged += (_, _) => UpdatePointNavigationButtons();
-        UpdateKeypadModeIndicator();
-
         foreach (var button in new[] { _launchButton, _attachButton, _playPauseButton, _resetSpeedButton,
             _back10SButton, _back1SButton, _backFrameButton, _forwardFrameButton, _forward1SButton, _forward10SButton,
             _previousPointButton, _selectedPointButton, _nextPointButton })
@@ -180,11 +172,11 @@ public sealed class MainForm : Form, IEditorSessionView
         _timelineRegistration = _session.RegisterView(_timeline);
         VisibleChanged += (_, _) => _formRegistration?.SetVisible(Visible);
         _timeline.VisibleChanged += (_, _) => _timelineRegistration?.SetVisible(_timeline.Visible);
-        _session.CommandRequested += OnEditorCommandRequested;
         _session.PlaybackAttached += OnPlaybackAttached;
         _session.PlaybackDisconnected += OnPlaybackDisconnected;
         _session.PlaybackFailed += OnPlaybackFailed;
         _timeline.RenderState(_session.State);
+        RenderState(_session.State);
         if (_settings.LastScriptPath.Length > 0 && File.Exists(_settings.LastScriptPath))
         {
             var startupDocument = _session.OpenDocument(_settings.LastScriptPath, DocumentPromptAnswer.DiscardChanges);
@@ -225,24 +217,12 @@ public sealed class MainForm : Form, IEditorSessionView
         {
             _formRegistration?.Dispose();
             _timelineRegistration?.Dispose();
-            _session.CommandRequested -= OnEditorCommandRequested;
             _session.PlaybackAttached -= OnPlaybackAttached;
             _session.PlaybackDisconnected -= OnPlaybackDisconnected;
             _session.PlaybackFailed -= OnPlaybackFailed;
             _session.Dispose();
         }
         base.Dispose(disposing);
-    }
-
-    private void OnEditorCommandRequested(EditorCommand command)
-    {
-        switch (command)
-        {
-            case KeypadInputCommand keypad: OnKeypadKeyRequested(keypad.Key); break;
-            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Previous }: _timeline.NavigateToPreviousAction(); break;
-            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Selected }: _timeline.NavigateToSelectedAction(); break;
-            case NavigateTimelineCommand { Direction: TimelineNavigationDirection.Next }: _timeline.NavigateToNextAction(); break;
-        }
     }
 
     private void OnPlaybackAttached(string endpoint)
@@ -454,82 +434,15 @@ public sealed class MainForm : Form, IEditorSessionView
         return bar;
     }
 
-    private void UpdateKeypadModeIndicator()
+    private void UpdateKeypadModeIndicator(EditorPlaybackState playback)
     {
-        var direction = _keypadPlaybackDirection == KeypadPlaybackDirection.Forward ? "forward" : "backward";
-        var mode = _keypadSpeedMode == KeypadSpeedMode.WholeNumber ? "whole" : "fraction";
+        var direction = playback.KeypadDirectionForward ? "forward" : "backward";
+        var mode = playback.KeypadWholeNumberMode ? "whole" : "fraction";
         _keypadModeLabel.Text = $"  Keypad: {direction}, {mode}";
     }
 
-    private void OnKeypadKeyRequested(Keys key)
-    {
-        switch (key)
-        {
-            case Keys.Multiply:
-                _ = SetKeypadDirectionAsync(KeypadPlaybackDirection.Forward);
-                break;
-            case Keys.Divide:
-                _ = SetKeypadDirectionAsync(KeypadPlaybackDirection.Backward);
-                break;
-            case Keys.Add:
-                _keypadSpeedMode = KeypadSpeedMode.WholeNumber;
-                break;
-            case Keys.Subtract:
-                _keypadSpeedMode = KeypadSpeedMode.Fractional;
-                break;
-            default:
-                if (key is >= Keys.NumPad0 and <= Keys.NumPad9)
-                    _ = ApplyKeypadSpeedAsync((int)key - (int)Keys.NumPad0);
-                return;
-        }
-
-        UpdateKeypadModeIndicator();
-    }
-
-    private async Task SetKeypadDirectionAsync(KeypadPlaybackDirection direction)
-    {
-        if (!_session.State.Commands.CanChangeSpeed || !_speedInput.Enabled) return;
-        if (!await SetPlaybackDirectionAsync(direction == KeypadPlaybackDirection.Forward)) return;
-        _keypadPlaybackDirection = direction;
-        UpdateKeypadModeIndicator();
-    }
-
-    private async Task ApplyKeypadSpeedAsync(int digit)
-    {
-        if (!_session.State.Commands.CanChangeSpeed || !_speedInput.Enabled || digit is < 0 or > 9) return;
-
-        if (_keypadSpeedMode == KeypadSpeedMode.WholeNumber
-            && (digit < 1 || digit > Math.Floor((double)_speedInput.Maximum)))
-            return;
-
-        if (!TryMapKeypadSpeed(digit, _keypadSpeedMode == KeypadSpeedMode.WholeNumber,
-                _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var speed))
-            return;
-
-        _session.Dispatch(new SetDirectionAndQueueSpeedCommand(
-            _keypadPlaybackDirection == KeypadPlaybackDirection.Forward,
-            speed,
-            _session.State.Playback.Generation));
-    }
-
-    internal static bool TryMapKeypadSpeed(
-        int digit,
-        bool wholeNumberMode,
-        decimal minimum,
-        decimal maximum,
-        int decimalPlaces,
-        out decimal speed)
-    {
-        speed = digit == 0 ? 1.0m : wholeNumberMode ? digit : digit / 10m;
-        if (digit is < 0 or > 9 || (wholeNumberMode && digit > Math.Floor((double)maximum)))
-        {
-            speed = 0;
-            return false;
-        }
-
-        speed = decimal.Round(Math.Clamp(speed, minimum, maximum), decimalPlaces);
-        return true;
-    }
+    private void OnKeypadKeyRequested(Keys key) =>
+        _session.Dispatch(new KeypadInputCommand(key, _session.State.Playback.Generation));
 
     private Control BuildTimelineFooter()
     {
@@ -854,6 +767,7 @@ public sealed class MainForm : Form, IEditorSessionView
             }
         }
         finally { _syncingSpeed = false; }
+        UpdateKeypadModeIndicator(playback);
         UpdatePointNavigationButtons();
     }
 
@@ -975,58 +889,17 @@ public sealed class MainForm : Form, IEditorSessionView
                 break;
             case Keys.Up:
                 if (e.Modifiers != Keys.None) return;
-                _ = AdjustPlaybackSpeedAsync(direction: 1);
+                _session.Dispatch(new AdjustPlaybackSpeedCommand(1, _session.State.Playback.Generation));
                 break;
             case Keys.Down:
                 if (e.Modifiers != Keys.None) return;
-                _ = AdjustPlaybackSpeedAsync(direction: -1);
+                _session.Dispatch(new AdjustPlaybackSpeedCommand(-1, _session.State.Playback.Generation));
                 break;
             default:
                 return;
         }
         e.Handled = true;
         e.SuppressKeyPress = true;
-    }
-
-    private Task AdjustPlaybackSpeedAsync(int direction)
-    {
-        var state = _session.State;
-        if (!state.Commands.CanChangeSpeed || !_speedInput.Enabled || direction is not (-1 or 1))
-            return Task.CompletedTask;
-
-        var current = state.Playback.PendingKeyboardSpeed
-            ?? (state.Playback.Speed is { } observed
-                ? decimal.Round((decimal)observed, _speedInput.DecimalPlaces)
-                : _speedInput.Value);
-        if ((current > _speedInput.Maximum && direction > 0)
-            || (current < _speedInput.Minimum && direction < 0))
-            return Task.CompletedTask;
-        if (!TryCalculateKeyboardSpeed(current, direction, _speedInput.Increment,
-                _speedInput.Minimum, _speedInput.Maximum, _speedInput.DecimalPlaces, out var clamped))
-            return Task.CompletedTask;
-
-        _session.Dispatch(new QueueKeyboardSpeedCommand(clamped, state.Playback.Generation));
-        return Task.CompletedTask;
-    }
-
-    private Task<bool> SetPlaybackDirectionAsync(bool forward)
-    {
-        if (_isClosing || !_session.State.Commands.CanChangeSpeed) return Task.FromResult(false);
-        return Task.FromResult(_session.Dispatch(new SetPlaybackDirectionCommand(forward, _session.State.Playback.Generation)));
-    }
-
-    internal static bool TryCalculateKeyboardSpeed(
-        decimal current,
-        int direction,
-        decimal increment,
-        decimal minimum,
-        decimal maximum,
-        int decimalPlaces,
-        out decimal target)
-    {
-        target = decimal.Round(current + direction * increment, decimalPlaces);
-        target = Math.Clamp(target, minimum, maximum);
-        return target != current;
     }
 
     private void OnPatternDialogKeyDown(KeyEventArgs e)

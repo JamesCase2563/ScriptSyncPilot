@@ -289,7 +289,7 @@ dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Fun
 git diff --check
 ```
 
-Result: editor and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Migrated seek ownership tests to exercise the workflow boundary. Tests were not executed here; playback workflow verification and a real mpv integration trial remain for M5.5.
+Result: editor and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Migrated seek ownership tests to exercise the workflow boundary. Tests were not executed here; playback workflow verification continued through M5.5, and a real mpv integration trial remains for M7.
 
 ## M5.2 playback commands and published observations - 2026-12-26
 
@@ -302,7 +302,7 @@ dotnet build src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Fun
 git diff --check
 ```
 
-Result: editor, HandySync dependency, and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed. Full behavioral tests and manual mpv checks remain for M5.5.
+Result: editor, HandySync dependency, and editor test projects compiled with 0 warnings and 0 errors; `git diff --check` passed. Tests were not executed. Full behavioral tests continued through M5.5; manual mpv checks remain for M7.
 
 ## M5.3 playback ownership and observation verification - 2026-12-27
 
@@ -315,7 +315,7 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 git diff --check
 ```
 
-Result: all 5 focused playback workflow tests passed, 0 failed or skipped. These tests establish workflow behavior against a controlled IPC peer; no real mpv process or external player was exercised. The GUI/mpv integration trial remains outstanding for M5.5.
+Result: all 5 focused playback workflow tests passed, 0 failed or skipped. These tests establish workflow behavior against a controlled IPC peer; no real mpv process or external player was exercised. The GUI/mpv integration trial remains outstanding for M7.
 
 ## M5.4 form playback path removal - 2026-12-28
 
@@ -330,7 +330,20 @@ dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.Funs
 git diff --check
 ```
 
-Result: all 18 focused playback workflow, speed, and stale-session tests passed, 0 failed or skipped; `git diff --check` passed. Full editor-suite and real-player integration checks remain for M7/M5.5.
+Result: all 18 focused playback workflow, speed, and stale-session tests passed, 0 failed or skipped; `git diff --check` passed. Full editor-suite and real-player integration checks remain for M7.
+
+## M5.5 playback lifecycle and follow verification - 2026-12-28
+
+Added controlled IPC cases for replacing a player while paused-seek confirmation is waiting on a position query, disconnecting an editor-owned player during that query, and reporting failures from the current session's seek and toggle commands. These assert stale errors do not leak after replacement/disconnect and owned-process cleanup still occurs. Existing tests cover external-player preservation and ownership transfer rules. Added a UI integration test that delivers playing position observations through EditorSession to TimelineControl and verifies follow advances the viewport while preserving zoom.
+
+Verification command:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~EditorPlaybackWorkflowTests|FullyQualifiedName~MpvSessionReplacementTests|FullyQualifiedName~PlaybackSpeedCommandTests|FullyQualifiedName~NumericPositionEntryTests" --verbosity minimal
+git diff --check
+```
+
+Result: all 41 focused playback lifecycle, speed, replacement, and timeline tests passed, 0 failed or skipped. The IPC peer is controlled and in-process; no real mpv or external-player GUI trial was run. That remains an M7 manual integration check.
 
 ## Manual GUI and mpv trial
 

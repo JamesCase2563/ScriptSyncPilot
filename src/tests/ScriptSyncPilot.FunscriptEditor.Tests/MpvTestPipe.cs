@@ -13,6 +13,9 @@ internal sealed class MpvTestPipe : IDisposable
     private readonly Channel<string> _commands = Channel.CreateUnbounded<string>();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly Task _serverTask;
+    private readonly TaskCompletionSource _positionQueryObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<double> _positionQueryResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _holdPositionQueries;
     private bool _disposed;
 
     public MpvTestPipe(string? pipePath = null)
@@ -25,6 +28,18 @@ internal sealed class MpvTestPipe : IDisposable
     }
 
     public string PipePath { get; }
+
+    public Task PositionQueryObserved => _positionQueryObserved.Task;
+
+    public void HoldPositionQueries() => _holdPositionQueries = true;
+
+    public void CompletePositionQuery(double position) => _positionQueryResult.TrySetResult(position);
+
+    public void Disconnect()
+    {
+        _lifetime.Cancel();
+        _server.Dispose();
+    }
 
     private async Task ServeAsync()
     {
@@ -59,7 +74,12 @@ internal sealed class MpvTestPipe : IDisposable
             || !root.TryGetProperty("command", out var values)
             || values.GetArrayLength() < 2 || values[0].GetString() != "get_property") return;
         var property = values[1].GetString();
-        var value = property == "container-fps" ? 24 : 30;
+        double value = property == "container-fps" ? 24 : 30;
+        if (property == "time-pos" && _holdPositionQueries)
+        {
+            _positionQueryObserved.TrySetResult();
+            value = await _positionQueryResult.Task.WaitAsync(_lifetime.Token);
+        }
         var response = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             request_id = requestId.GetInt32(), error = "success", data = value

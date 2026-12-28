@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -135,6 +137,102 @@ public sealed class EditorPlaybackWorkflowTests
         AssertCommand(speed, "set_property", "speed", 1.25);
     }
 
+    [TestMethod]
+    public async Task ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError()
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var oldPipe = new MpvTestPipe();
+        using var currentPipe = new MpvTestPipe();
+        var failures = new ConcurrentQueue<string>();
+        workflow.Failed += failures.Enqueue;
+
+        await workflow.AttachAsync(oldPipe.PipePath);
+        oldPipe.HoldPositionQueries();
+        await workflow.SeekAsync(10);
+        await oldPipe.PositionQueryObserved.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await workflow.AttachAsync(currentPipe.PipePath);
+
+        Assert.AreEqual(currentPipe.PipePath, workflow.ActivePipe);
+        Assert.AreEqual(0, workflow.PositionSeconds);
+        Assert.AreEqual(0, failures.Count, "A failed old-player query must not be reported after replacement.");
+    }
+
+    [TestMethod]
+    public async Task DisconnectDuringPausedSeekQueryCleansUpOwnedPlayer()
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        var failures = new ConcurrentQueue<string>();
+        workflow.Failed += failures.Enqueue;
+
+        await workflow.LaunchAsync("mpv-test.exe", "movie.mkv", @"\\.\pipe\editor-playback-disconnect-test");
+        var process = host.Started.Single();
+        process.Pipe.HoldPositionQueries();
+        await workflow.SeekAsync(8);
+        await process.Pipe.PositionQueryObserved.WaitAsync(TimeSpan.FromSeconds(3));
+        process.Pipe.Disconnect();
+
+        await WaitUntilAsync(() => workflow.Session is null && process.Terminations == 1);
+
+        Assert.IsFalse(workflow.IsConnected);
+        Assert.AreEqual(1, process.Terminations);
+        Assert.AreEqual(0, failures.Count, "Cleanup of the disconnected player must suppress its stale seek failure.");
+    }
+
+    [TestMethod]
+    public async Task CurrentTransportFailuresAreReportedByPlaybackWorkflow()
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
+        using var pipe = new MpvTestPipe();
+        var failures = new ConcurrentQueue<string>();
+        workflow.Failed += failures.Enqueue;
+
+        await workflow.AttachAsync(pipe.PipePath);
+        workflow.Session!.Dispose();
+        await workflow.SeekAsync(3);
+        await WaitUntilAsync(() => failures.Count == 1);
+        workflow.Execute(new TogglePlaybackCommand(workflow.Generation));
+        await WaitUntilAsync(() => failures.Count == 2);
+
+        CollectionAssert.AreEqual(new[]
+        {
+            "Seek failed: mpv IPC pipe is not connected.",
+            "Playback command failed: mpv IPC pipe is not connected.",
+        }, failures.ToArray());
+    }
+
+    [STATestMethod]
+    public void TimelineFollowTracksPublishedPlayingPositionAndKeepsZoom()
+    {
+        using var pipe = new MpvTestPipe();
+        using var form = new MainForm(new EditorSettings());
+        form.ClientSize = new System.Drawing.Size(1100, 700);
+        form.Show();
+        System.Windows.Forms.Application.DoEvents();
+        var editorSession = GetField<EditorSession>(form, "_session");
+        var timeline = GetField<TimelineControl>(form, "_timeline");
+        timeline.PixelsPerSecond = 100;
+        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
+        PumpUntil(() => editorSession.State.Playback.IsConnected);
+
+        pipe.SendPropertyAsync("duration", 120.0).GetAwaiter().GetResult();
+        pipe.SendPropertyAsync("pause", false).GetAwaiter().GetResult();
+        pipe.SendPropertyAsync("time-pos", 5.0).GetAwaiter().GetResult();
+        PumpUntil(() => timeline.PlayheadSeconds == 5);
+        var startAtFive = GetField<HScrollBar>(timeline, "_scrollBar").Value;
+
+        pipe.SendPropertyAsync("time-pos", 15.0).GetAwaiter().GetResult();
+        PumpUntil(() => timeline.PlayheadSeconds == 15);
+
+        Assert.IsTrue(GetField<HScrollBar>(timeline, "_scrollBar").Value > startAtFive,
+            "Published playing positions should advance the timeline viewport at the active follow anchor.");
+        Assert.AreEqual(100.0, timeline.PixelsPerSecond, "Follow must preserve the user's zoom.");
+        Assert.AreEqual(15.0, timeline.PlayheadSeconds);
+    }
+
     private static void AssertCommand(string line, string name, string property, object value)
     {
         using var document = JsonDocument.Parse(line);
@@ -148,6 +246,20 @@ public sealed class EditorPlaybackWorkflowTests
     private static void Observe(MpvSession session, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(session, [$"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}"]);
+
+    private static T GetField<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            System.Windows.Forms.Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        Assert.IsTrue(condition(), "The UI did not render the expected playback state before timeout.");
+    }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {

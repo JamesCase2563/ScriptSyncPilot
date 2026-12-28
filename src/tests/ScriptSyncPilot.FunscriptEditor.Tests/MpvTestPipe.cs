@@ -29,6 +29,8 @@ internal sealed class MpvTestPipe : IDisposable
 
     public string PipePath { get; }
 
+    public static string CreatePipePath() => $@"\\.\pipe\ssp-editor-playback-{Guid.NewGuid():N}";
+
     public Task PositionQueryObserved => _positionQueryObserved.Task;
 
     public void HoldPositionQueries() => _holdPositionQueries = true;
@@ -47,12 +49,12 @@ internal sealed class MpvTestPipe : IDisposable
         {
             while (!_lifetime.IsCancellationRequested)
             {
-                await _server.WaitForConnectionAsync(_lifetime.Token);
+                await _server.WaitForConnectionAsync(_lifetime.Token).ConfigureAwait(false);
                 using var reader = new StreamReader(_server, Encoding.UTF8, leaveOpen: true);
-                while (await reader.ReadLineAsync(_lifetime.Token) is { } line)
+                while (await reader.ReadLineAsync(_lifetime.Token).ConfigureAwait(false) is { } line)
                 {
                     _commands.Writer.TryWrite(line);
-                    await RespondToQueryAsync(line);
+                    await RespondToQueryAsync(line).ConfigureAwait(false);
                 }
                 if (!_lifetime.IsCancellationRequested && _server.IsConnected) _server.Disconnect();
             }
@@ -78,17 +80,17 @@ internal sealed class MpvTestPipe : IDisposable
         if (property == "time-pos" && _holdPositionQueries)
         {
             _positionQueryObserved.TrySetResult();
-            value = await _positionQueryResult.Task.WaitAsync(_lifetime.Token);
+            value = await _positionQueryResult.Task.WaitAsync(_lifetime.Token).ConfigureAwait(false);
         }
         var response = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             request_id = requestId.GetInt32(), error = "success", data = value
         }) + "\n");
-        await _writeGate.WaitAsync(_lifetime.Token);
+        await _writeGate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
         try
         {
-            await _server.WriteAsync(response, _lifetime.Token);
-            await _server.FlushAsync(_lifetime.Token);
+            await _server.WriteAsync(response, _lifetime.Token).ConfigureAwait(false);
+            await _server.FlushAsync(_lifetime.Token).ConfigureAwait(false);
         }
         finally { _writeGate.Release(); }
     }
@@ -96,11 +98,11 @@ internal sealed class MpvTestPipe : IDisposable
     public async Task SendPropertyAsync(string property, object value)
     {
         var line = JsonSerializer.Serialize(new { @event = "property-change", name = property, data = value }) + "\n";
-        await _writeGate.WaitAsync(_lifetime.Token);
+        await _writeGate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
         try
         {
-            await _server.WriteAsync(Encoding.UTF8.GetBytes(line), _lifetime.Token);
-            await _server.FlushAsync(_lifetime.Token);
+            await _server.WriteAsync(Encoding.UTF8.GetBytes(line), _lifetime.Token).ConfigureAwait(false);
+            await _server.FlushAsync(_lifetime.Token).ConfigureAwait(false);
         }
         finally { _writeGate.Release(); }
     }
@@ -109,7 +111,7 @@ internal sealed class MpvTestPipe : IDisposable
     {
         while (true)
         {
-            var line = await _commands.Reader.ReadAsync(_lifetime.Token);
+            var line = await _commands.Reader.ReadAsync(_lifetime.Token).ConfigureAwait(false);
             using var document = JsonDocument.Parse(line);
             var command = document.RootElement.GetProperty("command");
             if (command.GetArrayLength() >= 2

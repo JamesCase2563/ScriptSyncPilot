@@ -60,7 +60,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentException.ThrowIfNullOrWhiteSpace(videoPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(pipe);
-        await _transitionGate.WaitAsync();
+        await _transitionGate.WaitAsync().ConfigureAwait(false);
         _isTransitioning = true;
         StateChanged?.Invoke();
         try
@@ -78,7 +78,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 return;
             }
 
-            await AttachCoreAsync(pipe);
+            await AttachCoreAsync(pipe).ConfigureAwait(false);
         }
         finally
         {
@@ -91,7 +91,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public async Task AttachAsync(string pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        await _transitionGate.WaitAsync();
+        await _transitionGate.WaitAsync().ConfigureAwait(false);
         _isTransitioning = true;
         StateChanged?.Invoke();
         try
@@ -99,7 +99,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             var preserveOwned = _ownedProcess is not null && _processHost.IsRunning(_ownedProcess)
                 && string.Equals(pipe, _ownedPipe, StringComparison.OrdinalIgnoreCase);
             ShutdownCore(terminateOwned: !preserveOwned);
-            await AttachCoreAsync(pipe);
+            await AttachCoreAsync(pipe).ConfigureAwait(false);
         }
         finally
         {
@@ -127,7 +127,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         };
         try
         {
-            await session.AttachAsync(pipe, lifetime.Token);
+            await session.AttachAsync(pipe, lifetime.Token).ConfigureAwait(false);
             if (!IsCurrent(session, generation) || lifetime.IsCancellationRequested)
             {
                 session.Dispose();
@@ -221,7 +221,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try
         {
             var token = _lifetime.Token;
-            await Task.Delay(PendingSeekVerificationDelayMs, token);
+            await Task.Delay(PendingSeekVerificationDelayMs, token).ConfigureAwait(false);
             var deadline = Environment.TickCount64 + PendingSeekVerificationTimeoutMs;
             var retried = false;
             double? last = null;
@@ -231,7 +231,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     timeout.CancelAfter(PendingSeekQueryTimeoutMs);
-                    var actual = await pending.Session.GetPositionAsync(timeout.Token);
+                    var actual = await pending.Session.GetPositionAsync(timeout.Token).ConfigureAwait(false);
                     if (!IsCurrent(pending) || !pending.Session.IsPaused) return;
                     last = actual;
                     if (IsPositionNearSeekTarget(pending.TargetSeconds, actual, pending.Session.FrameRate))
@@ -247,7 +247,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 if (!IsCurrent(pending) || !pending.Session.IsPaused) return;
                 if (!retried)
                 {
-                    await pending.Session.SeekAsync(pending.TargetSeconds, token);
+                    await pending.Session.SeekAsync(pending.TargetSeconds, token).ConfigureAwait(false);
                     retried = true;
                 }
                 if (Environment.TickCount64 >= deadline)
@@ -260,7 +260,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                     StateChanged?.Invoke();
                     return;
                 }
-                await Task.Delay(PendingSeekRetryDelayMs, token);
+                await Task.Delay(PendingSeekRetryDelayMs, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -281,10 +281,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try
         {
             var token = _lifetime.Token;
-            await Task.Delay(PendingSeekVerificationDelayMs, token);
+            await Task.Delay(PendingSeekVerificationDelayMs, token).ConfigureAwait(false);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(PendingSeekQueryTimeoutMs);
-            var actual = await session.GetPositionAsync(timeout.Token);
+            var actual = await session.GetPositionAsync(timeout.Token).ConfigureAwait(false);
             if (!token.IsCancellationRequested && generation == _seekGeneration
                 && ReferenceEquals(_session, session) && session.IsPaused)
             {
@@ -331,7 +331,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     {
         try
         {
-            var frameRate = await session.GetFrameRateAsync(cancellationToken);
+            var frameRate = await session.GetFrameRateAsync(cancellationToken).ConfigureAwait(false);
             if (!IsCurrent(session, generation)) return;
             _observedFrameRate = frameRate;
             StateChanged?.Invoke();
@@ -350,7 +350,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         var generation = _seekGeneration;
         try
         {
-            await session.SeekAsync(seconds, _lifetime.Token);
+            await session.SeekAsync(seconds, _lifetime.Token).ConfigureAwait(false);
             if (pending is not null) _ = VerifyPausedSeekAsync(pending);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
@@ -372,15 +372,15 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (session is null) return;
         var generation = ++_seekGeneration;
         _pendingSeek = null;
-        if (frameStep) await session.StepFrameAsync(seconds > 0, _lifetime.Token);
-        else await session.SeekRelativeAsync(seconds, _lifetime.Token);
+        if (frameStep) await session.StepFrameAsync(seconds > 0, _lifetime.Token).ConfigureAwait(false);
+        else await session.SeekRelativeAsync(seconds, _lifetime.Token).ConfigureAwait(false);
         if (session.IsPaused) _ = AlignPausedStepAsync(session, generation);
     }
 
     public async Task TogglePauseAsync()
     {
         var session = _session;
-        if (session is not null) await session.SetPauseAsync(!session.IsPaused, _lifetime.Token);
+        if (session is not null) await session.SetPauseAsync(!session.IsPaused, _lifetime.Token).ConfigureAwait(false);
     }
 
     public async Task SetSpeedAsync(double speed)
@@ -389,7 +389,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (session is null) return;
         ClearKeyboardSpeed();
         StateChanged?.Invoke();
-        await WriteSpeedAsync(session, speed);
+        await WriteSpeedAsync(session, speed).ConfigureAwait(false);
     }
 
     public Task QueueKeyboardSpeedAsync(decimal target)
@@ -422,7 +422,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 var target = _pendingKeyboardSpeed;
                 if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session) || target == sent) break;
                 sent = target;
-                await WriteSpeedAsync(session, (double)target.Value);
+                await WriteSpeedAsync(session, (double)target.Value).ConfigureAwait(false);
                 if (_pendingKeyboardSpeed == sent) break;
             }
         }
@@ -440,7 +440,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public async Task SetDirectionAsync(bool forward)
     {
         var session = _session;
-        if (session is not null) await session.SetPlayDirectionAsync(forward, _lifetime.Token);
+        if (session is not null) await session.SetPlayDirectionAsync(forward, _lifetime.Token).ConfigureAwait(false);
     }
 
     public void Execute(EditorPlaybackCommand command)
@@ -456,18 +456,18 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         {
             switch (command)
             {
-                case SeekPlaybackCommand seek: await SeekAsync(seek.Seconds); break;
-                case TogglePlaybackCommand: await TogglePauseAsync(); break;
-                case StepPlaybackCommand step: await StepAsync(step.Seconds, step.FrameStep); break;
-                case SetPlaybackSpeedCommand speed: await SetSpeedAsync(speed.Speed); break;
-                case SetPlaybackDirectionCommand direction: await SetDirectionAsync(direction.Forward); break;
-                case QueueKeyboardSpeedCommand speed: await QueueKeyboardSpeedAsync(speed.Speed); break;
+                case SeekPlaybackCommand seek: await SeekAsync(seek.Seconds).ConfigureAwait(false); break;
+                case TogglePlaybackCommand: await TogglePauseAsync().ConfigureAwait(false); break;
+                case StepPlaybackCommand step: await StepAsync(step.Seconds, step.FrameStep).ConfigureAwait(false); break;
+                case SetPlaybackSpeedCommand speed: await SetSpeedAsync(speed.Speed).ConfigureAwait(false); break;
+                case SetPlaybackDirectionCommand direction: await SetDirectionAsync(direction.Forward).ConfigureAwait(false); break;
+                case QueueKeyboardSpeedCommand speed: await QueueKeyboardSpeedAsync(speed.Speed).ConfigureAwait(false); break;
                 case SetDirectionAndQueueSpeedCommand combined:
-                    await SetDirectionAsync(combined.Forward);
-                    await QueueKeyboardSpeedAsync(combined.Speed);
+                    await SetDirectionAsync(combined.Forward).ConfigureAwait(false);
+                    await QueueKeyboardSpeedAsync(combined.Speed).ConfigureAwait(false);
                     break;
-                case LaunchPlaybackCommand launch: await LaunchAsync(launch.Executable, launch.VideoPath, launch.Pipe); break;
-                case AttachPlaybackCommand attach: await AttachAsync(attach.Pipe); break;
+                case LaunchPlaybackCommand launch: await LaunchAsync(launch.Executable, launch.VideoPath, launch.Pipe).ConfigureAwait(false); break;
+                case AttachPlaybackCommand attach: await AttachAsync(attach.Pipe).ConfigureAwait(false); break;
                 case DetachPlaybackCommand: Detach(); break;
                 case StopPlaybackCommand: Shutdown(); break;
             }

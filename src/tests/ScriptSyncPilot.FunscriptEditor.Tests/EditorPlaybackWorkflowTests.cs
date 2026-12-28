@@ -11,11 +11,11 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 public sealed class EditorPlaybackWorkflowTests
 {
     [TestMethod]
-    public async Task LaunchUsesPausedOneXDefaultsAndOnlyTerminatesItsOwnedProcess()
+    public void LaunchUsesPausedOneXDefaultsAndOnlyTerminatesItsOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
-        const string pipe = @"\\.\pipe\editor-playback-owned-test";
+        var pipe = MpvTestPipe.CreatePipePath();
 
         await workflow.LaunchAsync("mpv-test.exe", "movie file.mkv", pipe);
 
@@ -39,10 +39,10 @@ public sealed class EditorPlaybackWorkflowTests
         Assert.IsFalse(process.IsRunning);
         workflow.Shutdown();
         Assert.AreEqual(1, process.Terminations, "Repeated shutdown must not terminate the process more than once.");
-    }
+    });
 
     [TestMethod]
-    public async Task ExternalPlayerIsNeverTerminatedByDetachOrShutdown()
+    public void ExternalPlayerIsNeverTerminatedByDetachOrShutdown() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
@@ -55,15 +55,15 @@ public sealed class EditorPlaybackWorkflowTests
 
         Assert.AreEqual(0, host.TerminationCount);
         Assert.AreEqual(0, host.Started.Count);
-    }
+    });
 
     [TestMethod]
-    public async Task ReplacingOwnedPlayerWithExternalPipeTerminatesOnlyTheOwnedProcess()
+    public void ReplacingOwnedPlayerWithExternalPipeTerminatesOnlyTheOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
         using var external = new MpvTestPipe();
-        const string ownedPipe = @"\\.\pipe\editor-playback-replacement-test";
+        var ownedPipe = MpvTestPipe.CreatePipePath();
 
         await workflow.LaunchAsync("mpv-test.exe", "movie.mkv", ownedPipe);
         var ownedProcess = host.Started.Single();
@@ -74,10 +74,10 @@ public sealed class EditorPlaybackWorkflowTests
         workflow.Shutdown();
         Assert.AreEqual(1, ownedProcess.Terminations,
             "Shutting down after external attach must not terminate anything a second time.");
-    }
+    });
 
     [TestMethod]
-    public async Task ObservationsPublishAndCallbacksFromReplacedPlayerAreIgnored()
+    public void ObservationsPublishAndCallbacksFromReplacedPlayerAreIgnored() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
@@ -118,10 +118,10 @@ public sealed class EditorPlaybackWorkflowTests
         Assert.AreEqual(240, workflow.DurationSeconds);
         Assert.AreEqual(2, workflow.Speed);
         Assert.AreEqual(24, workflow.FrameRate);
-    }
+    });
 
     [TestMethod]
-    public async Task DirectionAndQueuedKeyboardSpeedAreWrittenInOrder()
+    public void DirectionAndQueuedKeyboardSpeedAreWrittenInOrder() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
@@ -135,10 +135,10 @@ public sealed class EditorPlaybackWorkflowTests
         var speed = await pipe.ReadUntilCommandAsync("speed");
         AssertCommand(direction, "set_property", "play-direction", "backward");
         AssertCommand(speed, "set_property", "speed", 1.25);
-    }
+    });
 
     [TestMethod]
-    public async Task ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError()
+    public void ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
@@ -157,17 +157,17 @@ public sealed class EditorPlaybackWorkflowTests
         Assert.AreEqual(currentPipe.PipePath, workflow.ActivePipe);
         Assert.AreEqual(0, workflow.PositionSeconds);
         Assert.AreEqual(0, failures.Count, "A failed old-player query must not be reported after replacement.");
-    }
+    });
 
     [TestMethod]
-    public async Task DisconnectDuringPausedSeekQueryCleansUpOwnedPlayer()
+    public void DisconnectDuringPausedSeekQueryCleansUpOwnedPlayer() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
         var failures = new ConcurrentQueue<string>();
         workflow.Failed += failures.Enqueue;
 
-        await workflow.LaunchAsync("mpv-test.exe", "movie.mkv", @"\\.\pipe\editor-playback-disconnect-test");
+        await workflow.LaunchAsync("mpv-test.exe", "movie.mkv", MpvTestPipe.CreatePipePath());
         var process = host.Started.Single();
         process.Pipe.HoldPositionQueries();
         await workflow.SeekAsync(8);
@@ -179,10 +179,10 @@ public sealed class EditorPlaybackWorkflowTests
         Assert.IsFalse(workflow.IsConnected);
         Assert.AreEqual(1, process.Terminations);
         Assert.AreEqual(0, failures.Count, "Cleanup of the disconnected player must suppress its stale seek failure.");
-    }
+    });
 
     [TestMethod]
-    public async Task CurrentTransportFailuresAreReportedByPlaybackWorkflow()
+    public void CurrentTransportFailuresAreReportedByPlaybackWorkflow() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
         using var workflow = new EditorPlaybackWorkflow(static () => new MpvSession(), host);
@@ -202,7 +202,7 @@ public sealed class EditorPlaybackWorkflowTests
             "Seek failed: mpv IPC pipe is not connected.",
             "Playback command failed: mpv IPC pipe is not connected.",
         }, failures.ToArray());
-    }
+    });
 
     [STATestMethod]
     public void TimelineFollowTracksPublishedPlayingPositionAndKeepsZoom()
@@ -243,6 +243,9 @@ public sealed class EditorPlaybackWorkflowTests
         else Assert.AreEqual(Convert.ToDouble(value), command[2].GetDouble());
     }
 
+    private static void RunPlaybackWork(Func<Task> action) =>
+        Task.Run(action).GetAwaiter().GetResult();
+
     private static void Observe(MpvSession session, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(session, [$"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}"]);
@@ -264,7 +267,7 @@ public sealed class EditorPlaybackWorkflowTests
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!condition()) await Task.Delay(5, timeout.Token);
+        while (!condition()) await Task.Delay(5, timeout.Token).ConfigureAwait(false);
     }
 
     private sealed class RecordingPlaybackProcessHost : IPlaybackProcessHost, IDisposable

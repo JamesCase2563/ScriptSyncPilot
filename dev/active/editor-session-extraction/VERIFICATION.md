@@ -375,6 +375,12 @@ git diff --check
 
 Result: the combined run passed the drag and insertion tests; the stale-playback-notification test initially timed out because the test synchronously blocked UI delivery while writing IPC observations. After updating that test to pump the UI during controlled writes, its focused rerun passed. All 3 targeted tests therefore passed across those runs; `git diff --check` passed. The complete editor and solution suites are deferred to M7.
 
+## M6.5 permanent architecture update - 2026-12-29
+
+Updated [the permanent FunscriptEditor architecture](../../FunscriptEditor/ARCHITECTURE.md) to match the implemented owners. It now describes `EditorApplication`/`EditorSession` composition and immutable state delivery; the editing/history and document workflows; playback workflow and `IEditorPlaybackAdapter`; and the responsibilities that remain in MainForm and TimelineControl. Added C4 system-context and application-component diagrams. The document also records the remaining MainForm pattern-planning seam, which resolves a candidate and applies it through a revision-checked session command. Prior descriptions that assigned document/history and mpv lifecycle ownership to the views were revised. Existing feature contracts for timeline geometry, speed readouts, insertion, patterns, persistence, and playback behavior remain documented.
+
+This is a documentation-only milestone. `git diff --check` passed; no tests were run for M6.5.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

@@ -111,7 +111,7 @@ public sealed class MainForm : Form, IEditorSessionView
         KeyDown += OnFormKeyDown;
 
         _timeline.SeekRequested += seconds => _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
-        _timeline.KeypadKeyRequested += key => _session.Dispatch(new KeypadInputCommand(key, _session.State.Playback.Generation));
+        _timeline.KeypadKeyRequested += OnKeypadKeyRequested;
         _timeline.PlayPauseRequested += (_, _) => _session.Dispatch(new TogglePlaybackCommand(_session.State.Playback.Generation));
         _centerPlayheadButton.Click += (_, _) => _timeline.CenterPlayhead();
         _timeline.MovementReadoutChanged += UpdateMovementReadout;
@@ -271,8 +271,8 @@ public sealed class MainForm : Form, IEditorSessionView
         menu.Items.Add(file);
 
         var edit = new ToolStripMenuItem("Edit");
-        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _session.Dispatch(new UndoTimelineCommand(_session.DocumentRevision))) { ShortcutKeys = Keys.Control | Keys.Z };
-        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _session.Dispatch(new RedoTimelineCommand(_session.DocumentRevision))) { ShortcutKeys = Keys.Control | Keys.Y };
+        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _session.Dispatch(new UndoTimelineCommand(_session.State.Document.Revision))) { ShortcutKeys = Keys.Control | Keys.Z };
+        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _session.Dispatch(new RedoTimelineCommand(_session.State.Document.Revision))) { ShortcutKeys = Keys.Control | Keys.Y };
         edit.DropDownOpening += (_, _) =>
         {
             undo.Enabled = _session.State.SelectionHistory.CanUndo;
@@ -927,15 +927,10 @@ public sealed class MainForm : Form, IEditorSessionView
         }
     }
 
-    private void OnSeekRequested(double seconds)
-    {
-        _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
-    }
-
     private void MovePlayheadTo(double seconds)
     {
         _timeline.SetPlayheadAtFollowAnchor(seconds);
-        OnSeekRequested(seconds);
+        _session.Dispatch(new SeekPlaybackCommand(seconds, _session.State.Playback.Generation));
     }
 
 }

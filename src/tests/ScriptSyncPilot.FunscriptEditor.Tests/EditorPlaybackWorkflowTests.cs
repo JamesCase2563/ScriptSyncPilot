@@ -80,12 +80,18 @@ public sealed class EditorPlaybackWorkflowTests
     public void ObservationsPublishAndCallbacksFromReplacedPlayerAreIgnored() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
+        var adapters = new List<IEditorPlaybackAdapter>();
+        using var workflow = new EditorPlaybackWorkflow(() =>
+        {
+            var adapter = new MpvPlaybackAdapter();
+            adapters.Add(adapter);
+            return adapter;
+        }, host);
         using var oldPipe = new MpvTestPipe();
         using var currentPipe = new MpvTestPipe();
 
         await workflow.AttachAsync(oldPipe.PipePath);
-        var oldSession = workflow.Session!;
+        var oldSession = adapters[^1];
         await oldPipe.SendPropertyAsync("time-pos", 12.5);
         await oldPipe.SendPropertyAsync("pause", false);
         await oldPipe.SendPropertyAsync("duration", 180.0);
@@ -96,7 +102,7 @@ public sealed class EditorPlaybackWorkflowTests
             && workflow.Speed == 1.5 && workflow.FrameRate == 29.97);
 
         await workflow.AttachAsync(currentPipe.PipePath);
-        var currentSession = workflow.Session;
+        var currentSession = adapters[^1];
         await currentPipe.SendPropertyAsync("time-pos", 42.0);
         await currentPipe.SendPropertyAsync("pause", false);
         await currentPipe.SendPropertyAsync("duration", 240.0);
@@ -112,7 +118,8 @@ public sealed class EditorPlaybackWorkflowTests
         Observe(oldSession, "speed", "4");
         Observe(oldSession, "estimated-vf-fps", "60");
 
-        Assert.AreSame(currentSession, workflow.Session);
+        Assert.AreSame(currentSession, adapters[^1]);
+        Assert.AreEqual(currentPipe.PipePath, workflow.ActivePipe);
         Assert.AreEqual(42, workflow.PositionSeconds);
         Assert.IsFalse(workflow.IsPaused);
         Assert.AreEqual(240, workflow.DurationSeconds);
@@ -197,7 +204,7 @@ public sealed class EditorPlaybackWorkflowTests
         await process.Pipe.PositionQueryObserved.WaitAsync(TimeSpan.FromSeconds(3));
         process.Pipe.Disconnect();
 
-        await WaitUntilAsync(() => workflow.Session is null && process.Terminations == 1);
+        await WaitUntilAsync(() => !workflow.IsConnected && process.Terminations == 1);
 
         Assert.IsFalse(workflow.IsConnected);
         Assert.AreEqual(1, process.Terminations);
@@ -208,13 +215,14 @@ public sealed class EditorPlaybackWorkflowTests
     public void CurrentTransportFailuresAreReportedByPlaybackWorkflow() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
-        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
+        using var adapter = new MpvPlaybackAdapter();
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
         using var pipe = new MpvTestPipe();
         var failures = new ConcurrentQueue<string>();
         workflow.Failed += failures.Enqueue;
 
         await workflow.AttachAsync(pipe.PipePath);
-        workflow.Session!.Dispose();
+        adapter.Dispose();
         await workflow.SeekAsync(3);
         await WaitUntilAsync(() => failures.Count == 1);
         workflow.Execute(new TogglePlaybackCommand(workflow.Generation));
@@ -238,7 +246,8 @@ public sealed class EditorPlaybackWorkflowTests
         var editorSession = GetField<EditorSession>(form, "_session");
         var timeline = GetField<TimelineControl>(form, "_timeline");
         timeline.PixelsPerSecond = 100;
-        Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
+        Assert.IsTrue(editorSession.Dispatch(new AttachPlaybackCommand(pipe.PipePath,
+            editorSession.State.Playback.Generation)));
         PumpUntil(() => editorSession.State.Playback.IsConnected);
 
         pipe.SendPropertyAsync("duration", 120.0).GetAwaiter().GetResult();
@@ -271,7 +280,7 @@ public sealed class EditorPlaybackWorkflowTests
 
     private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(((MpvPlaybackAdapter)adapter).UnderlyingSession,
+            .Invoke(typeof(MpvPlaybackAdapter).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(adapter),
                 [$"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}"]);
 
     private static T GetField<T>(object target, string name) =>

@@ -61,12 +61,9 @@ internal sealed class EditorSession : IDisposable
     private bool _disposed;
     private long _revision;
     private long _documentRevision;
-    private long _playbackGeneration;
     private Guid _documentIdentity = Guid.NewGuid();
     private EditorSessionState? _publishedState;
     private EditorDocumentState? _publishedDocument;
-    private Funscript? _publishedDocumentSource;
-    private string? _publishedDocumentPath;
     private Funscript _document;
     private EditorEditingWorkflow _editing;
     private readonly EditorDocumentWorkflow _documents;
@@ -106,9 +103,9 @@ internal sealed class EditorSession : IDisposable
         if (_disposed) return false;
         if (command is EditorDocumentCommand documentCommand && documentCommand.DocumentRevision != _documentRevision) return false;
         if (command is EditorPlaybackCommand playbackCommand
-            && (playbackCommand.PlaybackGeneration != _playbackGeneration
+            && (playbackCommand.PlaybackGeneration != _playbackWorkflow.Generation
                 || (_playbackWorkflow.IsTransitioning && playbackCommand is (LaunchPlaybackCommand or AttachPlaybackCommand))
-                || (_playbackWorkflow.Session is null && playbackCommand is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand and not KeypadInputCommand))) return false;
+                || (!_playbackWorkflow.IsConnected && playbackCommand is not LaunchPlaybackCommand and not AttachPlaybackCommand and not StopPlaybackCommand and not KeypadInputCommand))) return false;
 
         switch (command)
         {
@@ -171,12 +168,12 @@ internal sealed class EditorSession : IDisposable
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
         _playbackWorkflow = new EditorPlaybackWorkflow(createPlayback, playbackProcessHost ?? new SystemPlaybackProcessHost());
         _playbackWorkflow.StateChanged += OnPlaybackWorkflowStateChanged;
-        _playbackWorkflow.Attached += _ =>
+        _playbackWorkflow.Attached += () =>
         {
             var endpoint = _playbackWorkflow.ActivePipe ?? string.Empty;
             PostToOwnerThread(() => PlaybackAttached?.Invoke(endpoint));
         };
-        _playbackWorkflow.Disconnected += _ =>
+        _playbackWorkflow.Disconnected += () =>
         {
             var endpoint = _playbackWorkflow.ActivePipe ?? string.Empty;
             PostToOwnerThread(() => PlaybackDisconnected?.Invoke(endpoint));
@@ -186,23 +183,17 @@ internal sealed class EditorSession : IDisposable
         _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
     }
 
-    internal Funscript Document
+    private Funscript Document
     {
         get => _document;
-        private set
+        set
         {
             _document = value ?? throw new ArgumentNullException(nameof(value));
             _editing = new EditorEditingWorkflow(_document, History);
         }
     }
-    internal string? DocumentPath { get; private set; }
-    internal ActionHistory History { get; }
-    internal EditorPlaybackWorkflow PlaybackWorkflow => _playbackWorkflow;
-    internal int? SelectedActionIndex => _editing.SelectedActionIndex;
-    internal long DocumentRevision => _documentRevision;
-    internal bool IsDirty => History.IsDirty;
-    internal bool CanUndo => History.CanUndo;
-    internal bool CanRedo => History.CanRedo;
+    private string? DocumentPath { get; set; }
+    private ActionHistory History { get; }
 
     private void OnPlaybackWorkflowStateChanged()
     {
@@ -252,8 +243,8 @@ internal sealed class EditorSession : IDisposable
     private EditorDocumentWorkflow CreateDocumentWorkflow(Func<string, Funscript>? loadDocument,
         Action<Funscript, string>? saveDocument) => new(
         () => Document,
-        () => DocumentRevision,
-        () => IsDirty,
+        () => _documentRevision,
+        () => History.IsDirty,
         ReplaceDocument,
         MarkSavedAtPath,
         loadDocument,
@@ -261,7 +252,7 @@ internal sealed class EditorSession : IDisposable
 
     private bool MarkSavedAtPath(string path, long expectedDocumentRevision)
     {
-        if (DocumentRevision != expectedDocumentRevision) return false;
+        if (_documentRevision != expectedDocumentRevision) return false;
         DocumentPath = path;
         History.MarkSaved();
         PublishState();
@@ -279,21 +270,18 @@ internal sealed class EditorSession : IDisposable
             _documentIdentity = Guid.NewGuid();
         }
 
-        if (documentChanged || _publishedDocument is null || !ReferenceEquals(_publishedDocumentSource, Document)
-            || !string.Equals(_publishedDocumentPath, DocumentPath, StringComparison.Ordinal))
+        if (documentChanged || _publishedDocument is null
+            || !string.Equals(_publishedDocument.Path, DocumentPath, StringComparison.Ordinal))
         {
             if (!documentChanged) _documentRevision++;
             _documentIdentity = Guid.NewGuid();
-            _publishedDocumentSource = Document;
-            _publishedDocumentPath = DocumentPath;
             _publishedDocument = new EditorDocumentState(_documentIdentity, _documentRevision, DocumentPath,
                 Array.AsReadOnly(Document.Actions.ToArray()));
         }
         var document = _publishedDocument;
         var selectionHistory = new EditorSelectionHistoryState(
             _editing.SelectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
-        _playbackGeneration = _playbackWorkflow.Generation;
-        var playback = new EditorPlaybackState(_playbackGeneration, _playbackWorkflow.IsConnected,
+        var playback = new EditorPlaybackState(_playbackWorkflow.Generation, _playbackWorkflow.IsConnected,
             _playbackWorkflow.IsPaused, _playbackWorkflow.PositionSeconds, _playbackWorkflow.DurationSeconds,
             _playbackWorkflow.FrameRate, _playbackWorkflow.Speed, _playbackWorkflow.ActivePipe,
             _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning,
@@ -302,9 +290,9 @@ internal sealed class EditorSession : IDisposable
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
             CanRedo: History.CanRedo,
-            CanTransport: _playbackWorkflow.Session is not null,
-            CanSeek: _playbackWorkflow.Session is not null,
-            CanChangeSpeed: _playbackWorkflow.Session is not null);
+            CanTransport: _playbackWorkflow.IsConnected,
+            CanSeek: _playbackWorkflow.IsConnected,
+            CanChangeSpeed: _playbackWorkflow.IsConnected);
 
         _publishedState = new EditorSessionState(++_revision, document, selectionHistory, playback, commands);
         foreach (var view in _views.ToArray()) QueueViewState(view, _publishedState);

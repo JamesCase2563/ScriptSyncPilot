@@ -31,7 +31,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private readonly HScrollBar _scrollBar = new() { Height = 17 };
 
-    private IReadOnlyList<FunscriptAction> _actions = Array.Empty<FunscriptAction>();
     private EditorDocumentState? _publishedDocument;
     private long _publishedStateRevision = -1;
     private GeneratedPattern? _patternPreview;
@@ -52,8 +51,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
     private int? _selectionBeforeDrag;
     private int _dragSourceAt;
     private long _dragDocumentRevision;
-    private Func<EditorCommand, bool>? _dispatchCommand;
-    private Func<long>? _getDocumentRevision;
+    private EditorSession? _session;
     private int? _selectedIndex;
     private bool _scrubbing;
     private int? _panStartX;
@@ -104,20 +102,26 @@ public sealed class TimelineControl : Control, IEditorSessionView
     [System.ComponentModel.Browsable(false)]
     public double PlayheadSeconds => _playheadSeconds;
 
-    internal int? SelectedActionIndex => _selectedIndex;
-
     internal void BindCommands(EditorSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        _dispatchCommand = session.Dispatch;
-        _getDocumentRevision = () => session.DocumentRevision;
+        _session = session;
     }
 
-    private long CurrentDocumentRevision => _getDocumentRevision?.Invoke() ?? _publishedDocument?.Revision ?? 0;
+    private long CurrentDocumentRevision => _publishedDocument?.Revision ?? 0;
     private IReadOnlyList<FunscriptAction> DisplayActions =>
-        _dragPreviewActions ?? _actions;
+        _dragPreviewActions ?? (IReadOnlyList<FunscriptAction>?)_publishedDocument?.Actions ?? Array.Empty<FunscriptAction>();
 
-    private bool DispatchEdit(EditorDocumentCommand command) => _dispatchCommand?.Invoke(command) ?? false;
+    private bool DispatchCommand(EditorCommand command)
+    {
+        var session = _session;
+        if (session is null) return false;
+        var accepted = session.Dispatch(command);
+        RenderState(session.State);
+        return accepted;
+    }
+
+    private bool DispatchEdit(EditorDocumentCommand command) => DispatchCommand(command);
 
     internal void RenderState(EditorSessionState state)
     {
@@ -126,7 +130,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         if (_dragBefore is not null && state.Document.Revision != _dragDocumentRevision) CancelDrag();
         _publishedStateRevision = state.Revision;
         _publishedDocument = state.Document;
-        _actions = state.Document.Actions;
         if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
         if (state.Playback.IsConnected)
         {
@@ -215,22 +218,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         };
     }
 
-    public void LoadScript(Funscript script)
-    {
-        CancelDrag();
-        PanEnd(setFollowAnchor: false);
-        _movementReadout = null;
-        MovementReadoutChanged?.Invoke(null);
-        _actions = script.Actions;
-        FitSpeedColorScaleToCurrentScript();
-        _selectedIndex = null;
-        _draggingIndex = null;
-        _dragBefore = null;
-        _dragPreviewActions = null;
-        ReclampZoom();
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     public void ConfigureSpeedColoring(bool enabled, SegmentSpeedScaleMode mode, double manualMinimum, double manualMaximum)
     {
         _speedColoringEnabled = enabled;
@@ -277,7 +264,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         _dragPreviewActions = null;
         if (before is null || preview is null) return;
 
-        if (_dispatchCommand is not null)
+        if (_session is not null)
         {
             if (dragRevision != CurrentDocumentRevision || selectedIndex is not { } index || index < 0 || index >= preview.Count)
             {
@@ -310,8 +297,8 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private void SelectAction(int? index)
     {
-        if (_dispatchCommand is not null)
-            _dispatchCommand(new SelectTimelineActionCommand(index, CurrentDocumentRevision));
+        if (_session is not null)
+            DispatchCommand(new SelectTimelineActionCommand(index, CurrentDocumentRevision));
         _selectedIndex = index;
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
         UpdateMovementReadout();
@@ -933,7 +920,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         var at = (int)Math.Round(Math.Clamp(XToTime(e.X), 0, DurationSeconds) * 1000);
         var pos = YToPos(e.Y);
         FinishDrag();
-        if (_dispatchCommand is not null)
+        if (_session is not null)
             DispatchEdit(new InsertTimelineActionCommand(at, pos, SelectResult: false, CurrentDocumentRevision));
         Invalidate();
     }
@@ -1123,9 +1110,9 @@ public sealed class TimelineControl : Control, IEditorSessionView
         if (e.KeyCode == Keys.Delete && _selectedIndex is { } index)
         {
             FinishDrag();
-            if (_dispatchCommand is not null)
+            if (_session is not null)
             {
-                _dispatchCommand(new DeleteTimelineActionCommand(index, CurrentDocumentRevision));
+                DispatchCommand(new DeleteTimelineActionCommand(index, CurrentDocumentRevision));
                 _selectedIndex = null;
                 NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
                 UpdateMovementReadout();
@@ -1210,9 +1197,9 @@ public sealed class TimelineControl : Control, IEditorSessionView
             throw new ArgumentOutOfRangeException(nameof(position), "Position must be between 0 and 100.");
         var at = (int)Math.Round(Math.Clamp(_playheadSeconds, 0, DurationSeconds) * 1000);
         FinishDrag();
-        if (_dispatchCommand is not null)
+        if (_session is not null)
         {
-            _dispatchCommand(new InsertTimelineActionCommand(at, position, SelectResult: true, CurrentDocumentRevision));
+            DispatchCommand(new InsertTimelineActionCommand(at, position, SelectResult: true, CurrentDocumentRevision));
         }
         var actions = DisplayActions;
         for (var i = 0; i < actions.Count; i++)

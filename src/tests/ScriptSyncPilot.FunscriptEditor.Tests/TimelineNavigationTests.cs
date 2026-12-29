@@ -13,7 +13,7 @@ public sealed class TimelineNavigationTests
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         var originalActions = script.Actions.ToArray();
@@ -47,7 +47,7 @@ public sealed class TimelineNavigationTests
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         timeline.SetFollowAnchorX(timeline.Padding.Left + 125);
@@ -72,7 +72,7 @@ public sealed class TimelineNavigationTests
     public void PreviousAndNext_DoNotWrapAtBoundaries()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000));
         timeline.UpdateDuration(10);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -97,7 +97,7 @@ public sealed class TimelineNavigationTests
     public void RepeatedPreviousAndNext_NavigateOnePointPerCommand()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000, 3000, 4000, 5000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000, 3000, 4000, 5000));
         timeline.SetPlayhead(3);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -121,7 +121,7 @@ public sealed class TimelineNavigationTests
     public void FrameRateTolerance_SnapsNavigationToTheClosestPointWithinHalfAFrame()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000, 3000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000, 3000));
         timeline.VideoFrameRate = 30;
         timeline.SetPlayhead(1.01);
         var seeks = new List<double>();
@@ -141,7 +141,7 @@ public sealed class TimelineNavigationTests
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         var seeks = new List<double>();
@@ -171,7 +171,7 @@ public sealed class TimelineNavigationTests
     public void EmptyScriptNavigation_IsNoOp()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(new Funscript());
+        TimelineTestSnapshots.Render(timeline, new Funscript());
         timeline.SetPlayhead(4.5);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -191,7 +191,7 @@ public sealed class TimelineNavigationTests
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
         timeline.Dock = DockStyle.Fill;
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         form.Controls.Add(timeline);
@@ -255,7 +255,7 @@ public sealed class TimelineNavigationTests
         using var timeline = CreateTimeline();
         var input = new TextBox();
         var script = CreateScript(1000, 2000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         form.Controls.Add(timeline);
         form.Controls.Add(input);
         form.Show();
@@ -282,14 +282,14 @@ public sealed class TimelineNavigationTests
     {
         using var form = new MainForm(new EditorSettings());
         var timeline = GetField<TimelineControl>(form, "_timeline");
+        var session = GetField<EditorSession>(form, "_session");
         var mode = GetField<Label>(form, "_keypadModeLabel");
-        var handler = typeof(MainForm).GetMethod("OnKeypadKeyRequested", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
-        handler.Invoke(form, [Keys.Subtract]);
+        Assert.IsTrue(session.Dispatch(new KeypadInputCommand(Keys.Subtract, session.State.Playback.Generation)));
         Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, fraction"));
-        handler.Invoke(form, [Keys.Add]);
+        Assert.IsTrue(session.Dispatch(new KeypadInputCommand(Keys.Add, session.State.Playback.Generation)));
         Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
         Assert.IsTrue(timeline.TabStop);
@@ -306,7 +306,7 @@ public sealed class TimelineNavigationTests
         form.Show();
         form.PerformLayout();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
 
@@ -329,7 +329,7 @@ public sealed class TimelineNavigationTests
         Assert.AreSame(stepBar, GetField<Button>(form, "_forwardFrameButton").Parent);
         Assert.IsTrue(selected.Parent!.Top >= stepBar.Bottom, "Point navigation row should be below the seek row.");
 
-        timeline.LoadScript(new Funscript());
+        TimelineTestSnapshots.Render(timeline, new Funscript());
         Assert.IsFalse(previous.Enabled);
         Assert.IsFalse(selected.Enabled);
         Assert.IsFalse(next.Enabled);
@@ -344,7 +344,7 @@ public sealed class TimelineNavigationTests
         var selected = GetField<Button>(form, "_selectedPointButton");
         var next = GetField<Button>(form, "_nextPointButton");
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         form.Show();
         form.Activate();
         timeline.UpdateDuration(10);

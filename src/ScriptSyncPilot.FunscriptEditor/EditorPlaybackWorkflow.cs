@@ -44,14 +44,12 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         _processHost = processHost ?? throw new ArgumentNullException(nameof(processHost));
     }
 
-    public event Action<IEditorPlaybackAdapter>? Attached;
-    public event Action<IEditorPlaybackAdapter>? Disconnected;
+    public event Action? Attached;
+    public event Action? Disconnected;
     public event Action<string>? Failed;
     public event Action? StateChanged;
-    public IEditorPlaybackAdapter? Session => _session;
     public string? ActivePipe => _activePipe;
     public long Generation => _generation;
-    public CancellationToken LifetimeToken => _lifetime.Token;
     public decimal? PendingKeyboardSpeed => _pendingKeyboardSpeed;
     public bool KeypadDirectionForward => _keypadDirectionForward;
     public bool KeypadWholeNumberMode => _keypadWholeNumberMode;
@@ -130,7 +128,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         session.Disconnected += () =>
         {
             if (!IsCurrent(session, generation)) return;
-            Disconnected?.Invoke(session);
+            Disconnected?.Invoke();
             ShutdownCore(terminateOwned: true);
         };
         try
@@ -176,7 +174,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                     ClearKeyboardSpeed();
                 StateChanged?.Invoke();
             };
-            Attached?.Invoke(session);
+            Attached?.Invoke();
             StateChanged?.Invoke();
             _ = RefreshFrameRateAsync(session, generation, lifetime.Token);
         }
@@ -215,13 +213,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             _ownedPipe = null;
         }
         StateChanged?.Invoke();
-    }
-
-    public bool ShouldApplyPosition(IEditorPlaybackAdapter session)
-    {
-        if (_pendingSeek is not { } pending || !ReferenceEquals(pending.Session, session)) return true;
-        if (!session.IsPaused) { _pendingSeek = null; _displayPositionSeconds = session.PositionSeconds; return true; }
-        return false;
     }
 
     private async Task VerifyPausedSeekAsync(PendingSeek pending)
@@ -308,7 +299,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
     }
 
-    internal PendingSeek? BeginSeek(IEditorPlaybackAdapter session, double targetSeconds)
+    private PendingSeek? BeginSeek(IEditorPlaybackAdapter session, double targetSeconds)
     {
         var generation = ++_seekGeneration;
         var pending = session.IsPaused ? new PendingSeek(session, targetSeconds, generation) : null;
@@ -321,7 +312,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         return pending;
     }
 
-    internal bool IsCurrent(PendingSeek pending) => ReferenceEquals(_pendingSeek, pending)
+    private bool IsCurrent(PendingSeek pending) => ReferenceEquals(_pendingSeek, pending)
         && pending.Generation == _seekGeneration && ReferenceEquals(_session, pending.Session);
 
     internal static bool IsPositionNearSeekTarget(double targetSeconds, double reportedPositionSeconds, double? frameRate = null)
@@ -333,7 +324,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         return Math.Abs(reportedPositionSeconds - targetSeconds) <= tolerance;
     }
 
-    internal sealed record PendingSeek(IEditorPlaybackAdapter Session, double TargetSeconds, long Generation);
+    private sealed record PendingSeek(IEditorPlaybackAdapter Session, double TargetSeconds, long Generation);
 
     private async Task RefreshFrameRateAsync(IEditorPlaybackAdapter session, long generation, CancellationToken cancellationToken)
     {

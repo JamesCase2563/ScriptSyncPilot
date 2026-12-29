@@ -25,36 +25,37 @@ public sealed class EditorDocumentWorkflowTests
             });
         var session = application.CreateSession();
         _ = session.State;
-        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.State.Document.Revision)));
+        var dirtyActions = session.State.Document.Actions.ToArray();
 
         Assert.AreEqual(DocumentOperationStatus.Cancelled,
             session.NewDocument(DocumentPromptAnswer.KeepEditing).Status);
-        Assert.AreSame(initial, session.Document);
-        Assert.IsTrue(session.IsDirty);
+        CollectionAssert.AreEqual(dirtyActions, session.State.Document.Actions.ToArray());
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         Assert.AreEqual(DocumentOperationStatus.Cancelled,
             session.OpenDocument("loaded.funscript", DocumentPromptAnswer.KeepEditing).Status);
         Assert.AreEqual(0, loadCalls, "A declined discard prompt must prevent loading the selected path.");
-        Assert.AreSame(initial, session.Document);
+        CollectionAssert.AreEqual(dirtyActions, session.State.Document.Actions.ToArray());
 
         var failed = session.OpenDocument("broken.funscript", DocumentPromptAnswer.DiscardChanges);
         Assert.AreEqual(DocumentOperationStatus.Failed, failed.Status);
         Assert.IsInstanceOfType<InvalidDataException>(failed.Error);
-        Assert.AreSame(initial, session.Document);
-        Assert.IsNull(session.DocumentPath);
-        Assert.IsTrue(session.IsDirty);
+        CollectionAssert.AreEqual(dirtyActions, session.State.Document.Actions.ToArray());
+        Assert.IsNull(session.State.Document.Path);
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         var opened = session.OpenDocument("loaded.funscript", DocumentPromptAnswer.DiscardChanges);
         Assert.IsTrue(opened.Succeeded);
-        Assert.AreSame(loaded, session.Document);
-        Assert.AreEqual("loaded.funscript", session.DocumentPath);
-        Assert.IsFalse(session.IsDirty);
+        CollectionAssert.AreEqual(loaded.Actions.ToArray(), session.State.Document.Actions.ToArray());
+        Assert.AreEqual("loaded.funscript", session.State.Document.Path);
+        Assert.IsFalse(session.State.SelectionHistory.IsDirty);
 
         var created = session.NewDocument(DocumentPromptAnswer.DiscardChanges);
         Assert.IsTrue(created.Succeeded);
-        Assert.AreEqual(0, session.Document.Actions.Count);
-        Assert.IsNull(session.DocumentPath);
-        Assert.IsFalse(session.IsDirty);
+        Assert.AreEqual(0, session.State.Document.Actions.Count);
+        Assert.IsNull(session.State.Document.Path);
+        Assert.IsFalse(session.State.SelectionHistory.IsDirty);
     }
 
     [TestMethod]
@@ -72,25 +73,25 @@ public sealed class EditorDocumentWorkflowTests
             });
         var session = application.CreateSession();
         Assert.IsTrue(session.SaveDocument("original.funscript").Succeeded);
-        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.State.Document.Revision)));
 
         var cancelled = session.SaveDocument(null);
         Assert.AreEqual(DocumentOperationStatus.Cancelled, cancelled.Status);
-        Assert.AreEqual("original.funscript", session.DocumentPath);
-        Assert.IsTrue(session.IsDirty);
+        Assert.AreEqual("original.funscript", session.State.Document.Path);
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         failSave = true;
         var failed = session.SaveDocument("save-as.funscript");
         Assert.AreEqual(DocumentOperationStatus.Failed, failed.Status);
-        Assert.AreEqual("original.funscript", session.DocumentPath);
-        Assert.IsTrue(session.IsDirty);
+        Assert.AreEqual("original.funscript", session.State.Document.Path);
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         failSave = false;
         var saved = session.SaveDocument("save-as.funscript");
         Assert.IsTrue(saved.Succeeded);
         Assert.AreEqual("save-as.funscript", savedPath);
-        Assert.AreEqual("save-as.funscript", session.DocumentPath);
-        Assert.IsFalse(session.IsDirty);
+        Assert.AreEqual("save-as.funscript", session.State.Document.Path);
+        Assert.IsFalse(session.State.SelectionHistory.IsDirty);
     }
 
     [TestMethod]
@@ -108,23 +109,23 @@ public sealed class EditorDocumentWorkflowTests
                 if (!mutateDuringSave) return;
                 mutateDuringSave = false;
                 Assert.IsTrue(session!.Dispatch(new InsertTimelineActionCommand(
-                    2000, 80, true, session.DocumentRevision)));
+                    2000, 80, true, session.State.Document.Revision)));
             });
         session = application.CreateSession();
-        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.State.Document.Revision)));
 
         var staleSave = session.SaveDocument("script.funscript");
         Assert.AreEqual(DocumentOperationStatus.Stale, staleSave.Status);
         CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 10), new FunscriptAction(1000, 50) }, persistedActions);
         Assert.AreEqual(3, document.Actions.Count);
-        Assert.IsNull(session.DocumentPath);
-        Assert.IsTrue(session.IsDirty);
+        Assert.IsNull(session.State.Document.Path);
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         var retriedSave = session.SaveDocument("script.funscript");
         Assert.IsTrue(retriedSave.Succeeded);
         CollectionAssert.AreEqual(document.Actions.ToArray(), persistedActions);
-        Assert.AreEqual("script.funscript", session.DocumentPath);
-        Assert.IsFalse(session.IsDirty);
+        Assert.AreEqual("script.funscript", session.State.Document.Path);
+        Assert.IsFalse(session.State.SelectionHistory.IsDirty);
     }
 
     [TestMethod]
@@ -144,8 +145,8 @@ public sealed class EditorDocumentWorkflowTests
             using var application = new EditorApplication();
             var session = application.CreateSession();
             Assert.IsTrue(session.OpenDocument(inputPath, DocumentPromptAnswer.DiscardChanges).Succeeded);
-            Assert.AreEqual(0, session.Document.Actions.Count);
-            Assert.IsFalse(session.IsDirty);
+            Assert.AreEqual(0, session.State.Document.Actions.Count);
+            Assert.IsFalse(session.State.SelectionHistory.IsDirty);
             Assert.IsTrue(session.SaveDocument(outputPath).Succeeded);
 
             using var saved = JsonDocument.Parse(File.ReadAllText(outputPath));
@@ -153,8 +154,8 @@ public sealed class EditorDocumentWorkflowTests
             Assert.AreEqual("preserve", saved.RootElement.GetProperty("metadata").GetProperty("title").GetString());
             Assert.IsTrue(saved.RootElement.GetProperty("custom").GetProperty("enabled").GetBoolean());
             Assert.AreEqual(0, saved.RootElement.GetProperty("actions").GetArrayLength());
-            Assert.AreEqual(outputPath, session.DocumentPath);
-            Assert.IsFalse(session.IsDirty);
+            Assert.AreEqual(outputPath, session.State.Document.Path);
+            Assert.IsFalse(session.State.SelectionHistory.IsDirty);
         }
         finally
         {
@@ -172,13 +173,13 @@ public sealed class EditorDocumentWorkflowTests
 
         Assert.AreEqual(DocumentAdmission.Ready, session.RequestDocumentReplacement());
         Assert.AreEqual(DocumentAdmission.Ready, session.RequestClose());
-        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.DocumentRevision)));
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(1000, 50, true, session.State.Document.Revision)));
         Assert.AreEqual(DocumentAdmission.RequiresDiscardConfirmation, session.RequestDocumentReplacement());
         Assert.AreEqual(DocumentAdmission.RequiresDiscardConfirmation, session.RequestClose());
 
         Assert.IsFalse(session.ResolveClose(DocumentPromptAnswer.KeepEditing));
-        Assert.IsTrue(session.IsDirty);
-        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(2000, 80, true, session.DocumentRevision)),
+        Assert.IsTrue(session.State.SelectionHistory.IsDirty);
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(2000, 80, true, session.State.Document.Revision)),
             "Canceling close leaves the session active for further edits.");
         Assert.IsTrue(session.ResolveClose(DocumentPromptAnswer.DiscardChanges));
     }

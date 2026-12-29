@@ -47,9 +47,6 @@ internal sealed class MpvPlaybackAdapter : IEditorPlaybackAdapter
         _session.Disconnected += OnDisconnected;
     }
 
-    // Kept internal for the editor tests that inject protocol observations and failures.
-    internal MpvSession UnderlyingSession => _session;
-
     public event Action<double>? PositionChanged;
     public event Action<bool>? PauseChanged;
     public event Action<double>? DurationChanged;

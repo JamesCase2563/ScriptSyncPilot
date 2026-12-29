@@ -30,16 +30,17 @@ public sealed class UserFilePreservationTests
             var timeline = GetField<TimelineControl>(form, "_timeline");
             var session = GetField<EditorSession>(form, "_session");
             Assert.IsTrue(session.OpenDocument(path, DocumentPromptAnswer.DiscardChanges).Succeeded);
-            var script = session.Document;
-            timeline.LoadScript(script);
+            timeline.RenderState(session.State);
             Assert.IsTrue(session.Dispatch(new ReplaceTimelineActionsCommand(
-                [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], session.DocumentRevision)));
-            var editedActions = script.Actions.ToArray();
+                [new FunscriptAction(0, 10), new FunscriptAction(1000, 90)], session.State.Document.Revision)));
+            var editedState = session.State;
+            var editedActions = editedState.Document.Actions.ToArray();
 
             typeof(MainForm).GetMethod("RequestNewDocument", PrivateInstance)!.Invoke(form, null);
-            Assert.AreSame(script, session.Document);
-            Assert.AreEqual(path, session.DocumentPath);
-            Assert.IsTrue(session.IsDirty);
+            Assert.AreEqual(editedState.Document.Identity, session.State.Document.Identity);
+            Assert.AreEqual(path, session.State.Document.Path);
+            Assert.IsTrue(session.State.SelectionHistory.IsDirty);
+            CollectionAssert.AreEqual(editedActions, session.State.Document.Actions.ToArray());
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(path));
 
             var closing = new FormClosingEventArgs(CloseReason.UserClosing, false);
@@ -48,8 +49,8 @@ public sealed class UserFilePreservationTests
             Assert.IsTrue(closing.Cancel);
             Assert.AreEqual(2, confirmationCount);
             Assert.IsFalse(GetField<bool>(form, "_isClosing"));
-            Assert.IsTrue(session.IsDirty);
-            CollectionAssert.AreEqual(editedActions, script.Actions.ToArray());
+            Assert.IsTrue(session.State.SelectionHistory.IsDirty);
+            CollectionAssert.AreEqual(editedActions, session.State.Document.Actions.ToArray());
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(path));
         }
         finally

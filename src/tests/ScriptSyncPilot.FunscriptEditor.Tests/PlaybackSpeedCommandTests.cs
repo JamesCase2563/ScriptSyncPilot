@@ -164,12 +164,24 @@ public sealed class PlaybackSpeedCommandTests
     }
 
     private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
-        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(((MpvPlaybackAdapter)adapter).UnderlyingSession,
+        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(
+            typeof(MpvPlaybackAdapter).GetField("_session", PrivateInstance)!.GetValue(adapter),
             new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
 
     private static void Observe(MpvSession session, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(session,
             new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        Assert.IsTrue(condition(), "The UI did not render the expected playback state before timeout.");
+    }
 
     private sealed class RecordingHandyHandler : HttpMessageHandler
     {
@@ -198,10 +210,11 @@ public sealed class PlaybackSpeedCommandTests
         try
         {
             _ = form.Handle;
-            Task.Run(() => editorSession.PlaybackWorkflow.AttachAsync(pipe.PipePath)).GetAwaiter().GetResult();
-            var session = editorSession.PlaybackWorkflow.Session!;
-            Observe(session, "speed", "1.234");
-            Application.DoEvents();
+            Assert.IsTrue(editorSession.Dispatch(new AttachPlaybackCommand(pipe.PipePath,
+                editorSession.State.Playback.Generation)));
+            PumpUntil(() => editorSession.State.Playback.IsConnected);
+            pipe.SendPropertyAsync("speed", 1.234).GetAwaiter().GetResult();
+            PumpUntil(() => editorSession.State.Playback.Speed == 1.234 && speedInput.Value == 1.23m);
 
             Assert.AreEqual(1.23m, speedInput.Value);
             speedInput.UpButton();
@@ -209,7 +222,7 @@ public sealed class PlaybackSpeedCommandTests
         }
         finally
         {
-            editorSession.PlaybackWorkflow.Detach();
+            editorSession.Dispatch(new DetachPlaybackCommand(editorSession.State.Playback.Generation));
             Application.RemoveMessageFilter(wheelFilter);
         }
     }

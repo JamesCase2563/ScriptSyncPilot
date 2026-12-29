@@ -76,7 +76,7 @@ public sealed class NumericPositionEntryTests
             var session = application.CreateSession();
             _ = session.State;
             timeline.BindCommands(session);
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             form.Activate();
             Assert.IsTrue(timeline.Focus());
@@ -106,7 +106,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(120);
             form.Show();
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -141,7 +141,7 @@ public sealed class NumericPositionEntryTests
         RunSta(() =>
         {
             using var timeline = new TimelineControl { Size = new Size(1040, 200) };
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(3_000_000);
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -175,7 +175,7 @@ public sealed class NumericPositionEntryTests
             var session = application.CreateSession();
             _ = session.State;
             timeline.BindCommands(session);
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayheadAtFollowAnchor(5);
@@ -201,7 +201,7 @@ public sealed class NumericPositionEntryTests
             Mouse("OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, x + 300, y - 20, 0));
             Assert.AreEqual(1, script.Actions.Count);
             Assert.AreEqual(new FunscriptAction(30000, 80), script.Actions[0]);
-            Assert.IsTrue(session.CanUndo);
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
             form.Close();
         });
     }
@@ -221,7 +221,7 @@ public sealed class NumericPositionEntryTests
             var session = application.CreateSession();
             _ = session.State;
             timeline.BindCommands(session);
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayheadAtFollowAnchor(5);
@@ -240,10 +240,10 @@ public sealed class NumericPositionEntryTests
             Mouse("OnMouseUp", MouseButtons.Left, x + 20, y - 10);
 
             Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
-            Assert.IsTrue(session.CanUndo);
-            Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.DocumentRevision)));
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
+            Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.State.Document.Revision)));
             Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "One undo reverts the completed gesture as a single move.");
-            Assert.IsFalse(session.CanUndo);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo);
             form.Close();
         });
     }
@@ -259,7 +259,7 @@ public sealed class NumericPositionEntryTests
             form.Controls.Add(timeline);
             form.Controls.Add(other);
             var script = new Funscript();
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             other.Focus();
             var message = Message.Create(timeline.Handle, 0x0100, (IntPtr)Keys.D1, (IntPtr)KeyData(0x02));
@@ -282,11 +282,11 @@ public sealed class NumericPositionEntryTests
             var session = application.CreateSession();
             _ = session.State;
             timeline.BindCommands(session);
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(session, timeline);
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(-1));
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(101));
             Assert.AreEqual(0, script.Actions.Count);
-            Assert.IsFalse(session.CanUndo);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo);
             timeline.SetPlayhead(-1);
             timeline.InsertPositionAtPlayhead(0);
             Assert.AreEqual(new FunscriptAction(0, 0), script.Actions[0]);
@@ -307,7 +307,7 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(0, 0));
             script.AddOrReplace(new FunscriptAction(60000, 100));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayhead(12);
@@ -358,7 +358,7 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(0, 0));
             script.AddOrReplace(new FunscriptAction(60000, 100));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -410,7 +410,7 @@ public sealed class NumericPositionEntryTests
             var session = application.CreateSession();
             _ = session.State;
             timeline.BindCommands(session);
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             timeline.PixelsPerSecond = 100;
             var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
@@ -431,7 +431,7 @@ public sealed class NumericPositionEntryTests
                 .Invoke(timeline, [new MouseEventArgs(MouseButtons.Left, 1, x + 20, y, 0)]);
 
             Assert.AreEqual(1200, script.Actions[0].At);
-            Assert.IsTrue(session.CanUndo);
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
             Assert.AreEqual(0, seeks);
             form.Close();
         });
@@ -445,7 +445,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -477,7 +477,7 @@ public sealed class NumericPositionEntryTests
         {
             using var timeline = new TimelineControl { Size = new Size(1040, 200) };
             var script = new Funscript();
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             var seeks = 0;
@@ -533,7 +533,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -571,7 +571,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(60);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -615,7 +615,7 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(1000, 20));
             script.AddOrReplace(new FunscriptAction(30000, 80));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             timeline.UpdateDuration(60);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -646,7 +646,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(30);
             form.Show();
             timeline.PixelsPerSecond = 100;

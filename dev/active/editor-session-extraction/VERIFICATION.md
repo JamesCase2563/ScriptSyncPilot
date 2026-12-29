@@ -360,6 +360,21 @@ git diff --check
 
 Result: all 606 editor tests passed, 0 failed or skipped; `git diff --check` passed. A focused IPC test confirms keypad mode/direction/speed commands execute through the playback workflow, and session-dispatch coverage confirms unowned commands are rejected. Real-player GUI checks remain for M7.
 
+## M6.4 dead bridge and duplicate state cleanup - 2026-12-28
+
+Removed TimelineControl's direct `LoadScript` mutation path, private action-list copy, selected-index test accessor, and separate document-revision callback. Timeline edits now dispatch through the bound EditorSession and refresh from its published immutable state after each synchronous command, so a completed multi-command gesture uses the latest revision and selection. Session accessors that duplicated published document/path/history/playback data and workflow accessors that leaked the adapter or duplicated generation state were removed. Playback lifecycle tests now attach/detach through session commands, while timeline tests seed standalone views with immutable `EditorSessionState` snapshots. No production callers remain for the removed compatibility paths.
+
+The current event notifications were checked before cleanup. MainForm consumes playback attach/disconnect/failure notifications for user-visible logs. Timeline notifications report seek intent and view-local zoom, navigation, readout and keypad input; these events retain production subscribers. Pattern insertion planning in MainForm remains the previously documented M3.3 workflow-coordination seam.
+
+Verification commands:
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~DeleteDuringActionDrag|FullyQualifiedName~Insertion_ValidatesRange|FullyQualifiedName~Editor_DropsQueuedNotificationsAfterSessionReplacement" --verbosity minimal
+git diff --check
+```
+
+Result: the combined run passed the drag and insertion tests; the stale-playback-notification test initially timed out because the test synchronously blocked UI delivery while writing IPC observations. After updating that test to pump the UI during controlled writes, its focused rerun passed. All 3 targeted tests therefore passed across those runs; `git diff --check` passed. The complete editor and solution suites are deferred to M7.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

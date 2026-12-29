@@ -58,6 +58,23 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void ShutdownDuringAttachDoesNotReportStaleAttachmentFailure() => RunPlaybackWork(async () =>
+    {
+        var adapter = new BlockingPlaybackAdapter();
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, new RecordingPlaybackProcessHost());
+        var failures = new ConcurrentQueue<string>();
+        workflow.Failed += failures.Enqueue;
+
+        var attach = workflow.AttachAsync(@"\\.\pipe\stale-attach");
+        await adapter.AttachStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        workflow.Shutdown();
+        adapter.Release.TrySetResult();
+        await attach.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(0, failures.Count);
+    });
+
+    [TestMethod]
     public void ReplacingOwnedPlayerWithExternalPipeTerminatesOnlyTheOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -302,6 +319,43 @@ public sealed class EditorPlaybackWorkflowTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!condition()) await Task.Delay(5, timeout.Token).ConfigureAwait(false);
     }
+
+#pragma warning disable CS0067
+    private sealed class BlockingPlaybackAdapter : IEditorPlaybackAdapter
+    {
+        public TaskCompletionSource AttachStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public event Action<double>? PositionChanged;
+        public event Action<bool>? PauseChanged;
+        public event Action<double>? DurationChanged;
+        public event Action<double>? SpeedChanged;
+        public event Action<double?>? FrameRateChanged;
+        public event Action? Disconnected;
+
+        public bool IsPaused => true;
+        public double PositionSeconds => 0;
+        public double DurationSeconds => 0;
+        public double? Speed => 1;
+        public double? FrameRate => 30;
+
+        public async Task AttachAsync(string pipe, CancellationToken cancellationToken)
+        {
+            AttachStarted.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task SeekAsync(double seconds, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<double> GetPositionAsync(CancellationToken cancellationToken) => Task.FromResult(0d);
+        public Task<double?> GetFrameRateAsync(CancellationToken cancellationToken) => Task.FromResult<double?>(30);
+        public Task SeekRelativeAsync(double deltaSeconds, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StepFrameAsync(bool forward, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SetPauseAsync(bool paused, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SetSpeedAsync(double speed, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SetPlayDirectionAsync(bool forward, CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+#pragma warning restore CS0067
 
     private sealed class RecordingPlaybackProcessHost : IPlaybackProcessHost, IDisposable
     {

@@ -273,8 +273,7 @@ internal sealed class EditorSession : IDisposable
         if (documentChanged || _publishedDocument is null
             || !string.Equals(_publishedDocument.Path, DocumentPath, StringComparison.Ordinal))
         {
-            if (!documentChanged) _documentRevision++;
-            _documentIdentity = Guid.NewGuid();
+            if (documentChanged) _documentIdentity = Guid.NewGuid();
             _publishedDocument = new EditorDocumentState(_documentIdentity, _documentRevision, DocumentPath,
                 Array.AsReadOnly(Document.Actions.ToArray()));
         }

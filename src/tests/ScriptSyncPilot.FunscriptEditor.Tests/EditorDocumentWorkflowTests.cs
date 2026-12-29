@@ -87,8 +87,12 @@ public sealed class EditorDocumentWorkflowTests
         Assert.IsTrue(session.State.SelectionHistory.IsDirty);
 
         failSave = false;
+        var revisionBeforeSaveAs = session.State.Document.Revision;
+        var identityBeforeSaveAs = session.State.Document.Identity;
         var saved = session.SaveDocument("save-as.funscript");
         Assert.IsTrue(saved.Succeeded);
+        Assert.AreEqual(revisionBeforeSaveAs, session.State.Document.Revision);
+        Assert.AreEqual(identityBeforeSaveAs, session.State.Document.Identity);
         Assert.AreEqual("save-as.funscript", savedPath);
         Assert.AreEqual("save-as.funscript", session.State.Document.Path);
         Assert.IsFalse(session.State.SelectionHistory.IsDirty);

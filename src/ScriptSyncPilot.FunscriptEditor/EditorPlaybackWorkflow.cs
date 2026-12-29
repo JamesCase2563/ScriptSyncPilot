@@ -180,8 +180,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or ArgumentException)
         {
-            Failed?.Invoke($"Could not attach to '{pipe}': {ex.Message}");
             session.Dispose();
+            if (!IsCurrent(session, generation) || lifetime.IsCancellationRequested) return;
+            Failed?.Invoke($"Could not attach to '{pipe}': {ex.Message}");
             if (ReferenceEquals(_lifetime, lifetime)) ShutdownCore(terminateOwned: true);
         }
     }

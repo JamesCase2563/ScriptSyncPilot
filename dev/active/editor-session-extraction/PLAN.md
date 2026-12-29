@@ -73,7 +73,7 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 
 ### M7 - Full verification and closeout
 
-- [ ] Run full solution build and both complete test projects; record commands, results, environment and limitations in VERIFICATION.md.
+- [x] Run full solution build and both complete test projects; record commands, results, environment and limitations in VERIFICATION.md. The solution build passed with 0 warnings/errors; Common passed 100/100 and FunscriptEditor passed 607/607 on Windows with .NET SDK 11.0.100. No real-player GUI trial was part of this automated milestone. See [M7.1 full automated verification](VERIFICATION.md#m71-full-build-and-test-verification---2026-12-29).
 - [ ] Perform targeted GUI/mpv checks for file workflows, editing/history, pattern behavior, keyboard/timeline interactions, playback transport, external player ownership and shutdown; record unavailable hardware/player checks honestly.
 - [ ] Record PR/outcome and remaining follow-up issues in this plan.
 - [ ] Archive the complete work folder under `dev/archive/YYYY-MM-editor-session-extraction/` and update links following dev/README.md.

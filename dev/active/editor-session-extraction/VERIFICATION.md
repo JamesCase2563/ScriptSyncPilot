@@ -381,6 +381,32 @@ Updated [the permanent FunscriptEditor architecture](../../FunscriptEditor/ARCHI
 
 This is a documentation-only milestone. `git diff --check` passed; no tests were run for M6.5.
 
+## M7.1 full build and test verification - 2026-12-29
+
+Environment: Windows x64 (OS build 10.0.26300), .NET SDK 11.0.100, MSBuild 18.12.2, .NET 10 target/runtime. Restore reported all projects up to date.
+
+Commands and results:
+
+```powershell
+dotnet build src/ScriptSyncPilot.slnx -m:1 --verbosity minimal
+```
+
+Passed: all solution projects built, 0 warnings and 0 errors.
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.Common.Tests/ScriptSyncPilot.Common.Tests.csproj -m:1 --verbosity minimal
+```
+
+Passed: 100 tests, 0 failed, 0 skipped.
+
+```powershell
+dotnet test src/tests/ScriptSyncPilot.FunscriptEditor.Tests/ScriptSyncPilot.FunscriptEditor.Tests.csproj -m:1 --verbosity minimal
+```
+
+Passed: 607 tests, 0 failed, 0 skipped. Combined, both complete test projects passed 707 tests.
+
+These are automated build and test results. They do not verify interaction with a real mpv process, an external player, or physical hardware. No GUI/mpv trial was run as part of M7.1; those checks remain listed under M7.2.
+
 ## Manual GUI and mpv trial
 
 Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.

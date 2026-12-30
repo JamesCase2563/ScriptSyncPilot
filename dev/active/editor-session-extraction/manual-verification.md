@@ -21,9 +21,11 @@ The user reports that all Editing and history checks passed.
 - [x] Delete a point, undo, and redo; make a new edit after undo and confirm redo is invalidated.
 - [x] Try a no-op edit and confirm it does not mark the document dirty.
 
-## Visual finding — Selected point ring missing
+## Current-point ring — Passed
 
-- [ ] A selected point should display an extra ring to identify it on the current timeframe. The user reports that this ring is not shown. Editing/history behavior passed; selected-point presentation did not.
+The user reports that the current-point ring now looks correct.
+
+- [x] When the playhead is exactly on an action timestamp and no player frame rate is available, verify that the current point displays its extra ring. The timeline uses an exact-timestamp fallback for this case; `PointOnExactPlayheadTimestampGetsRingWhenFrameRateIsUnavailable` passes.
 
 ## Pattern behavior — Passed
 

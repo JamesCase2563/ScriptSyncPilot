@@ -442,6 +442,28 @@ public sealed class TimelineControl : Control, IEditorSessionView
         return closestDistance <= 0.5 / frameRate ? closestIndex : -1;
     }
 
+    private int FindPlayheadRingActionIndex(IReadOnlyList<FunscriptAction> actions, double playheadSeconds)
+    {
+        var frameAlignedIndex = FindPlayheadAlignedActionIndex(actions, playheadSeconds);
+        if (frameAlignedIndex >= 0 || _videoFrameRate is not null || actions.Count == 0) return frameAlignedIndex;
+
+        // Without a connected player there is no video frame rate to align against.
+        // Still show the current point when the playhead is exactly on its timestamp.
+        var closestIndex = -1;
+        var closestDistance = double.PositiveInfinity;
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var distance = Math.Abs(actions[i].At / 1000.0 - playheadSeconds);
+            if (distance < closestDistance)
+            {
+                closestDistance = distance;
+                closestIndex = i;
+            }
+        }
+
+        return closestDistance <= 0.0005 ? closestIndex : -1;
+    }
+
     public void SetPatternPreview(GeneratedPattern? pattern)
     {
         var durationBefore = DurationSeconds;
@@ -616,7 +638,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
         var actions = DisplayActions;
         if (actions.Count > 0)
         {
-            var alignedActionIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);
+            var alignedActionIndex = FindPlayheadRingActionIndex(actions, _playheadSeconds);
             PaintActionSegments(g, actions);
 
             for (var i = 0; i < actions.Count; i++)

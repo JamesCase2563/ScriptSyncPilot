@@ -137,6 +137,39 @@ public sealed class TimelineNavigationTests
     }
 
     [STATestMethod]
+    public void PointOnExactPlayheadTimestampGetsRingWhenFrameRateIsUnavailable()
+    {
+        using var timeline = CreateTimeline();
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000));
+        timeline.UpdateDuration(10);
+        timeline.SetPlayhead(1.0);
+
+        var timeToX = typeof(TimelineControl).GetMethod("TimeToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var positionToY = typeof(TimelineControl).GetMethod("PosToY", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var centerX = (double)timeToX.Invoke(timeline, [1.0])!;
+        var centerY = (double)positionToY.Invoke(timeline, [50])!;
+        using var bitmap = new Bitmap(timeline.Width, timeline.Height);
+        timeline.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+
+        var highlight = SystemColors.Highlight;
+        var ringPixels = 0;
+        for (var y = Math.Max(0, (int)centerY - 11); y <= Math.Min(bitmap.Height - 1, (int)centerY + 11); y++)
+        for (var x = Math.Max(0, (int)centerX - 11); x <= Math.Min(bitmap.Width - 1, (int)centerX + 11); x++)
+        {
+            var radius = Math.Sqrt(Math.Pow(x - centerX, 2) + Math.Pow(y - centerY, 2));
+            if (radius is < 7 or > 11) continue;
+            var color = bitmap.GetPixel(x, y);
+            if (Math.Abs(color.R - highlight.R) <= 12
+                && Math.Abs(color.G - highlight.G) <= 12
+                && Math.Abs(color.B - highlight.B) <= 12)
+                ringPixels++;
+        }
+
+        Assert.IsTrue(ringPixels > 0,
+            "When no frame rate is available, the point at the exact playhead timestamp should still get its current-time ring.");
+    }
+
+    [STATestMethod]
     public void SelectedNavigation_SeeksSelectedActionAndNoSelectionIsNoOp()
     {
         using var timeline = CreateTimeline();

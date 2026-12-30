@@ -57,6 +57,7 @@ internal sealed class EditorApplication : IDisposable
 internal sealed class EditorSession : IDisposable
 {
     private readonly Func<SynchronizationContext> _createViewContext;
+    private readonly SynchronizationContext _ownerContext;
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
     private bool _disposed;
     private long _revision;
@@ -166,6 +167,8 @@ internal sealed class EditorSession : IDisposable
         History = history ?? throw new ArgumentNullException(nameof(history));
         ArgumentNullException.ThrowIfNull(createPlayback);
         _createViewContext = createViewContext ?? throw new ArgumentNullException(nameof(createViewContext));
+        _ownerContext = _createViewContext() ?? SynchronizationContext.Current
+            ?? throw new InvalidOperationException("The session owner context factory did not create a synchronization context.");
         _playbackWorkflow = new EditorPlaybackWorkflow(createPlayback, playbackProcessHost ?? new SystemPlaybackProcessHost());
         _playbackWorkflow.StateChanged += OnPlaybackWorkflowStateChanged;
         _playbackWorkflow.Attached += () =>
@@ -208,13 +211,7 @@ internal sealed class EditorSession : IDisposable
             callback();
             return;
         }
-        var registration = _views.FirstOrDefault(view => view.Active && view.Visible);
-        if (registration is null)
-        {
-            callback();
-            return;
-        }
-        registration?.Context.Post(_ =>
+        _ownerContext.Post(_ =>
         {
             if (!_disposed) callback();
         }, null);

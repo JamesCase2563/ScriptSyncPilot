@@ -53,6 +53,28 @@ public sealed class EditorSessionViewRegistrationTests
         Assert.AreEqual(0, playbackCreations, "Registering views must not create mpv sessions.");
     }
 
+    [TestMethod]
+    public async Task PlaybackCallbacksUseOwnerContextWhenEveryViewIsHidden()
+    {
+        var context = new QueuedSynchronizationContext();
+        using var application = new EditorApplication(createViewContext: () => context);
+        var session = application.CreateSession();
+        var view = new RecordingView();
+        using var registration = session.RegisterView(view);
+        context.Drain();
+        registration.SetVisible(false);
+        var initialRenderCount = view.States.Count;
+        var initialRevision = session.State.Revision;
+
+        await Task.Run(() => session.Dispatch(new StopPlaybackCommand(session.State.Playback.Generation)));
+
+        Assert.AreEqual(initialRevision, session.State.Revision,
+            "A worker-thread playback callback must wait for the session owner context even when no view is visible.");
+        context.Drain();
+        Assert.IsTrue(session.State.Revision > initialRevision);
+        Assert.AreEqual(initialRenderCount, view.States.Count, "Hidden views must not receive the queued state update.");
+    }
+
     private sealed class RecordingView : IEditorSessionView
     {
         public bool IsDisposed { get; set; }

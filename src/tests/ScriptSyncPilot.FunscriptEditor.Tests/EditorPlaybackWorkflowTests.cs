@@ -75,6 +75,28 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void ShutdownDuringLaunchPreventsThePendingAttachFromResurrectingPlayback() => RunPlaybackWork(async () =>
+    {
+        using var host = new BlockingPlaybackProcessHost();
+        var createdAdapters = 0;
+        using var workflow = new EditorPlaybackWorkflow(() =>
+        {
+            createdAdapters++;
+            return new BlockingPlaybackAdapter();
+        }, host);
+
+        var launch = Task.Run(() => workflow.LaunchAsync("mpv-test.exe", "movie.mkv", "pipe"));
+        await host.StartEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        workflow.Shutdown();
+        host.ReleaseStart.TrySetResult();
+        await launch.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.IsFalse(workflow.IsConnected);
+        Assert.AreEqual(0, createdAdapters, "A launch invalidated by shutdown must not create or attach a player adapter.");
+        Assert.IsTrue(host.Process.Terminated, "A process returned after shutdown must be terminated immediately.");
+    });
+
+    [TestMethod]
     public void ReplacingOwnedPlayerWithExternalPipeTerminatesOnlyTheOwnedProcess() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -395,6 +417,34 @@ public sealed class EditorPlaybackWorkflowTests
         {
             foreach (var pipe in _pipes) pipe.Dispose();
         }
+    }
+
+    private sealed class BlockingPlaybackProcessHost : IPlaybackProcessHost, IDisposable
+    {
+        public sealed class StartedProcess
+        {
+            public bool Terminated { get; set; }
+        }
+
+        public TaskCompletionSource StartEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseStart { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public StartedProcess Process { get; } = new();
+
+        public object Start(string executable, IReadOnlyList<string> arguments)
+        {
+            StartEntered.TrySetResult();
+            ReleaseStart.Task.GetAwaiter().GetResult();
+            return Process;
+        }
+
+        public bool IsRunning(object process) => process is StartedProcess { Terminated: false };
+
+        public void Terminate(object process)
+        {
+            if (process is StartedProcess started) started.Terminated = true;
+        }
+
+        public void Dispose() { }
     }
 
 }

@@ -18,6 +18,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private readonly Func<IEditorPlaybackAdapter> _createSession;
     private readonly IPlaybackProcessHost _processHost;
     private readonly SemaphoreSlim _transitionGate = new(1, 1);
+    private readonly object _lifecycleSync = new();
     private CancellationTokenSource _lifetime = new();
     private IEditorPlaybackAdapter? _session;
     private string? _activePipe;
@@ -27,6 +28,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private long _displayPositionGeneration;
     private double? _observedFrameRate;
     private long _generation;
+    private long _lifecycleGeneration;
     private long _seekGeneration;
     private PendingSeek? _pendingSeek;
     private decimal? _pendingKeyboardSpeed;
@@ -66,17 +68,28 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentException.ThrowIfNullOrWhiteSpace(videoPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(pipe);
+        var lifecycleGeneration = Volatile.Read(ref _lifecycleGeneration);
         await _transitionGate.WaitAsync().ConfigureAwait(false);
         _isTransitioning = true;
         StateChanged?.Invoke();
         try
         {
+            if (!IsLifecycleCurrent(lifecycleGeneration)) return;
             ShutdownCore(terminateOwned: true);
             try
             {
-                _ownedProcess = _processHost.Start(executable,
+                var process = _processHost.Start(executable,
                     [$"--input-ipc-server={pipe}", "--pause", "--speed=1", videoPath]);
-                _ownedPipe = pipe;
+                lock (_lifecycleSync)
+                {
+                    if (_disposed || lifecycleGeneration != _lifecycleGeneration)
+                    {
+                        _processHost.Terminate(process);
+                        return;
+                    }
+                    _ownedProcess = process;
+                    _ownedPipe = pipe;
+                }
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
             {
@@ -84,7 +97,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 return;
             }
 
-            await AttachCoreAsync(pipe).ConfigureAwait(false);
+            await AttachCoreAsync(pipe, lifecycleGeneration).ConfigureAwait(false);
         }
         finally
         {
@@ -97,15 +110,17 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public async Task AttachAsync(string pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
+        var lifecycleGeneration = Volatile.Read(ref _lifecycleGeneration);
         await _transitionGate.WaitAsync().ConfigureAwait(false);
         _isTransitioning = true;
         StateChanged?.Invoke();
         try
         {
+            if (!IsLifecycleCurrent(lifecycleGeneration)) return;
             var preserveOwned = _ownedProcess is not null && _processHost.IsRunning(_ownedProcess)
                 && string.Equals(pipe, _ownedPipe, StringComparison.OrdinalIgnoreCase);
             ShutdownCore(terminateOwned: !preserveOwned);
-            await AttachCoreAsync(pipe).ConfigureAwait(false);
+            await AttachCoreAsync(pipe, lifecycleGeneration).ConfigureAwait(false);
         }
         finally
         {
@@ -115,21 +130,42 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
     }
 
-    public void Detach() => ShutdownCore(terminateOwned: false);
+    public void Detach() => InvalidateAndShutdown(terminateOwned: false);
 
-    public void Shutdown() => ShutdownCore(terminateOwned: true);
+    public void Shutdown() => InvalidateAndShutdown(terminateOwned: true);
 
-    private async Task AttachCoreAsync(string pipe)
+    private bool IsLifecycleCurrent(long generation)
     {
-        var lifetime = new CancellationTokenSource();
-        _lifetime = lifetime;
-        var session = _createSession();
-        var generation = ++_generation;
+        lock (_lifecycleSync) return !_disposed && generation == _lifecycleGeneration;
+    }
+
+    private void InvalidateAndShutdown(bool terminateOwned)
+    {
+        lock (_lifecycleSync)
+        {
+            _lifecycleGeneration++;
+            ShutdownCore(terminateOwned);
+        }
+    }
+
+    private async Task AttachCoreAsync(string pipe, long lifecycleGeneration)
+    {
+        CancellationTokenSource lifetime;
+        IEditorPlaybackAdapter session;
+        long generation;
+        lock (_lifecycleSync)
+        {
+            if (_disposed || lifecycleGeneration != _lifecycleGeneration) return;
+            lifetime = new CancellationTokenSource();
+            _lifetime = lifetime;
+            session = _createSession();
+            generation = ++_generation;
+        }
         session.Disconnected += () =>
         {
             if (!IsCurrent(session, generation)) return;
             Disconnected?.Invoke();
-            ShutdownCore(terminateOwned: true);
+            InvalidateAndShutdown(terminateOwned: true);
         };
         try
         {
@@ -431,7 +467,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             }
         }
 
-        if (key is < Keys.NumPad0 or > Keys.NumPad9 || _session?.Speed is null) return;
+        if (key is < Keys.NumPad0 or > Keys.NumPad9 || _session?.Speed is null
+            || (_keypadWholeNumberMode && key == Keys.NumPad0)) return;
         var digit = (int)key - (int)Keys.NumPad0;
         if (!TryMapKeypadSpeed(digit, _keypadWholeNumberMode, KeyboardSpeedMinimum,
                 KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
@@ -463,7 +500,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         out decimal speed)
     {
         speed = digit == 0 ? 1.0m : wholeNumberMode ? digit : digit / 10m;
-        if (digit is < 0 or > 9 || (wholeNumberMode && digit > Math.Floor((double)maximum)))
+        if (digit is < 0 or > 9 || (wholeNumberMode && (digit < 1 || digit > Math.Floor((double)maximum))))
         {
             speed = 0;
             return false;
@@ -564,10 +601,14 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        ShutdownCore(terminateOwned: true);
-        _disposed = true;
-        _lifetime.Dispose();
+        lock (_lifecycleSync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _lifecycleGeneration++;
+            ShutdownCore(terminateOwned: true);
+            _lifetime.Dispose();
+        }
         Attached = null;
         Disconnected = null;
         Failed = null;

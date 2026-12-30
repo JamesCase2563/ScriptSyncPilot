@@ -259,6 +259,7 @@ public sealed class PlaybackSpeedCommandTests
     {
         Assert.IsTrue(EditorPlaybackWorkflow.TryMapKeypadSpeed(3, true, 0.10m, 5.00m, 2, out var whole));
         Assert.AreEqual(3.00m, whole);
+        Assert.IsFalse(EditorPlaybackWorkflow.TryMapKeypadSpeed(0, true, 0.10m, 5.00m, 2, out _));
         Assert.IsFalse(EditorPlaybackWorkflow.TryMapKeypadSpeed(6, true, 0.10m, 5.00m, 2, out _));
 
         Assert.IsTrue(EditorPlaybackWorkflow.TryMapKeypadSpeed(2, false, 0.10m, 5.00m, 2, out var fraction));

@@ -407,9 +407,15 @@ Passed: 607 tests, 0 failed, 0 skipped. Combined, both complete test projects pa
 
 These are automated build and test results. They do not verify interaction with a real mpv process, an external player, or physical hardware. No GUI/mpv trial was run as part of M7.1; those checks remain listed under M7.2.
 
+## M7.2 manual GUI and player check status - 2026-12-30
+
+The available Windows computer-use helper failed its launch call with `unknown or expired node_repl continuation` on the initial attempt and again when retried on 2026-12-30. Refreshed window inventories showed no FunscriptEditor process or window after either attempt. The built editor executable exists at `src/ScriptSyncPilot.FunscriptEditor/bin/Debug/net10.0-windows/ScriptSyncPilot.FunscriptEditor.exe`, and `mpv.exe` is installed at `F:\VR Flat Player\mpv\mpv.exe`. The user then performed the requested GUI/player checks manually and reported the outcomes below; this supersedes the earlier automation-helper blocker for test coverage.
+
+The user reports that File Workflows, Editing and history, Pattern behavior, Keyboard and timeline, and Playback and ownership all passed. The user also retested New during an active drag: a clean document opens without prompting; on a dirty document, choosing **No** keeps the current document and reverts the drag. The selected point's extra ring is still reported missing; see [manual-verification.md](manual-verification.md). The drag cancellation behavior is fixed in code on mouse-capture loss, and the new `LosingMouseCaptureDuringActionDragCancelsPreviewAndPreventsCommit` regression passes. M7.2's targeted software/player checks are complete based on the user's report. Physical-device testing is not applicable because FunscriptEditor does not send commands to hardware; the mpv version and detailed step-by-step observations were not recorded.
+
 ## Manual GUI and mpv trial
 
-Not run. After the playback boundary is integrated, record OS/runtime, mpv version and whether the player was editor-launched or externally managed. Cover file/edit/history/pattern actions, timeline keyboard and gesture behavior, playback/seek/speed, detach/shutdown and cancellation/error cases. Distinguish automated transport evidence from actual mpv observations.
+User-reported outcomes for file/edit/history/pattern workflows, timeline input, playback transport, external-player ownership, and shutdown are listed in [manual-verification.md](manual-verification.md). Physical-device testing is outside FunscriptEditor's scope because it does not control hardware. Detailed OS/mpv version and step-by-step notes were not supplied.
 
 ## Limitations and follow-up
 

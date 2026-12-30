@@ -1072,7 +1072,12 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
-        if (!Capture) PanEnd();
+        if (!Capture)
+        {
+            PanEnd();
+            _scrubbing = false;
+            CancelDrag();
+        }
         base.OnMouseCaptureChanged(e);
     }
 

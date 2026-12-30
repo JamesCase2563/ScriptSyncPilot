@@ -128,8 +128,11 @@ public sealed class TimelineControl : Control, IEditorSessionView
         ArgumentNullException.ThrowIfNull(state);
         if (state.Revision < _publishedStateRevision) return;
         if (_dragBefore is not null && state.Document.Revision != _dragDocumentRevision) CancelDrag();
+        var documentChanged = _publishedDocument?.Revision != state.Document.Revision;
         _publishedStateRevision = state.Revision;
         _publishedDocument = state.Document;
+        if (documentChanged && _speedScaleMode == SegmentSpeedScaleMode.FitToScript)
+            FitSpeedColorScaleToCurrentScript();
         if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
         if (state.Playback.IsConnected)
         {

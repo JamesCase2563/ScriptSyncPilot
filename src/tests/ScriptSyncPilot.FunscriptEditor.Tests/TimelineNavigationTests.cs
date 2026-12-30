@@ -8,6 +8,28 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class TimelineNavigationTests
 {
+    [TestMethod]
+    public void FitToScriptSpeedRangeRefitsOnlyWhenDocumentRevisionChanges()
+    {
+        using var timeline = CreateTimeline();
+        timeline.ConfigureSpeedColoring(true, SegmentSpeedScaleMode.FitToScript, 0, 400);
+        var scaleChanges = 0;
+        timeline.SpeedColorScaleChanged += (_, _) => scaleChanges++;
+
+        var fastActions = new[] { new FunscriptAction(0, 0), new FunscriptAction(500, 100) };
+        timeline.RenderState(CreateState(1, 1, fastActions, playbackPosition: 0));
+        Assert.AreEqual(200d, timeline.FittedSpeedColorRange.Maximum);
+        Assert.AreEqual(1, scaleChanges);
+
+        timeline.RenderState(CreateState(2, 1, fastActions, playbackPosition: 2));
+        Assert.AreEqual(1, scaleChanges, "Playback-only publications must not refit the document's speed range.");
+
+        var slowerActions = new[] { new FunscriptAction(0, 0), new FunscriptAction(1000, 50) };
+        timeline.RenderState(CreateState(3, 2, slowerActions, playbackPosition: 2));
+        Assert.AreEqual(100d, timeline.FittedSpeedColorRange.Maximum);
+        Assert.AreEqual(2, scaleChanges);
+    }
+
     [STATestMethod]
     public void PreviousAndNext_NavigateStrictlyRelativeToPlayheadAndRequestSeek()
     {
@@ -461,6 +483,14 @@ public sealed class TimelineNavigationTests
     }
 
     private static TimelineControl CreateTimeline() => new() { Size = new Size(1040, 200) };
+
+    private static EditorSessionState CreateState(long revision, long documentRevision,
+        IReadOnlyList<FunscriptAction> actions, double playbackPosition) => new(
+        revision,
+        new EditorDocumentState(Guid.NewGuid(), documentRevision, null, Array.AsReadOnly(actions.ToArray())),
+        new EditorSelectionHistoryState(null, false, false, false),
+        new EditorPlaybackState(0, false, true, playbackPosition, 0, null, null, null, null, false, true, true),
+        new EditorCommandAvailabilityState(false, false, false, false, false, false));
 
     private static Funscript CreateScript(params int[] timestamps)
     {

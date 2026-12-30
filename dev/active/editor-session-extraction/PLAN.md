@@ -1,6 +1,6 @@
 # FunscriptEditor session extraction
 
-Status: M1 audit and characterization complete; M2 pending. Updated: 2026-12-22.
+Status: M1-M7 implementation and verification complete; addressing PR review feedback. Updated: 2026-12-30.
 
 Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87). Parent: [FunscriptEditor GUI improvements #58](https://github.com/JamesCase2563/ScriptSyncPilot/issues/58).
 

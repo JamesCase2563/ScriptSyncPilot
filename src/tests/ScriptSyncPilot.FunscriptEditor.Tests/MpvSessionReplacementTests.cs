@@ -25,7 +25,7 @@ public sealed class MpvSessionReplacementTests
         Assert.IsFalse(EditorPlaybackWorkflow.IsPositionNearSeekTarget(5, 5.017, 30), "A position beyond half a frame does not confirm the seek.");
     }
 
-    [TestMethod]
+    [STATestMethod]
     public void Editor_UsesGenerationToRejectSupersededPausedSeekResults()
     {
         using var pipe = new MpvTestPipe();
@@ -35,14 +35,24 @@ public sealed class MpvSessionReplacementTests
         _ = form.Handle;
         AttachAndWait(editorSession, pipe.PipePath);
         pipe.HoldPositionQueries();
+        var supersededQueryTask = pipe.WaitForNextPositionQueryAsync();
         Assert.IsTrue(editorSession.Dispatch(new SeekPlaybackCommand(2.0, editorSession.State.Playback.Generation)));
-        pipe.PositionQueryObserved.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        var supersededQuery = supersededQueryTask.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        var currentQueryTask = pipe.WaitForNextPositionQueryAsync();
         Assert.IsTrue(editorSession.Dispatch(new SeekPlaybackCommand(3.0, editorSession.State.Playback.Generation)));
         PumpUntil(() => timeline.PlayheadSeconds == 3.0);
-        pipe.CompletePositionQuery(3.0);
-        PumpUntil(() => editorSession.State.Playback.PositionSeconds == 3.0);
+        supersededQuery.Complete(2.0);
+        supersededQuery.ResponseWritten.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        var currentQuery = currentQueryTask.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        PumpUiQueue();
 
+        Assert.AreEqual(3.0, editorSession.State.Playback.PositionSeconds,
+            "Processing the superseded query's stale 2-second response must not replace the newer seek position.");
         Assert.AreEqual(3.0, timeline.PlayheadSeconds);
+
+        currentQuery.Complete(3.0);
+        currentQuery.ResponseWritten.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        PumpUntil(() => timeline.PlayheadSeconds == 3.0);
     }
 
     [STATestMethod]

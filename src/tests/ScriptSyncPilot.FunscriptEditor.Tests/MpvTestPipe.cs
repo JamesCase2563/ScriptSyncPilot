@@ -14,7 +14,7 @@ internal sealed class MpvTestPipe : IDisposable
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly Task _serverTask;
     private readonly TaskCompletionSource _positionQueryObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<double> _positionQueryResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Channel<ControlledPositionQuery> _positionQueries = Channel.CreateUnbounded<ControlledPositionQuery>();
     private bool _holdPositionQueries;
     private bool _disposed;
 
@@ -33,9 +33,10 @@ internal sealed class MpvTestPipe : IDisposable
 
     public Task PositionQueryObserved => _positionQueryObserved.Task;
 
-    public void HoldPositionQueries() => _holdPositionQueries = true;
+    public Task<ControlledPositionQuery> WaitForNextPositionQueryAsync(CancellationToken cancellationToken = default) =>
+        _positionQueries.Reader.ReadAsync(cancellationToken).AsTask();
 
-    public void CompletePositionQuery(double position) => _positionQueryResult.TrySetResult(position);
+    public void HoldPositionQueries() => _holdPositionQueries = true;
 
     public void Disconnect()
     {
@@ -77,10 +78,13 @@ internal sealed class MpvTestPipe : IDisposable
             || values.GetArrayLength() < 2 || values[0].GetString() != "get_property") return;
         var property = values[1].GetString();
         double value = property == "container-fps" ? 24 : 30;
+        ControlledPositionQuery? controlledQuery = null;
         if (property == "time-pos" && _holdPositionQueries)
         {
+            controlledQuery = new ControlledPositionQuery();
+            await _positionQueries.Writer.WriteAsync(controlledQuery, _lifetime.Token).ConfigureAwait(false);
             _positionQueryObserved.TrySetResult();
-            value = await _positionQueryResult.Task.WaitAsync(_lifetime.Token).ConfigureAwait(false);
+            value = await controlledQuery.WaitForResponseAsync(_lifetime.Token).ConfigureAwait(false);
         }
         var response = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
@@ -93,6 +97,22 @@ internal sealed class MpvTestPipe : IDisposable
             await _server.FlushAsync(_lifetime.Token).ConfigureAwait(false);
         }
         finally { _writeGate.Release(); }
+        controlledQuery?.MarkResponseWritten();
+    }
+
+    internal sealed class ControlledPositionQuery
+    {
+        private readonly TaskCompletionSource<double> _response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _responseWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task ResponseWritten => _responseWritten.Task;
+
+        public void Complete(double position) => _response.TrySetResult(position);
+
+        public Task<double> WaitForResponseAsync(CancellationToken cancellationToken) =>
+            _response.Task.WaitAsync(cancellationToken);
+
+        public void MarkResponseWritten() => _responseWritten.TrySetResult();
     }
 
     public async Task SendPropertyAsync(string property, object value)

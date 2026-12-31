@@ -75,7 +75,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try
         {
             if (!IsLifecycleCurrent(lifecycleGeneration)) return;
-            ShutdownCore(terminateOwned: true);
+            lock (_lifecycleSync) ShutdownCore(terminateOwned: true);
             try
             {
                 var process = _processHost.Start(executable,
@@ -119,7 +119,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             if (!IsLifecycleCurrent(lifecycleGeneration)) return;
             var preserveOwned = _ownedProcess is not null && _processHost.IsRunning(_ownedProcess)
                 && string.Equals(pipe, _ownedPipe, StringComparison.OrdinalIgnoreCase);
-            ShutdownCore(terminateOwned: !preserveOwned);
+            lock (_lifecycleSync) ShutdownCore(terminateOwned: !preserveOwned);
             await AttachCoreAsync(pipe, lifecycleGeneration).ConfigureAwait(false);
         }
         finally
@@ -170,16 +170,20 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try
         {
             await session.AttachAsync(pipe, lifetime.Token).ConfigureAwait(false);
-            if (!IsCurrent(session, generation) || lifetime.IsCancellationRequested)
+            lock (_lifecycleSync)
             {
-                session.Dispose();
-                return;
+                if (_disposed || generation != _generation || !ReferenceEquals(_lifetime, lifetime)
+                    || lifetime.IsCancellationRequested)
+                {
+                    session.Dispose();
+                    return;
+                }
+                _session = session;
+                _activePipe = pipe;
+                _displayPositionSeconds = session.PositionSeconds;
+                _displayPositionGeneration = generation;
+                _observedFrameRate = session.FrameRate;
             }
-            _session = session;
-            _activePipe = pipe;
-            _displayPositionSeconds = session.PositionSeconds;
-            _displayPositionGeneration = generation;
-            _observedFrameRate = session.FrameRate;
             session.PositionChanged += seconds =>
             {
                 if (!IsCurrent(session, generation) || _pendingSeek is not null) return;
@@ -219,7 +223,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             session.Dispose();
             if (!IsCurrent(session, generation) || lifetime.IsCancellationRequested) return;
             Failed?.Invoke($"Could not attach to '{pipe}': {ex.Message}");
-            if (ReferenceEquals(_lifetime, lifetime)) ShutdownCore(terminateOwned: true);
+            lock (_lifecycleSync)
+            {
+                if (ReferenceEquals(_lifetime, lifetime)) ShutdownCore(terminateOwned: true);
+            }
         }
     }
 
@@ -421,17 +428,16 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public async Task SetSpeedAsync(double speed)
     {
-        var session = _session;
-        if (session is null) return;
+        if (!TryCaptureSession(out var session, out _, out var cancellationToken)) return;
         ClearKeyboardSpeed();
         StateChanged?.Invoke();
-        await WriteSpeedAsync(session, speed).ConfigureAwait(false);
+        await WriteSpeedAsync(session, speed, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task AdjustKeyboardSpeedAsync(int direction)
     {
-        var session = _session;
-        if (session?.Speed is not { } observed || direction is not (-1 or 1)) return;
+        if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken)
+            || session.Speed is not { } observed || direction is not (-1 or 1)) return;
 
         var current = _pendingKeyboardSpeed ?? decimal.Round((decimal)observed, KeyboardSpeedDecimalPlaces);
         if ((current > KeyboardSpeedMaximum && direction > 0)
@@ -440,10 +446,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         if (!TryCalculateKeyboardSpeed(current, direction, KeyboardSpeedIncrement,
                 KeyboardSpeedMinimum, KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var target))
             return;
-        await QueueKeyboardSpeedAsync(target).ConfigureAwait(false);
+        await QueueKeyboardSpeedAsync(session, sessionGeneration, cancellationToken, target).ConfigureAwait(false);
     }
 
-    private async Task HandleKeypadInputAsync(Keys key)
+    internal async Task HandleKeypadInputAsync(Keys key, long playbackGeneration)
     {
         switch (key)
         {
@@ -458,23 +464,30 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             case Keys.Multiply:
             case Keys.Divide:
             {
-                var session = _session;
-                if (session?.Speed is null) return;
+                if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken,
+                        playbackGeneration)
+                    || session.Speed is null) return;
                 _keypadDirectionForward = key == Keys.Multiply;
+                var forward = _keypadDirectionForward;
                 StateChanged?.Invoke();
-                await SetDirectionAsync(_keypadDirectionForward).ConfigureAwait(false);
+                await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
+                if (!IsCurrent(session, sessionGeneration)) return;
                 return;
             }
         }
 
-        if (key is < Keys.NumPad0 or > Keys.NumPad9 || _session?.Speed is null
+        if (key is < Keys.NumPad0 or > Keys.NumPad9
             || (_keypadWholeNumberMode && key == Keys.NumPad0)) return;
+        if (!TryCaptureSession(out var activeSession, out var activeGeneration, out var activeToken,
+                playbackGeneration)
+            || activeSession.Speed is null) return;
         var digit = (int)key - (int)Keys.NumPad0;
         if (!TryMapKeypadSpeed(digit, _keypadWholeNumberMode, KeyboardSpeedMinimum,
                 KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
             return;
-        await SetDirectionAsync(_keypadDirectionForward).ConfigureAwait(false);
-        await QueueKeyboardSpeedAsync(speed).ConfigureAwait(false);
+        await activeSession.SetPlayDirectionAsync(_keypadDirectionForward, activeToken).ConfigureAwait(false);
+        if (!IsCurrent(activeSession, activeGeneration)) return;
+        await QueueKeyboardSpeedAsync(activeSession, activeGeneration, activeToken, speed).ConfigureAwait(false);
     }
 
     internal static bool TryCalculateKeyboardSpeed(
@@ -511,53 +524,107 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public Task QueueKeyboardSpeedAsync(decimal target)
     {
-        var session = _session;
-        if (session is null) return Task.CompletedTask;
-        _pendingKeyboardSpeed = target;
-        _pendingKeyboardSpeedSession = session;
+        if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken))
+            return Task.CompletedTask;
+        return QueueKeyboardSpeedAsync(session, sessionGeneration, cancellationToken, target);
+    }
+
+    private Task QueueKeyboardSpeedAsync(IEditorPlaybackAdapter session, long sessionGeneration,
+        CancellationToken cancellationToken, decimal target)
+    {
+        long keyboardGeneration;
+        lock (_lifecycleSync)
+        {
+            if (!IsCurrent(session, sessionGeneration) || cancellationToken.IsCancellationRequested)
+                return Task.CompletedTask;
+            _pendingKeyboardSpeed = target;
+            _pendingKeyboardSpeedSession = session;
+            keyboardGeneration = _keyboardSpeedGeneration;
+            if (_keyboardSpeedWriteActive)
+            {
+                StateChanged?.Invoke();
+                return Task.CompletedTask;
+            }
+            _keyboardSpeedWriteActive = true;
+        }
         StateChanged?.Invoke();
-        if (_keyboardSpeedWriteActive) return Task.CompletedTask;
-        _keyboardSpeedWriteActive = true;
-        return DrainKeyboardSpeedAsync(session, _keyboardSpeedGeneration);
+        return DrainKeyboardSpeedAsync(session, sessionGeneration, keyboardGeneration, cancellationToken);
     }
 
     public void ClearKeyboardSpeed()
     {
-        _pendingKeyboardSpeed = null;
-        _pendingKeyboardSpeedSession = null;
-        _keyboardSpeedGeneration++;
-        _keyboardSpeedWriteActive = false;
+        lock (_lifecycleSync)
+        {
+            _pendingKeyboardSpeed = null;
+            _pendingKeyboardSpeedSession = null;
+            _keyboardSpeedGeneration++;
+            _keyboardSpeedWriteActive = false;
+        }
     }
 
-    private async Task DrainKeyboardSpeedAsync(IEditorPlaybackAdapter session, long generation)
+    private async Task DrainKeyboardSpeedAsync(IEditorPlaybackAdapter session, long sessionGeneration,
+        long keyboardGeneration, CancellationToken cancellationToken)
     {
         try
         {
             decimal? sent = null;
-            while (ReferenceEquals(_session, session) && generation == _keyboardSpeedGeneration)
+            while (IsCurrent(session, sessionGeneration) && keyboardGeneration == _keyboardSpeedGeneration
+                && !cancellationToken.IsCancellationRequested)
             {
                 var target = _pendingKeyboardSpeed;
                 if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session) || target == sent) break;
                 sent = target;
-                await WriteSpeedAsync(session, (double)target.Value).ConfigureAwait(false);
+                await WriteSpeedAsync(session, (double)target.Value, cancellationToken).ConfigureAwait(false);
                 if (_pendingKeyboardSpeed == sent) break;
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
         {
-            if (generation == _keyboardSpeedGeneration && ReferenceEquals(_session, session))
+            if (keyboardGeneration == _keyboardSpeedGeneration && IsCurrent(session, sessionGeneration))
                 Failed?.Invoke($"Speed change failed: {ex.Message}");
         }
-        if (generation == _keyboardSpeedGeneration) _keyboardSpeedWriteActive = false;
+        lock (_lifecycleSync)
+        {
+            if (keyboardGeneration == _keyboardSpeedGeneration) _keyboardSpeedWriteActive = false;
+        }
     }
 
-    private Task WriteSpeedAsync(IEditorPlaybackAdapter session, double speed) =>
-        session.SetSpeedAsync(speed, _lifetime.Token);
+    private Task WriteSpeedAsync(IEditorPlaybackAdapter session, double speed, CancellationToken cancellationToken) =>
+        session.SetSpeedAsync(speed, cancellationToken);
 
     public async Task SetDirectionAsync(bool forward)
     {
-        var session = _session;
-        if (session is not null) await session.SetPlayDirectionAsync(forward, _lifetime.Token).ConfigureAwait(false);
+        if (!TryCaptureSession(out var session, out _, out var cancellationToken)) return;
+        await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task SetDirectionAndQueueSpeedAsync(bool forward, decimal speed, long playbackGeneration)
+    {
+        if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken,
+                playbackGeneration)) return;
+        await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
+        if (!IsCurrent(session, sessionGeneration)) return;
+        await QueueKeyboardSpeedAsync(session, sessionGeneration, cancellationToken, speed).ConfigureAwait(false);
+    }
+
+    private bool TryCaptureSession(out IEditorPlaybackAdapter session, out long generation,
+        out CancellationToken cancellationToken, long? expectedGeneration = null)
+    {
+        lock (_lifecycleSync)
+        {
+            if (_disposed)
+            {
+                session = null!;
+                generation = _generation;
+                cancellationToken = default;
+                return false;
+            }
+            session = _session!;
+            generation = _generation;
+            cancellationToken = _lifetime.Token;
+            return session is not null
+                && (expectedGeneration is null || generation == expectedGeneration.Value);
+        }
     }
 
     public void Execute(EditorPlaybackCommand command)
@@ -581,10 +648,12 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 case SetPlaybackDirectionCommand direction: await SetDirectionAsync(direction.Forward).ConfigureAwait(false); break;
                 case QueueKeyboardSpeedCommand speed: await QueueKeyboardSpeedAsync(speed.Speed).ConfigureAwait(false); break;
                 case AdjustPlaybackSpeedCommand speed: await AdjustKeyboardSpeedAsync(speed.Direction).ConfigureAwait(false); break;
-                case KeypadInputCommand keypad: await HandleKeypadInputAsync(keypad.Key).ConfigureAwait(false); break;
+                case KeypadInputCommand keypad:
+                    await HandleKeypadInputAsync(keypad.Key, keypad.PlaybackGeneration).ConfigureAwait(false);
+                    break;
                 case SetDirectionAndQueueSpeedCommand combined:
-                    await SetDirectionAsync(combined.Forward).ConfigureAwait(false);
-                    await QueueKeyboardSpeedAsync(combined.Speed).ConfigureAwait(false);
+                    await SetDirectionAndQueueSpeedAsync(combined.Forward, combined.Speed,
+                        combined.PlaybackGeneration).ConfigureAwait(false);
                     break;
                 case LaunchPlaybackCommand launch: await LaunchAsync(launch.Executable, launch.VideoPath, launch.Pipe).ConfigureAwait(false); break;
                 case AttachPlaybackCommand attach: await AttachAsync(attach.Pipe).ConfigureAwait(false); break;

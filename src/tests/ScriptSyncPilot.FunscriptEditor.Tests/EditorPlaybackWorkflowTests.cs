@@ -184,6 +184,52 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void ReplacingPlayerAfterDirectionWritePreventsQueuedSpeedFromTargetingReplacement() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var first = new ControlledDirectionPlaybackAdapter(blockDirection: true);
+        var replacement = new ControlledDirectionPlaybackAdapter(blockDirection: false);
+        var adapters = new Queue<IEditorPlaybackAdapter>([first, replacement]);
+        using var workflow = new EditorPlaybackWorkflow(() => adapters.Dequeue(), host);
+
+        await workflow.AttachAsync("first-player");
+        var combined = workflow.SetDirectionAndQueueSpeedAsync(forward: false, speed: 1.25m,
+            playbackGeneration: workflow.Generation);
+        await first.DirectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await workflow.AttachAsync("replacement-player");
+        first.ReleaseDirection.TrySetResult();
+        await combined.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(0, replacement.SpeedWriteCount,
+            "The speed continuation from a replaced player must not target the replacement adapter.");
+        Assert.AreEqual(0, first.SpeedWriteCount,
+            "A replacement invalidates the old combined command before its speed write.");
+    });
+
+    [TestMethod]
+    public void ReplacingPlayerAfterKeypadDirectionPreventsOldSpeedFromTargetingReplacement() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var first = new ControlledDirectionPlaybackAdapter(blockDirection: true);
+        var replacement = new ControlledDirectionPlaybackAdapter(blockDirection: false);
+        var adapters = new Queue<IEditorPlaybackAdapter>([first, replacement]);
+        using var workflow = new EditorPlaybackWorkflow(() => adapters.Dequeue(), host);
+
+        await workflow.AttachAsync("first-player");
+        await workflow.HandleKeypadInputAsync(Keys.Subtract, workflow.Generation);
+        var keypad = workflow.HandleKeypadInputAsync(Keys.NumPad2, workflow.Generation);
+        await first.DirectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await workflow.AttachAsync("replacement-player");
+        first.ReleaseDirection.TrySetResult();
+        await keypad.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(0, replacement.SpeedWriteCount,
+            "A keypad speed from a replaced player must not target the replacement adapter.");
+        Assert.AreEqual(0, first.SpeedWriteCount,
+            "A replacement invalidates the keypad command before its speed write.");
+    });
+
+    [TestMethod]
     public void KeypadInputIsHandledByPlaybackWorkflowWithoutAFormCallback() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -375,6 +421,50 @@ public sealed class EditorPlaybackWorkflowTests
         public Task SetPauseAsync(bool paused, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetSpeedAsync(double speed, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetPlayDirectionAsync(bool forward, CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+#pragma warning restore CS0067
+
+#pragma warning disable CS0067
+    private sealed class ControlledDirectionPlaybackAdapter(bool blockDirection) : IEditorPlaybackAdapter
+    {
+        public TaskCompletionSource DirectionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseDirection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SpeedWriteCount { get; private set; }
+
+        public event Action<double>? PositionChanged;
+        public event Action<bool>? PauseChanged;
+        public event Action<double>? DurationChanged;
+        public event Action<double>? SpeedChanged;
+        public event Action<double?>? FrameRateChanged;
+        public event Action? Disconnected;
+
+        public bool IsPaused => true;
+        public double PositionSeconds => 0;
+        public double DurationSeconds => 0;
+        public double? Speed => 1;
+        public double? FrameRate => 30;
+
+        public Task AttachAsync(string pipe, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SeekAsync(double seconds, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<double> GetPositionAsync(CancellationToken cancellationToken) => Task.FromResult(0d);
+        public Task<double?> GetFrameRateAsync(CancellationToken cancellationToken) => Task.FromResult<double?>(30);
+        public Task SeekRelativeAsync(double deltaSeconds, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StepFrameAsync(bool forward, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SetPauseAsync(bool paused, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SetSpeedAsync(double speed, CancellationToken cancellationToken)
+        {
+            SpeedWriteCount++;
+            return Task.CompletedTask;
+        }
+
+        public async Task SetPlayDirectionAsync(bool forward, CancellationToken cancellationToken)
+        {
+            DirectionStarted.TrySetResult();
+            if (blockDirection) await ReleaseDirection.Task;
+        }
+
         public void Dispose() { }
     }
 #pragma warning restore CS0067

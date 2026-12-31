@@ -580,8 +580,21 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
         {
-            if (keyboardGeneration == _keyboardSpeedGeneration && IsCurrent(session, sessionGeneration))
+            var clearedCurrentTarget = false;
+            lock (_lifecycleSync)
+            {
+                if (keyboardGeneration == _keyboardSpeedGeneration && IsCurrent(session, sessionGeneration))
+                {
+                    _pendingKeyboardSpeed = null;
+                    _pendingKeyboardSpeedSession = null;
+                    clearedCurrentTarget = true;
+                }
+            }
+            if (clearedCurrentTarget)
+            {
+                StateChanged?.Invoke();
                 Failed?.Invoke($"Speed change failed: {ex.Message}");
+            }
         }
         lock (_lifecycleSync)
         {

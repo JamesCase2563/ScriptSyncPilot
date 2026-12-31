@@ -230,6 +230,32 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void FailedKeyboardSpeedWriteClearsPendingTargetBeforeNextAdjustment() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var adapter = new ControlledDirectionPlaybackAdapter(blockDirection: false, failSpeedWrites: true);
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
+        using var pipe = new MpvTestPipe();
+        var failures = new ConcurrentQueue<string>();
+        var stateChanges = 0;
+        workflow.Failed += failures.Enqueue;
+        workflow.StateChanged += () => stateChanges++;
+
+        await workflow.AttachAsync(pipe.PipePath);
+        stateChanges = 0;
+        await workflow.QueueKeyboardSpeedAsync(1.05m);
+
+        Assert.IsNull(workflow.PendingKeyboardSpeed);
+        Assert.AreEqual(1, failures.Count);
+        Assert.IsTrue(stateChanges >= 2, "The pending target and its failure cleanup must both publish state.");
+
+        await workflow.AdjustKeyboardSpeedAsync(-1);
+
+        CollectionAssert.AreEqual(new[] { 1.05, 0.95 }, adapter.SpeedWrites.ToArray());
+        Assert.IsNull(workflow.PendingKeyboardSpeed);
+    });
+
+    [TestMethod]
     public void KeypadInputIsHandledByPlaybackWorkflowWithoutAFormCallback() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -426,11 +452,12 @@ public sealed class EditorPlaybackWorkflowTests
 #pragma warning restore CS0067
 
 #pragma warning disable CS0067
-    private sealed class ControlledDirectionPlaybackAdapter(bool blockDirection) : IEditorPlaybackAdapter
+    private sealed class ControlledDirectionPlaybackAdapter(bool blockDirection, bool failSpeedWrites = false) : IEditorPlaybackAdapter
     {
         public TaskCompletionSource DirectionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseDirection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int SpeedWriteCount { get; private set; }
+        public List<double> SpeedWrites { get; } = [];
 
         public event Action<double>? PositionChanged;
         public event Action<bool>? PauseChanged;
@@ -456,7 +483,8 @@ public sealed class EditorPlaybackWorkflowTests
         public Task SetSpeedAsync(double speed, CancellationToken cancellationToken)
         {
             SpeedWriteCount++;
-            return Task.CompletedTask;
+            SpeedWrites.Add(speed);
+            return failSpeedWrites ? Task.FromException(new IOException("controlled speed write failure")) : Task.CompletedTask;
         }
 
         public async Task SetPlayDirectionAsync(bool forward, CancellationToken cancellationToken)

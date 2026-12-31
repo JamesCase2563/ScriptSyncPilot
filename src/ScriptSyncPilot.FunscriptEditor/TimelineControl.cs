@@ -33,6 +33,7 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private EditorDocumentState? _publishedDocument;
     private long _publishedStateRevision = -1;
+    private long _playbackStepCompletionRevision;
     private GeneratedPattern? _patternPreview;
     private int? _patternRangeStartMs;
     private int? _patternRangeEndMs;
@@ -138,10 +139,15 @@ public sealed class TimelineControl : Control, IEditorSessionView
         {
             UpdateDuration(state.Playback.DurationSeconds);
             VideoFrameRate = state.Playback.FrameRate;
+            var stepCompleted = state.Playback.StepCompletionRevision != _playbackStepCompletionRevision;
+            _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
             SetPlayhead(state.Playback.PositionSeconds, followPlayback: !state.Playback.IsPaused);
+            if (state.Playback.IsPaused && stepCompleted)
+                SetPlayheadAtFollowAnchor(state.Playback.PositionSeconds);
         }
         else
         {
+            _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
             UpdateDuration(0);
             VideoFrameRate = null;
         }

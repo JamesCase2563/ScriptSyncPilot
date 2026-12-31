@@ -30,6 +30,27 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(2, scaleChanges);
     }
 
+    [TestMethod]
+    public void ConfirmedPausedStepMovesViewportToFollowAnchorButPassivePausedObservationDoesNot()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(100);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetFollowAnchorX(timeline.Padding.Left + 100);
+
+        timeline.RenderState(CreateState(1, 1, [], 1, playbackConnected: true, duration: 100));
+        var initialViewStart = GetField<double>(timeline, "_viewStartSeconds");
+        timeline.RenderState(CreateState(2, 1, [], 2, playbackConnected: true, duration: 100));
+        Assert.AreEqual(initialViewStart, GetField<double>(timeline, "_viewStartSeconds"),
+            "Passive paused observations must not move the viewport.");
+
+        timeline.RenderState(CreateState(3, 1, [], 20, playbackConnected: true, duration: 100,
+            stepCompletionRevision: 1));
+
+        Assert.AreEqual(19d, GetField<double>(timeline, "_viewStartSeconds"), 0.001,
+            "A confirmed paused step should position the playhead at the active follow anchor.");
+    }
+
     [STATestMethod]
     public void PreviousAndNext_NavigateStrictlyRelativeToPlayheadAndRequestSeek()
     {
@@ -485,11 +506,13 @@ public sealed class TimelineNavigationTests
     private static TimelineControl CreateTimeline() => new() { Size = new Size(1040, 200) };
 
     private static EditorSessionState CreateState(long revision, long documentRevision,
-        IReadOnlyList<FunscriptAction> actions, double playbackPosition) => new(
+        IReadOnlyList<FunscriptAction> actions, double playbackPosition, bool playbackConnected = false,
+        double duration = 0, long stepCompletionRevision = 0) => new(
         revision,
         new EditorDocumentState(Guid.NewGuid(), documentRevision, null, Array.AsReadOnly(actions.ToArray())),
         new EditorSelectionHistoryState(null, false, false, false),
-        new EditorPlaybackState(0, false, true, playbackPosition, 0, null, null, null, null, false, true, true),
+        new EditorPlaybackState(0, playbackConnected, true, playbackPosition, duration, null, null, null, null,
+            false, true, true, stepCompletionRevision),
         new EditorCommandAvailabilityState(false, false, false, false, false, false));
 
     private static Funscript CreateScript(params int[] timestamps)

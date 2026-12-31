@@ -281,7 +281,8 @@ internal sealed class EditorSession : IDisposable
             _playbackWorkflow.IsPaused, _playbackWorkflow.PositionSeconds, _playbackWorkflow.DurationSeconds,
             _playbackWorkflow.FrameRate, _playbackWorkflow.Speed, _playbackWorkflow.ActivePipe,
             _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning,
-            _playbackWorkflow.KeypadDirectionForward, _playbackWorkflow.KeypadWholeNumberMode);
+            _playbackWorkflow.KeypadDirectionForward, _playbackWorkflow.KeypadWholeNumberMode,
+            _playbackWorkflow.StepCompletionRevision);
         var commands = new EditorCommandAvailabilityState(
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
@@ -402,7 +403,8 @@ internal sealed record EditorPlaybackState(
     decimal? PendingKeyboardSpeed,
     bool IsTransitioning,
     bool KeypadDirectionForward,
-    bool KeypadWholeNumberMode);
+    bool KeypadWholeNumberMode,
+    long StepCompletionRevision = 0);
 
 internal sealed record EditorCommandAvailabilityState(
     bool CanSave,

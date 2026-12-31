@@ -256,6 +256,22 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void ConfirmedPausedStepIncrementsItsPublishedCompletionRevision() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var adapter = new ControlledDirectionPlaybackAdapter(blockDirection: false);
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
+
+        await workflow.AttachAsync("paused-player");
+        Assert.AreEqual(0L, workflow.StepCompletionRevision);
+
+        await workflow.StepAsync(10, frameStep: false);
+        await WaitUntilAsync(() => workflow.StepCompletionRevision == 1);
+
+        Assert.AreEqual(1L, workflow.StepCompletionRevision);
+    });
+
+    [TestMethod]
     public void KeypadInputIsHandledByPlaybackWorkflowWithoutAFormCallback() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();

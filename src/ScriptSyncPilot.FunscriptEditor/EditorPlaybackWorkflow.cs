@@ -28,6 +28,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private long _displayPositionGeneration;
     private double? _observedFrameRate;
     private long _generation;
+    private long _stepCompletionRevision;
     private long _lifecycleGeneration;
     private long _seekGeneration;
     private PendingSeek? _pendingSeek;
@@ -52,6 +53,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public event Action? StateChanged;
     public string? ActivePipe => _activePipe;
     public long Generation => _generation;
+    public long StepCompletionRevision => _stepCompletionRevision;
     public decimal? PendingKeyboardSpeed => _pendingKeyboardSpeed;
     public bool KeypadDirectionForward => _keypadDirectionForward;
     public bool KeypadWholeNumberMode => _keypadWholeNumberMode;
@@ -332,6 +334,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 && ReferenceEquals(_session, session) && session.IsPaused)
             {
                 _displayPositionSeconds = actual;
+                _stepCompletionRevision++;
                 StateChanged?.Invoke();
             }
         }

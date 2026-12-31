@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ScriptSyncPilot.Common;
 using ScriptSyncPilot.FunscriptEditor;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -54,7 +55,7 @@ public sealed class EditorSessionViewRegistrationTests
     }
 
     [TestMethod]
-    public async Task PlaybackCallbacksUseOwnerContextWhenEveryViewIsHidden()
+    public void PlaybackCallbacksUseOwnerContextWhenEveryViewIsHidden()
     {
         var context = new QueuedSynchronizationContext();
         using var application = new EditorApplication(createViewContext: () => context);
@@ -66,7 +67,8 @@ public sealed class EditorSessionViewRegistrationTests
         var initialRenderCount = view.States.Count;
         var initialRevision = session.State.Revision;
 
-        await Task.Run(() => session.Dispatch(new StopPlaybackCommand(session.State.Playback.Generation)));
+        Task.Run(() => session.Dispatch(new StopPlaybackCommand(session.State.Playback.Generation)))
+            .GetAwaiter().GetResult();
 
         Assert.AreEqual(initialRevision, session.State.Revision,
             "A worker-thread playback callback must wait for the session owner context even when no view is visible.");
@@ -86,7 +88,7 @@ public sealed class EditorSessionViewRegistrationTests
 
     private sealed class QueuedSynchronizationContext : SynchronizationContext
     {
-        private readonly Queue<(SendOrPostCallback Callback, object? State)> _queue = new();
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
 
         public override void Post(SendOrPostCallback callback, object? state) => _queue.Enqueue((callback, state));
 

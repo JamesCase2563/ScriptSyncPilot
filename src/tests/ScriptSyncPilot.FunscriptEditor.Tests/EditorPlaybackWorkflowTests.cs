@@ -334,6 +334,28 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void KeypadPlaybackInputsAreIgnoredAfterShutdown() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        using var workflow = new EditorPlaybackWorkflow(static () => new MpvPlaybackAdapter(), host);
+        using var pipe = new MpvTestPipe();
+        var failures = new ConcurrentQueue<string>();
+        workflow.Failed += failures.Enqueue;
+
+        await workflow.AttachAsync(pipe.PipePath);
+        workflow.Shutdown();
+        var generation = workflow.Generation;
+
+        await workflow.HandleKeypadInputAsync(Keys.Divide, generation);
+        await workflow.HandleKeypadInputAsync(Keys.NumPad2, generation);
+
+        Assert.IsFalse(workflow.IsConnected);
+        Assert.IsTrue(workflow.KeypadDirectionForward);
+        Assert.IsNull(workflow.PendingKeyboardSpeed);
+        Assert.AreEqual(0, failures.Count);
+    });
+
+    [TestMethod]
     public void ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();

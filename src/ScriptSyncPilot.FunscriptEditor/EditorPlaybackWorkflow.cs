@@ -752,7 +752,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     {
         lock (_lifecycleSync)
         {
-            if (_disposed)
+            if (_disposed || _session is null)
             {
                 session = null!;
                 generation = _generation;

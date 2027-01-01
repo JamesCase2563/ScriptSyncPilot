@@ -219,6 +219,12 @@ public sealed class PlaybackSpeedCommandTests
             Assert.AreEqual(1.23m, speedInput.Value);
             speedInput.UpButton();
             Assert.AreEqual(1.28m, speedInput.Value);
+
+            editorSession.PublishState();
+            PumpUntil(() => speedInput.Value == 1.28m);
+            speedInput.UpButton();
+            Assert.AreEqual(1.33m, speedInput.Value,
+                "An unrelated state publication must preserve the spinner's pending speed target.");
         }
         finally
         {

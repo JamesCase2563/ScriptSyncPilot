@@ -15,6 +15,8 @@ public sealed class MainForm : Form, IEditorSessionView
     private IEditorViewRegistration? _formRegistration;
     private IEditorViewRegistration? _timelineRegistration;
     private long _renderedStateRevision = -1;
+    private long _renderedSpeedGeneration = -1;
+    private double? _renderedSpeedObservation;
     private readonly Func<bool> _confirmDiscardChanges;
     private readonly TimelineControl _timeline = new()
     {
@@ -747,20 +749,28 @@ public sealed class MainForm : Form, IEditorSessionView
         _forward10SButton.Enabled = canTransport;
         if (canTransport)
             _timeLabel.Text = $"{playback.PositionSeconds:0.000} / {playback.DurationSeconds:0.000} s";
+        var speedObservationChanged = playback.Generation != _renderedSpeedGeneration
+            || playback.Speed != _renderedSpeedObservation;
+        if (speedObservationChanged)
+        {
+            _renderedSpeedGeneration = playback.Generation;
+            _renderedSpeedObservation = playback.Speed;
+        }
         _syncingSpeed = true;
         try
         {
             if (playback.Speed is { } speed)
             {
-                _speedInput.Value = decimal.Round((decimal)Math.Clamp(speed,
-                    (double)_speedInput.Minimum, (double)_speedInput.Maximum), _speedInput.DecimalPlaces);
+                if (speedObservationChanged)
+                    _speedInput.Value = decimal.Round((decimal)Math.Clamp(speed,
+                        (double)_speedInput.Minimum, (double)_speedInput.Maximum), _speedInput.DecimalPlaces);
                 _speedLabel.Text = $"Player rate: {speed:G}x";
                 _speedInput.Enabled = canTransport;
                 _resetSpeedButton.Enabled = canTransport;
             }
             else
             {
-                _speedInput.Value = 1.00m;
+                if (speedObservationChanged) _speedInput.Value = 1.00m;
                 _speedLabel.Text = "Player rate: unknown";
                 _speedInput.Enabled = false;
                 _resetSpeedButton.Enabled = false;

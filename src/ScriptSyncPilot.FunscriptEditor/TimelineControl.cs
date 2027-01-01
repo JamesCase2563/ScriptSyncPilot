@@ -320,8 +320,12 @@ public sealed class TimelineControl : Control, IEditorSessionView
 
     private void SelectAction(int? index)
     {
+        var documentRevision = CurrentDocumentRevision;
         if (_session is not null)
-            DispatchCommand(new SelectTimelineActionCommand(index, CurrentDocumentRevision));
+            DispatchCommand(new SelectTimelineActionCommand(index, documentRevision));
+        // Dispatch can synchronously render the current snapshot when the command is
+        // rejected. Do not restore selection from a hit against the old document.
+        if (documentRevision != CurrentDocumentRevision) return;
         _selectedIndex = index;
         NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
         UpdateMovementReadout();
@@ -936,8 +940,11 @@ public sealed class TimelineControl : Control, IEditorSessionView
         var hit = HitTest(e.Location);
         if (hit is { } index)
         {
+            var hitDocumentRevision = CurrentDocumentRevision;
             FinishDrag();
+            if (CurrentDocumentRevision != hitDocumentRevision || index < 0 || index >= DisplayActions.Count) return;
             SelectAction(index);
+            if (CurrentDocumentRevision != hitDocumentRevision || index < 0 || index >= DisplayActions.Count) return;
             _draggingIndex = index;
             _dragBefore = DisplayActions.ToArray();
             _dragPreviewActions = _dragBefore.ToList();

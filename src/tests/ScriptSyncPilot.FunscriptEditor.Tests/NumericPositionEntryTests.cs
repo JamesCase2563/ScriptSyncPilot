@@ -300,6 +300,42 @@ public sealed class NumericPositionEntryTests
     }
 
     [TestMethod]
+    public void StaleActionHitAbortsWhenSelectionDispatchRendersReplacementDocument()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(1000, 50));
+            script.AddOrReplace(new FunscriptAction(2000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+
+            // Keep the view on its old snapshot until the stale select command is
+            // dispatched. That dispatch renders the replacement empty document.
+            Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+            var x = TimelineX(timeline, 1);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+
+            timeline.HandleMouseDown(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0), Keys.None);
+
+            Assert.AreEqual(0, session.State.Document.Actions.Count);
+            Assert.IsNull(GetField<int?>(timeline, "_draggingIndex"));
+            Assert.IsNull(GetField<FunscriptAction[]>(timeline, "_dragBefore"));
+            form.Close();
+        });
+    }
+
+    [TestMethod]
     public void UndoDuringActionDragFinalizesAndUndoesTheActiveGesture()
     {
         RunSta(() =>

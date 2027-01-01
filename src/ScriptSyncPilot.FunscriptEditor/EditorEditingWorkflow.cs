@@ -19,6 +19,7 @@ internal sealed class EditorEditingWorkflow(Funscript document, ActionHistory hi
 
     public bool Insert(int at, int position, bool selectResult)
     {
+        if (!IsValidAction(at, position)) return false;
         var before = Document.Actions.ToArray();
         Document.AddOrReplace(new FunscriptAction(at, position));
         var changed = Record(before);
@@ -28,8 +29,11 @@ internal sealed class EditorEditingWorkflow(Funscript document, ActionHistory hi
 
     public bool Move(int sourceAt, int targetAt, int position)
     {
+        if (!IsValidAction(targetAt, position)) return false;
         var sourceIndex = FindIndexAt(sourceAt);
         if (sourceIndex < 0) return false;
+        var destinationIndex = FindIndexAt(targetAt);
+        if (destinationIndex >= 0 && destinationIndex != sourceIndex) return false;
         var before = Document.Actions.ToArray();
         var selectedIndex = Document.UpdateAt(sourceIndex, new FunscriptAction(targetAt, position));
         var changed = Record(before);
@@ -73,6 +77,8 @@ internal sealed class EditorEditingWorkflow(Funscript document, ActionHistory hi
     }
 
     private bool Record(IReadOnlyList<FunscriptAction> before) => History.Record(ActionEdit.Between(before, Document.Actions));
+
+    private static bool IsValidAction(int at, int position) => at >= 0 && position is >= 0 and <= 100;
 
     private int FindIndexAt(int at)
     {

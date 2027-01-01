@@ -60,6 +60,45 @@ public sealed class EditorEditingWorkflowTests
     }
 
     [TestMethod]
+    public void InsertAndMoveRejectInvalidActionsWithoutChangingDocumentOrHistory()
+    {
+        var document = Script(new(0, 10), new(1000, 50), new(2000, 90));
+        using var application = new EditorApplication(createDocument: () => document);
+        var session = application.CreateSession();
+        _ = session.State;
+        var revision = session.State.Document.Revision;
+        var before = document.Actions.ToArray();
+
+        Assert.IsFalse(session.Dispatch(new InsertTimelineActionCommand(-1, 40, true, revision)));
+        Assert.IsFalse(session.Dispatch(new InsertTimelineActionCommand(500, -1, true, revision)));
+        Assert.IsFalse(session.Dispatch(new InsertTimelineActionCommand(500, 101, true, revision)));
+        Assert.IsFalse(session.Dispatch(new MoveTimelineActionCommand(0, -1, 40, revision)));
+        Assert.IsFalse(session.Dispatch(new MoveTimelineActionCommand(0, 500, -1, revision)));
+        Assert.IsFalse(session.Dispatch(new MoveTimelineActionCommand(0, 500, 101, revision)));
+        Assert.IsFalse(session.Dispatch(new MoveTimelineActionCommand(0, 1000, 40, revision)),
+            "A point cannot move onto another action's timestamp.");
+
+        CollectionAssert.AreEqual(before, document.Actions.ToArray());
+        Assert.IsFalse(session.State.SelectionHistory.CanUndo);
+        Assert.IsFalse(session.State.SelectionHistory.CanRedo);
+        Assert.AreEqual(revision, session.State.Document.Revision);
+
+        Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(500, 40, true, revision)));
+        Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.State.Document.Revision)));
+        Assert.IsTrue(session.State.SelectionHistory.CanRedo);
+        var redoRevision = session.State.Document.Revision;
+        Assert.IsFalse(session.Dispatch(new MoveTimelineActionCommand(0, 1000, 40, redoRevision)));
+        Assert.IsTrue(session.State.SelectionHistory.CanRedo,
+            "A rejected move must preserve redo history.");
+        Assert.IsTrue(session.Dispatch(new RedoTimelineCommand(session.State.Document.Revision)));
+        CollectionAssert.AreEqual(new[]
+        {
+            new FunscriptAction(0, 10), new FunscriptAction(500, 40),
+            new FunscriptAction(1000, 50), new FunscriptAction(2000, 90)
+        }, document.Actions.ToArray());
+    }
+
+    [TestMethod]
     public void ReplaceIsAtomicAndNoOpLeavesRedoAndDirtyStateAlone()
     {
         var document = Script(new(0, 10), new(2000, 90));

@@ -667,14 +667,45 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         try
         {
             decimal? sent = null;
-            while (IsCurrent(session, sessionGeneration) && keyboardGeneration == _keyboardSpeedGeneration
-                && !cancellationToken.IsCancellationRequested)
+            while (true)
             {
-                var target = _pendingKeyboardSpeed;
-                if (target is null || !ReferenceEquals(_pendingKeyboardSpeedSession, session) || target == sent) break;
+                decimal target;
+                lock (_lifecycleSync)
+                {
+                    if (keyboardGeneration != _keyboardSpeedGeneration) return;
+                    if (!IsActiveSessionUnsafe(session) || sessionGeneration != _generation
+                        || cancellationToken.IsCancellationRequested)
+                    {
+                        _keyboardSpeedWriteActive = false;
+                        return;
+                    }
+                    if (_pendingKeyboardSpeed is not { } pending
+                        || !ReferenceEquals(_pendingKeyboardSpeedSession, session) || pending == sent)
+                    {
+                        _keyboardSpeedWriteActive = false;
+                        return;
+                    }
+                    target = pending;
+                }
+
                 sent = target;
-                await WriteSpeedAsync(session, (double)target.Value, cancellationToken).ConfigureAwait(false);
-                if (_pendingKeyboardSpeed == sent) break;
+                await WriteSpeedAsync(session, (double)target, cancellationToken).ConfigureAwait(false);
+
+                lock (_lifecycleSync)
+                {
+                    if (keyboardGeneration != _keyboardSpeedGeneration) return;
+                    if (!IsActiveSessionUnsafe(session) || sessionGeneration != _generation
+                        || cancellationToken.IsCancellationRequested)
+                    {
+                        _keyboardSpeedWriteActive = false;
+                        return;
+                    }
+                    if (_pendingKeyboardSpeed == sent && ReferenceEquals(_pendingKeyboardSpeedSession, session))
+                    {
+                        _keyboardSpeedWriteActive = false;
+                        return;
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or ArgumentException)
@@ -686,6 +717,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 {
                     _pendingKeyboardSpeed = null;
                     _pendingKeyboardSpeedSession = null;
+                    _keyboardSpeedWriteActive = false;
                     clearedCurrentTarget = true;
                 }
             }
@@ -694,10 +726,6 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 StateChanged?.Invoke();
                 Failed?.Invoke($"Speed change failed: {ex.Message}");
             }
-        }
-        lock (_lifecycleSync)
-        {
-            if (keyboardGeneration == _keyboardSpeedGeneration) _keyboardSpeedWriteActive = false;
         }
     }
 

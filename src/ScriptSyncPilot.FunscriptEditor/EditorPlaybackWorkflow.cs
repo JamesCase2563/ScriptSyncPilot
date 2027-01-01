@@ -235,6 +235,13 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 }
                 StateChanged?.Invoke();
             };
+            // Close the gap between the initial snapshot and event subscription. A
+            // paused player may not publish another position after this point.
+            lock (_lifecycleSync)
+            {
+                if (IsCurrentUnsafe(session, generation) && _pendingSeek is null)
+                    _displayPositionSeconds = session.PositionSeconds;
+            }
             Attached?.Invoke();
             StateChanged?.Invoke();
             _ = RefreshFrameRateAsync(session, generation, lifetime.Token);

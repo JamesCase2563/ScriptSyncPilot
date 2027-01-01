@@ -327,7 +327,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 if (!IsCurrent(pending) || !pending.Session.IsPaused) return;
                 if (!retried)
                 {
-                    await pending.Session.SeekAsync(pending.TargetSeconds, token).ConfigureAwait(false);
+                    var retryWrite = TryEnqueuePausedSeekRetry(pending, token);
+                    if (retryWrite is null) return;
+                    await retryWrite.ConfigureAwait(false);
                     retried = true;
                 }
                 if (Environment.TickCount64 >= deadline)
@@ -368,6 +370,17 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 StateChanged?.Invoke();
                 Failed?.Invoke($"Could not verify the paused mpv seek: {ex.Message}");
             }
+        }
+    }
+
+    private Task? TryEnqueuePausedSeekRetry(PendingSeek pending, CancellationToken cancellationToken)
+    {
+        lock (_lifecycleSync)
+        {
+            if (!IsCurrentPendingUnsafe(pending) || !pending.Session.IsPaused
+                || cancellationToken.IsCancellationRequested)
+                return null;
+            return pending.Session.SeekAsync(pending.TargetSeconds, cancellationToken);
         }
     }
 

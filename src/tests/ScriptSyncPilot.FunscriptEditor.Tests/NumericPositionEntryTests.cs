@@ -23,6 +23,10 @@ public sealed class NumericPositionEntryTests
     private static int TimelineX(TimelineControl timeline, double seconds) =>
         (int)Math.Round(timeline.Padding.Left + (seconds - ViewStartSeconds(timeline)) * timeline.PixelsPerSecond);
 
+    private static T GetField<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(target)!;
+
     [TestMethod]
     public void Decoder_MapsAllElevenPhysicalPositionsAndConsumesRepeats()
     {
@@ -435,6 +439,49 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(12.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
             Assert.AreEqual(2, script.Actions.Count);
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void ReplacingDocumentEndsActiveMiddleButtonPanWithoutChangingFollowAnchor()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(0, 0));
+            script.AddOrReplace(new FunscriptAction(60000, 100));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            timeline.BindCommands(session);
+            timeline.RenderState(session.State);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetFollowAnchorX(timeline.Padding.Left + 150);
+            var initialAnchor = timeline.FollowAnchorX;
+            var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
+            void Mouse(string method, MouseButtons button, int x) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, x, 30, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Middle, 150);
+            Mouse("OnMouseMove", MouseButtons.Middle, 50);
+            Assert.IsTrue(timeline.Capture);
+            Assert.IsTrue(GetField<int?>(timeline, "_panStartX").HasValue);
+
+            Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+            timeline.RenderState(session.State);
+
+            Assert.IsFalse(timeline.Capture);
+            Assert.IsNull(GetField<int?>(timeline, "_panStartX"));
+            Assert.AreEqual(initialAnchor, timeline.FollowAnchorX);
+            var afterReplacement = scrollbar.Value;
+            Mouse("OnMouseMove", MouseButtons.None, 10);
+            Assert.AreEqual(afterReplacement, scrollbar.Value,
+                "Mouse movement after document replacement must not continue the previous pan.");
             form.Close();
         });
     }

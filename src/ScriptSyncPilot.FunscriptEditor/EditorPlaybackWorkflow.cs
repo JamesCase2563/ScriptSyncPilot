@@ -542,10 +542,9 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public async Task SetSpeedAsync(double speed)
     {
-        if (!TryCaptureSession(out var session, out _, out var cancellationToken)) return;
-        ClearKeyboardSpeed();
-        StateChanged?.Invoke();
-        await WriteSpeedAsync(session, speed, cancellationToken).ConfigureAwait(false);
+        if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken)) return;
+        var target = decimal.Round((decimal)speed, KeyboardSpeedDecimalPlaces);
+        await QueueKeyboardSpeedAsync(session, sessionGeneration, cancellationToken, target).ConfigureAwait(false);
     }
 
     public async Task AdjustKeyboardSpeedAsync(int direction)

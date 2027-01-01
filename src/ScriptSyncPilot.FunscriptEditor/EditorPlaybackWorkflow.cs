@@ -174,7 +174,12 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         {
             if (!IsCurrent(session, generation)) return;
             Disconnected?.Invoke();
-            InvalidateAndShutdown(terminateOwned: true);
+            lock (_lifecycleSync)
+            {
+                if (!IsCurrentUnsafe(session, generation)) return;
+                _lifecycleGeneration++;
+                ShutdownCore(terminateOwned: true);
+            }
         };
         try
         {

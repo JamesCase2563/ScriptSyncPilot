@@ -296,6 +296,51 @@ public sealed class NumericPositionEntryTests
     }
 
     [TestMethod]
+    public void UndoDuringActionDragFinalizesAndUndoesTheActiveGesture()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(5000, 50));
+            script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetPlayheadAtFollowAnchor(5);
+
+            var x = TimelineX(timeline, 5);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, MouseButtons button, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Left, x, y);
+            Mouse("OnMouseMove", MouseButtons.Left, x + 20, y - 10);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo,
+                "The drag is still a preview until the history shortcut finalizes it.");
+
+            Assert.IsTrue(timeline.DispatchHistoryCommand(undo: true));
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0],
+                "Undo should act on the just-finalized drag, not an earlier history entry.");
+            Assert.IsTrue(session.State.SelectionHistory.CanRedo);
+
+            Mouse("OnMouseUp", MouseButtons.Left, x + 20, y - 10);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0],
+                "The later mouse release must not commit the canceled-by-undo preview again.");
+            form.Close();
+        });
+    }
+
+    [TestMethod]
     public void Routing_UnfocusedTimelineDoesNotConsumePositionKey()
     {
         RunSta(() =>

@@ -292,6 +292,16 @@ public sealed class TimelineControl : Control, IEditorSessionView
         _selectionBeforeDrag = null;
     }
 
+    internal bool DispatchHistoryCommand(bool undo)
+    {
+        FinishDrag();
+        if (_session is null) return false;
+        var revision = CurrentDocumentRevision;
+        return DispatchEdit(undo
+            ? new UndoTimelineCommand(revision)
+            : new RedoTimelineCommand(revision));
+    }
+
     private void CancelDrag()
     {
         if (_dragBefore is null) return;

@@ -271,8 +271,8 @@ public sealed class MainForm : Form, IEditorSessionView
         menu.Items.Add(file);
 
         var edit = new ToolStripMenuItem("Edit");
-        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _session.Dispatch(new UndoTimelineCommand(_session.State.Document.Revision))) { ShortcutKeys = Keys.Control | Keys.Z };
-        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _session.Dispatch(new RedoTimelineCommand(_session.State.Document.Revision))) { ShortcutKeys = Keys.Control | Keys.Y };
+        var undo = new ToolStripMenuItem("Undo", null, (_, _) => _timeline.DispatchHistoryCommand(undo: true)) { ShortcutKeys = Keys.Control | Keys.Z };
+        var redo = new ToolStripMenuItem("Redo", null, (_, _) => _timeline.DispatchHistoryCommand(undo: false)) { ShortcutKeys = Keys.Control | Keys.Y };
         edit.DropDownOpening += (_, _) =>
         {
             undo.Enabled = _session.State.SelectionHistory.CanUndo;

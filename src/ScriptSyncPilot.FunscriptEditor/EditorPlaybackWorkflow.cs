@@ -561,11 +561,16 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken,
                         playbackGeneration)
                     || session.Speed is null) return;
-                _keypadDirectionForward = key == Keys.Multiply;
-                var forward = _keypadDirectionForward;
-                StateChanged?.Invoke();
+                var forward = key == Keys.Multiply;
                 await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
-                if (!IsCurrent(session, sessionGeneration)) return;
+                var committed = false;
+                lock (_lifecycleSync)
+                {
+                    if (!IsActiveSessionUnsafe(session) || _generation != sessionGeneration) return;
+                    _keypadDirectionForward = forward;
+                    committed = true;
+                }
+                if (committed) StateChanged?.Invoke();
                 return;
             }
         }

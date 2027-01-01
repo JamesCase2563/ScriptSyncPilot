@@ -295,6 +295,26 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void FailedKeypadDirectionWriteKeepsPreviousDirectionForFollowingSpeedInput() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var adapter = new ControlledDirectionPlaybackAdapter(blockDirection: false, failNextDirectionWrite: true);
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
+        await workflow.AttachAsync("keypad-player");
+
+        await Assert.ThrowsExceptionAsync<IOException>(() =>
+            workflow.HandleKeypadInputAsync(Keys.Divide, workflow.Generation));
+
+        Assert.IsTrue(workflow.KeypadDirectionForward,
+            "A failed direction write must not publish backward mode.");
+        await workflow.HandleKeypadInputAsync(Keys.NumPad2, workflow.Generation);
+
+        CollectionAssert.AreEqual(new[] { false, true }, adapter.DirectionWrites.ToArray());
+        CollectionAssert.AreEqual(new[] { 2d }, adapter.SpeedWrites.ToArray());
+        Assert.IsTrue(workflow.KeypadDirectionForward);
+    });
+
+    [TestMethod]
     public void ReplacementDuringPausedSeekQueryCancelsTheOldResultAndError() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -468,12 +488,15 @@ public sealed class EditorPlaybackWorkflowTests
 #pragma warning restore CS0067
 
 #pragma warning disable CS0067
-    private sealed class ControlledDirectionPlaybackAdapter(bool blockDirection, bool failSpeedWrites = false) : IEditorPlaybackAdapter
+    private sealed class ControlledDirectionPlaybackAdapter(bool blockDirection, bool failSpeedWrites = false,
+        bool failNextDirectionWrite = false) : IEditorPlaybackAdapter
     {
         public TaskCompletionSource DirectionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseDirection { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int SpeedWriteCount { get; private set; }
         public List<double> SpeedWrites { get; } = [];
+        public List<bool> DirectionWrites { get; } = [];
+        private bool _failNextDirectionWrite = failNextDirectionWrite;
 
         public event Action<double>? PositionChanged;
         public event Action<bool>? PauseChanged;
@@ -505,8 +528,14 @@ public sealed class EditorPlaybackWorkflowTests
 
         public async Task SetPlayDirectionAsync(bool forward, CancellationToken cancellationToken)
         {
+            DirectionWrites.Add(forward);
             DirectionStarted.TrySetResult();
             if (blockDirection) await ReleaseDirection.Task;
+            if (_failNextDirectionWrite)
+            {
+                _failNextDirectionWrite = false;
+                throw new IOException("controlled direction write failure");
+            }
         }
 
         public void Dispose() { }

@@ -374,15 +374,16 @@ public sealed class TimelineNavigationTests
     [STATestMethod]
     public void PointNavigationButtons_TrackShortcutAvailabilityAndSitBelowSeekRow()
     {
-        using var form = new MainForm(new EditorSettings());
+        var script = CreateScript(1000, 2000, 3000);
+        using var application = new EditorApplication(createDocument: () => script);
+        var session = application.CreateSession();
+        using var form = new MainForm(new EditorSettings(), session);
         var timeline = GetField<TimelineControl>(form, "_timeline");
         var previous = GetField<Button>(form, "_previousPointButton");
         var selected = GetField<Button>(form, "_selectedPointButton");
         var next = GetField<Button>(form, "_nextPointButton");
         form.Show();
         form.PerformLayout();
-        var script = CreateScript(1000, 2000, 3000);
-        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
 
@@ -393,7 +394,8 @@ public sealed class TimelineNavigationTests
         timeline.SetPlayhead(2);
         Assert.IsTrue(previous.Enabled);
         Assert.IsTrue(next.Enabled);
-        SelectAction(timeline, 2000);
+        Assert.IsTrue(session.Dispatch(new SelectTimelineActionCommand(1, session.State.Document.Revision)));
+        Application.DoEvents();
         Assert.IsTrue(selected.Enabled);
 
         timeline.SetPlayhead(3);
@@ -405,7 +407,8 @@ public sealed class TimelineNavigationTests
         Assert.AreSame(stepBar, GetField<Button>(form, "_forwardFrameButton").Parent);
         Assert.IsTrue(selected.Parent!.Top >= stepBar.Bottom, "Point navigation row should be below the seek row.");
 
-        TimelineTestSnapshots.Render(timeline, new Funscript());
+        Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+        Application.DoEvents();
         Assert.IsFalse(previous.Enabled);
         Assert.IsFalse(selected.Enabled);
         Assert.IsFalse(next.Enabled);
@@ -414,13 +417,14 @@ public sealed class TimelineNavigationTests
     [STATestMethod]
     public void PointNavigationButtons_MatchShortcutDestinationsAndShowHint()
     {
-        using var form = new MainForm(new EditorSettings());
+        var script = CreateScript(1000, 2000, 3000);
+        using var application = new EditorApplication(createDocument: () => script);
+        var session = application.CreateSession();
+        using var form = new MainForm(new EditorSettings(), session);
         var timeline = GetField<TimelineControl>(form, "_timeline");
         var previous = GetField<Button>(form, "_previousPointButton");
         var selected = GetField<Button>(form, "_selectedPointButton");
         var next = GetField<Button>(form, "_nextPointButton");
-        var script = CreateScript(1000, 2000, 3000);
-        TimelineTestSnapshots.Render(timeline, script);
         form.Show();
         form.Activate();
         timeline.UpdateDuration(10);

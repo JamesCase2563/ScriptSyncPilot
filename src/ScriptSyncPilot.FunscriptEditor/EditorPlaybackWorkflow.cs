@@ -38,7 +38,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private long _keyboardSpeedGeneration;
     private bool _keypadDirectionForward = true;
     private bool _keypadWholeNumberMode = true;
-    private bool _isTransitioning;
+    private int _transitionCount;
     private bool _disposed;
 
     public EditorPlaybackWorkflow(Func<IEditorPlaybackAdapter> createSession, IPlaybackProcessHost processHost)
@@ -55,11 +55,11 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     public long Generation { get { lock (_lifecycleSync) return _generation; } }
     public long StepCompletionRevision { get { lock (_lifecycleSync) return _stepCompletionRevision; } }
     public decimal? PendingKeyboardSpeed => _pendingKeyboardSpeed;
-    public bool KeypadDirectionForward => _keypadDirectionForward;
-    public bool KeypadWholeNumberMode => _keypadWholeNumberMode;
+    public bool KeypadDirectionForward { get { lock (_lifecycleSync) return _keypadDirectionForward; } }
+    public bool KeypadWholeNumberMode { get { lock (_lifecycleSync) return _keypadWholeNumberMode; } }
     public bool IsConnected => _session is not null;
-    public bool IsTransitioning => _isTransitioning;
-    public bool IsPaused => _session?.IsPaused ?? true;
+    public bool IsTransitioning { get { lock (_lifecycleSync) return _transitionCount > 0; } }
+    public bool IsPaused { get { lock (_lifecycleSync) return _session?.IsPaused ?? true; } }
     public double PositionSeconds
     {
         get
@@ -68,9 +68,38 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 return _session is null || _displayPositionGeneration != _generation ? 0 : _displayPositionSeconds;
         }
     }
-    public double DurationSeconds => _session?.DurationSeconds ?? 0;
-    public double? FrameRate => _session is null ? null : _observedFrameRate ?? _session.FrameRate;
-    public double? Speed => _session?.Speed;
+    public double DurationSeconds { get { lock (_lifecycleSync) return _session?.DurationSeconds ?? 0; } }
+    public double? FrameRate
+    {
+        get
+        {
+            lock (_lifecycleSync)
+                return _session is null ? null : _observedFrameRate ?? _session.FrameRate;
+        }
+    }
+    public double? Speed { get { lock (_lifecycleSync) return _session?.Speed; } }
+
+    public EditorPlaybackState CaptureState()
+    {
+        lock (_lifecycleSync)
+        {
+            var session = _session;
+            return new EditorPlaybackState(
+                _generation,
+                session is not null,
+                session?.IsPaused ?? true,
+                session is not null && _displayPositionGeneration == _generation ? _displayPositionSeconds : 0,
+                session?.DurationSeconds ?? 0,
+                session is null ? null : _observedFrameRate ?? session.FrameRate,
+                session?.Speed,
+                _activePipe,
+                _pendingKeyboardSpeed,
+                _transitionCount > 0,
+                _keypadDirectionForward,
+                _keypadWholeNumberMode,
+                _stepCompletionRevision);
+        }
+    }
 
     public async Task LaunchAsync(string executable, string videoPath, string pipe)
     {
@@ -78,8 +107,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(videoPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(pipe);
         var lifecycleGeneration = Volatile.Read(ref _lifecycleGeneration);
+        lock (_lifecycleSync) _transitionCount++;
         await _transitionGate.WaitAsync().ConfigureAwait(false);
-        _isTransitioning = true;
         StateChanged?.Invoke();
         try
         {
@@ -110,7 +139,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
         finally
         {
-            _isTransitioning = false;
+            lock (_lifecycleSync) _transitionCount--;
             StateChanged?.Invoke();
             _transitionGate.Release();
         }
@@ -120,8 +149,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     {
         ArgumentNullException.ThrowIfNull(pipe);
         var lifecycleGeneration = Volatile.Read(ref _lifecycleGeneration);
+        lock (_lifecycleSync) _transitionCount++;
         await _transitionGate.WaitAsync().ConfigureAwait(false);
-        _isTransitioning = true;
         StateChanged?.Invoke();
         try
         {
@@ -133,7 +162,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         }
         finally
         {
-            _isTransitioning = false;
+            lock (_lifecycleSync) _transitionCount--;
             StateChanged?.Invoke();
             _transitionGate.Release();
         }
@@ -255,11 +284,18 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         {
             session.Dispose();
             if (!IsCurrent(session, generation) || lifetime.IsCancellationRequested) return;
-            Failed?.Invoke($"Could not attach to '{pipe}': {ex.Message}");
+            var reportFailure = false;
             lock (_lifecycleSync)
             {
-                if (ReferenceEquals(_lifetime, lifetime)) ShutdownCore(terminateOwned: true);
+                if (ReferenceEquals(_lifetime, lifetime) && IsCurrentUnsafe(session, generation))
+                {
+                    ShutdownCore(terminateOwned: true);
+                    reportFailure = true;
+                }
             }
+            // Report after this failed attachment's cleanup so the session can stamp
+            // the diagnostic with the post-cleanup generation for queued delivery.
+            if (reportFailure) Failed?.Invoke($"Could not attach to '{pipe}': {ex.Message}");
         }
     }
 
@@ -325,6 +361,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                         {
                             _pendingSeek = null;
                             _displayPositionSeconds = actual;
+                            _stepCompletionRevision++;
                             confirmed = true;
                         }
                     }
@@ -572,11 +609,11 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         switch (key)
         {
             case Keys.Add:
-                _keypadWholeNumberMode = true;
+                lock (_lifecycleSync) _keypadWholeNumberMode = true;
                 StateChanged?.Invoke();
                 return;
             case Keys.Subtract:
-                _keypadWholeNumberMode = false;
+                lock (_lifecycleSync) _keypadWholeNumberMode = false;
                 StateChanged?.Invoke();
                 return;
             case Keys.Multiply:
@@ -599,16 +636,20 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             }
         }
 
+        bool wholeNumberMode;
+        lock (_lifecycleSync) wholeNumberMode = _keypadWholeNumberMode;
         if (key is < Keys.NumPad0 or > Keys.NumPad9
-            || (_keypadWholeNumberMode && key == Keys.NumPad0)) return;
+            || (wholeNumberMode && key == Keys.NumPad0)) return;
         if (!TryCaptureSession(out var activeSession, out var activeGeneration, out var activeToken,
                 playbackGeneration)
             || activeSession.Speed is null) return;
         var digit = (int)key - (int)Keys.NumPad0;
-        if (!TryMapKeypadSpeed(digit, _keypadWholeNumberMode, KeyboardSpeedMinimum,
+        if (!TryMapKeypadSpeed(digit, wholeNumberMode, KeyboardSpeedMinimum,
                 KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
             return;
-        await activeSession.SetPlayDirectionAsync(_keypadDirectionForward, activeToken).ConfigureAwait(false);
+        bool directionForward;
+        lock (_lifecycleSync) directionForward = _keypadDirectionForward;
+        await activeSession.SetPlayDirectionAsync(directionForward, activeToken).ConfigureAwait(false);
         if (!IsCurrent(activeSession, activeGeneration)) return;
         await QueueKeyboardSpeedAsync(activeSession, activeGeneration, activeToken, speed).ConfigureAwait(false);
     }

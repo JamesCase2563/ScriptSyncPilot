@@ -181,7 +181,15 @@ internal sealed class EditorSession : IDisposable
             var endpoint = _playbackWorkflow.ActivePipe ?? string.Empty;
             PostToOwnerThread(() => PlaybackDisconnected?.Invoke(endpoint));
         };
-        _playbackWorkflow.Failed += message => PostToOwnerThread(() => PlaybackFailed?.Invoke(message));
+        _playbackWorkflow.Failed += message =>
+        {
+            var playbackGeneration = _playbackWorkflow.Generation;
+            PostToOwnerThread(() =>
+            {
+                if (_playbackWorkflow.Generation == playbackGeneration)
+                    PlaybackFailed?.Invoke(message);
+            });
+        };
         _editing = new EditorEditingWorkflow(_document, History);
         _documents = CreateDocumentWorkflow(loadDocument, saveDocument);
     }
@@ -277,19 +285,14 @@ internal sealed class EditorSession : IDisposable
         var document = _publishedDocument;
         var selectionHistory = new EditorSelectionHistoryState(
             _editing.SelectedActionIndex, History.CanUndo, History.CanRedo, History.IsDirty);
-        var playback = new EditorPlaybackState(_playbackWorkflow.Generation, _playbackWorkflow.IsConnected,
-            _playbackWorkflow.IsPaused, _playbackWorkflow.PositionSeconds, _playbackWorkflow.DurationSeconds,
-            _playbackWorkflow.FrameRate, _playbackWorkflow.Speed, _playbackWorkflow.ActivePipe,
-            _playbackWorkflow.PendingKeyboardSpeed, _playbackWorkflow.IsTransitioning,
-            _playbackWorkflow.KeypadDirectionForward, _playbackWorkflow.KeypadWholeNumberMode,
-            _playbackWorkflow.StepCompletionRevision);
+        var playback = _playbackWorkflow.CaptureState();
         var commands = new EditorCommandAvailabilityState(
             CanSave: DocumentPath is not null || Document.Actions.Count > 0,
             CanUndo: History.CanUndo,
             CanRedo: History.CanRedo,
-            CanTransport: _playbackWorkflow.IsConnected,
-            CanSeek: _playbackWorkflow.IsConnected,
-            CanChangeSpeed: _playbackWorkflow.IsConnected);
+            CanTransport: playback.IsConnected,
+            CanSeek: playback.IsConnected,
+            CanChangeSpeed: playback.IsConnected);
 
         _publishedState = new EditorSessionState(++_revision, document, selectionHistory, playback, commands);
         foreach (var view in _views.ToArray()) QueueViewState(view, _publishedState);

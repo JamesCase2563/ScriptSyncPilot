@@ -455,8 +455,9 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(3.0, seeks[^1]);
 
         timeline.CenterPlayhead();
-        SelectAction(timeline, 2000);
-        Assert.IsTrue(timeline.CanNavigateToSelectedAction, "The action under the pointer should be selected.");
+        Assert.IsTrue(session.Dispatch(new SelectTimelineActionCommand(1, session.State.Document.Revision)));
+        Application.DoEvents();
+        Assert.IsTrue(timeline.CanNavigateToSelectedAction, "The published session selection should be available for navigation.");
         Assert.IsTrue(selected.Enabled, "The selected-point button should follow selection availability.");
         timeline.SetPlayhead(5);
         selected.PerformClick();

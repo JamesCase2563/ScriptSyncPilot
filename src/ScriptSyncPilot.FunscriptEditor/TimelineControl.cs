@@ -139,9 +139,13 @@ public sealed class TimelineControl : Control, IEditorSessionView
         if (documentChanged && _speedScaleMode == SegmentSpeedScaleMode.FitToScript)
             FitSpeedColorScaleToCurrentScript();
         if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
+        var mediaDurationSeconds = state.Playback.IsConnected ? state.Playback.DurationSeconds : 0;
+        if (!double.IsFinite(mediaDurationSeconds) || mediaDurationSeconds <= 0)
+            mediaDurationSeconds = 0;
+        if (documentChanged || mediaDurationSeconds != _mediaDurationSeconds)
+            UpdateDuration(mediaDurationSeconds);
         if (state.Playback.IsConnected)
         {
-            UpdateDuration(state.Playback.DurationSeconds);
             VideoFrameRate = state.Playback.FrameRate;
             var stepCompleted = state.Playback.StepCompletionRevision != _playbackStepCompletionRevision;
             _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
@@ -152,7 +156,6 @@ public sealed class TimelineControl : Control, IEditorSessionView
         else
         {
             _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
-            UpdateDuration(0);
             VideoFrameRate = null;
         }
         UpdateMovementReadout();

@@ -18,6 +18,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     private readonly Func<IEditorPlaybackAdapter> _createSession;
     private readonly IPlaybackProcessHost _processHost;
     private readonly SemaphoreSlim _transitionGate = new(1, 1);
+    private readonly SemaphoreSlim _keypadInputGate = new(1, 1);
     private readonly object _lifecycleSync = new();
     private CancellationTokenSource _lifetime = new();
     private IEditorPlaybackAdapter? _session;
@@ -624,52 +625,60 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     internal async Task HandleKeypadInputAsync(Keys key, long playbackGeneration)
     {
-        switch (key)
+        await _keypadInputGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            case Keys.Add:
-                lock (_lifecycleSync) _keypadWholeNumberMode = true;
-                StateChanged?.Invoke();
-                return;
-            case Keys.Subtract:
-                lock (_lifecycleSync) _keypadWholeNumberMode = false;
-                StateChanged?.Invoke();
-                return;
-            case Keys.Multiply:
-            case Keys.Divide:
+            switch (key)
             {
-                if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken,
-                        playbackGeneration)
-                    || session.Speed is null) return;
-                var forward = key == Keys.Multiply;
-                await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
-                var committed = false;
-                lock (_lifecycleSync)
+                case Keys.Add:
+                    lock (_lifecycleSync) _keypadWholeNumberMode = true;
+                    StateChanged?.Invoke();
+                    return;
+                case Keys.Subtract:
+                    lock (_lifecycleSync) _keypadWholeNumberMode = false;
+                    StateChanged?.Invoke();
+                    return;
+                case Keys.Multiply:
+                case Keys.Divide:
                 {
-                    if (!IsActiveSessionUnsafe(session) || _generation != sessionGeneration) return;
-                    _keypadDirectionForward = forward;
-                    committed = true;
+                    if (!TryCaptureSession(out var session, out var sessionGeneration, out var cancellationToken,
+                            playbackGeneration)
+                        || session.Speed is null) return;
+                    var forward = key == Keys.Multiply;
+                    await session.SetPlayDirectionAsync(forward, cancellationToken).ConfigureAwait(false);
+                    var committed = false;
+                    lock (_lifecycleSync)
+                    {
+                        if (!IsActiveSessionUnsafe(session) || _generation != sessionGeneration) return;
+                        _keypadDirectionForward = forward;
+                        committed = true;
+                    }
+                    if (committed) StateChanged?.Invoke();
+                    return;
                 }
-                if (committed) StateChanged?.Invoke();
-                return;
             }
-        }
 
-        bool wholeNumberMode;
-        lock (_lifecycleSync) wholeNumberMode = _keypadWholeNumberMode;
-        if (key is < Keys.NumPad0 or > Keys.NumPad9
-            || (wholeNumberMode && key == Keys.NumPad0)) return;
-        if (!TryCaptureSession(out var activeSession, out var activeGeneration, out var activeToken,
-                playbackGeneration)
-            || activeSession.Speed is null) return;
-        var digit = (int)key - (int)Keys.NumPad0;
-        if (!TryMapKeypadSpeed(digit, wholeNumberMode, KeyboardSpeedMinimum,
-                KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
-            return;
-        bool directionForward;
-        lock (_lifecycleSync) directionForward = _keypadDirectionForward;
-        await activeSession.SetPlayDirectionAsync(directionForward, activeToken).ConfigureAwait(false);
-        if (!IsCurrent(activeSession, activeGeneration)) return;
-        await QueueKeyboardSpeedAsync(activeSession, activeGeneration, activeToken, speed).ConfigureAwait(false);
+            bool wholeNumberMode;
+            lock (_lifecycleSync) wholeNumberMode = _keypadWholeNumberMode;
+            if (key is < Keys.NumPad0 or > Keys.NumPad9
+                || (wholeNumberMode && key == Keys.NumPad0)) return;
+            if (!TryCaptureSession(out var activeSession, out var activeGeneration, out var activeToken,
+                    playbackGeneration)
+                || activeSession.Speed is null) return;
+            var digit = (int)key - (int)Keys.NumPad0;
+            if (!TryMapKeypadSpeed(digit, wholeNumberMode, KeyboardSpeedMinimum,
+                    KeyboardSpeedMaximum, KeyboardSpeedDecimalPlaces, out var speed))
+                return;
+            bool directionForward;
+            lock (_lifecycleSync) directionForward = _keypadDirectionForward;
+            await activeSession.SetPlayDirectionAsync(directionForward, activeToken).ConfigureAwait(false);
+            if (!IsCurrent(activeSession, activeGeneration)) return;
+            await QueueKeyboardSpeedAsync(activeSession, activeGeneration, activeToken, speed).ConfigureAwait(false);
+        }
+        finally
+        {
+            _keypadInputGate.Release();
+        }
     }
 
     internal static bool TryCalculateKeyboardSpeed(

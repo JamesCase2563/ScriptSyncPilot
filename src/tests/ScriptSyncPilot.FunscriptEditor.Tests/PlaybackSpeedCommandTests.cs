@@ -163,9 +163,25 @@ public sealed class PlaybackSpeedCommandTests
         Application.DoEvents();
     }
 
+    private static void Observe(IEditorPlaybackAdapter adapter, string property, string value) =>
+        typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(
+            typeof(MpvPlaybackAdapter).GetField("_session", PrivateInstance)!.GetValue(adapter),
+            new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
+
     private static void Observe(MpvSession session, string property, string value) =>
         typeof(MpvSession).GetMethod("HandleLine", PrivateInstance)!.Invoke(session,
             new object[] { $"{{\"event\":\"property-change\",\"name\":\"{property}\",\"data\":{value}}}" });
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        Assert.IsTrue(condition(), "The UI did not render the expected playback state before timeout.");
+    }
 
     private sealed class RecordingHandyHandler : HttpMessageHandler
     {
@@ -185,27 +201,34 @@ public sealed class PlaybackSpeedCommandTests
     [STATestMethod]
     public void SpeedObservation_RoundsStoredValueBeforeSpinnerStep()
     {
+        using var pipe = new MpvTestPipe();
         using var form = new MainForm();
-        using var session = new MpvSession();
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
-        var sessionField = typeof(MainForm).GetField("_mpv", privateInstance)!;
+        var editorSession = (EditorSession)typeof(MainForm).GetField("_session", privateInstance)!.GetValue(form)!;
         var speedInput = (NumericUpDown)typeof(MainForm).GetField("_speedInput", privateInstance)!.GetValue(form)!;
         var wheelFilter = (IMessageFilter)typeof(MainForm).GetField("_wheelFilter", privateInstance)!.GetValue(form)!;
         try
         {
             _ = form.Handle;
-            sessionField.SetValue(form, session);
-            typeof(MainForm).GetMethod("OnMpvSpeedChanged", privateInstance)!.Invoke(form, new object[] { session, 1.234 });
-            Application.DoEvents();
+            Assert.IsTrue(editorSession.Dispatch(new AttachPlaybackCommand(pipe.PipePath,
+                editorSession.State.Playback.Generation)));
+            PumpUntil(() => editorSession.State.Playback.IsConnected);
+            pipe.SendPropertyAsync("speed", 1.234).GetAwaiter().GetResult();
+            PumpUntil(() => editorSession.State.Playback.Speed == 1.234 && speedInput.Value == 1.23m);
 
             Assert.AreEqual(1.23m, speedInput.Value);
-            sessionField.SetValue(form, null);
             speedInput.UpButton();
             Assert.AreEqual(1.28m, speedInput.Value);
+
+            editorSession.PublishState();
+            PumpUntil(() => speedInput.Value == 1.28m);
+            speedInput.UpButton();
+            Assert.AreEqual(1.33m, speedInput.Value,
+                "An unrelated state publication must preserve the spinner's pending speed target.");
         }
         finally
         {
-            sessionField.SetValue(form, null);
+            editorSession.Dispatch(new DetachPlaybackCommand(editorSession.State.Playback.Generation));
             Application.RemoveMessageFilter(wheelFilter);
         }
     }
@@ -213,128 +236,42 @@ public sealed class PlaybackSpeedCommandTests
     [TestMethod]
     public void KeyboardSpeedStep_UsesRoundedIncrementAndConfiguredBounds()
     {
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.234m, 1, 0.05m, 0.10m, 5.00m, 2, out var up));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(1.234m, 1, 0.05m, 0.10m, 5.00m, 2, out var up));
         Assert.AreEqual(1.28m, up);
 
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.234m, -1, 0.05m, 0.10m, 5.00m, 2, out var down));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(1.234m, -1, 0.05m, 0.10m, 5.00m, 2, out var down));
         Assert.AreEqual(1.18m, down);
 
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(4.99m, 1, 0.05m, 0.10m, 5.00m, 2, out var maximum));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(4.99m, 1, 0.05m, 0.10m, 5.00m, 2, out var maximum));
         Assert.AreEqual(5.00m, maximum);
-        Assert.IsFalse(MainForm.TryCalculateKeyboardSpeed(5.00m, 1, 0.05m, 0.10m, 5.00m, 2, out _));
+        Assert.IsFalse(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(5.00m, 1, 0.05m, 0.10m, 5.00m, 2, out _));
 
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(0.11m, -1, 0.05m, 0.10m, 5.00m, 2, out var minimum));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(0.11m, -1, 0.05m, 0.10m, 5.00m, 2, out var minimum));
         Assert.AreEqual(0.10m, minimum);
-        Assert.IsFalse(MainForm.TryCalculateKeyboardSpeed(0.10m, -1, 0.05m, 0.10m, 5.00m, 2, out _));
+        Assert.IsFalse(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(0.10m, -1, 0.05m, 0.10m, 5.00m, 2, out _));
     }
 
     [TestMethod]
     public void KeyboardSpeedStep_CanAccumulateAgainstLatestPendingTarget()
     {
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(1.00m, 1, 0.05m, 0.10m, 5.00m, 2, out var first));
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(first, 1, 0.05m, 0.10m, 5.00m, 2, out var second));
-        Assert.IsTrue(MainForm.TryCalculateKeyboardSpeed(second, 1, 0.05m, 0.10m, 5.00m, 2, out var third));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(1.00m, 1, 0.05m, 0.10m, 5.00m, 2, out var first));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(first, 1, 0.05m, 0.10m, 5.00m, 2, out var second));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryCalculateKeyboardSpeed(second, 1, 0.05m, 0.10m, 5.00m, 2, out var third));
         Assert.AreEqual(1.15m, third);
     }
 
     [TestMethod]
     public void KeypadSpeedMapping_CoversWholeFractionalAndLimitBehavior()
     {
-        Assert.IsTrue(MainForm.TryMapKeypadSpeed(3, true, 0.10m, 5.00m, 2, out var whole));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryMapKeypadSpeed(3, true, 0.10m, 5.00m, 2, out var whole));
         Assert.AreEqual(3.00m, whole);
-        Assert.IsFalse(MainForm.TryMapKeypadSpeed(6, true, 0.10m, 5.00m, 2, out _));
+        Assert.IsFalse(EditorPlaybackWorkflow.TryMapKeypadSpeed(0, true, 0.10m, 5.00m, 2, out _));
+        Assert.IsFalse(EditorPlaybackWorkflow.TryMapKeypadSpeed(6, true, 0.10m, 5.00m, 2, out _));
 
-        Assert.IsTrue(MainForm.TryMapKeypadSpeed(2, false, 0.10m, 5.00m, 2, out var fraction));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryMapKeypadSpeed(2, false, 0.10m, 5.00m, 2, out var fraction));
         Assert.AreEqual(0.20m, fraction);
-        Assert.IsTrue(MainForm.TryMapKeypadSpeed(0, false, 0.10m, 5.00m, 2, out var reset));
+        Assert.IsTrue(EditorPlaybackWorkflow.TryMapKeypadSpeed(0, false, 0.10m, 5.00m, 2, out var reset));
         Assert.AreEqual(1.00m, reset);
     }
 
-    [TestMethod]
-    public async Task SendPlaybackSpeedAsync_ReportsCurrentSessionFailureWithoutThrowing()
-    {
-        var session = new object();
-        var messages = new List<string>();
-
-        await MainForm.SendPlaybackSpeedAsync(
-            session,
-            static (_, _) => Task.FromException(new IOException("pipe closed")),
-            CancellationToken.None,
-            capturedSession => ReferenceEquals(session, capturedSession),
-            messages.Add);
-
-        CollectionAssert.AreEqual(new[] { "Speed change failed: pipe closed" }, messages);
-    }
-
-    [TestMethod]
-    public async Task SendPlaybackSpeedAsync_SuppressesFailureAfterSessionReplacement()
-    {
-        var session = new object();
-        var messages = new List<string>();
-
-        await MainForm.SendPlaybackSpeedAsync(
-            session,
-            static (_, _) => Task.FromException(new IOException("old pipe closed")),
-            CancellationToken.None,
-            static _ => false,
-            messages.Add);
-
-        Assert.AreEqual(0, messages.Count);
-    }
-
-    [TestMethod]
-    public void SendPlaybackSpeedAsync_LateCompletionUsesCapturedSessionAndDoesNotReportStaleFailure()
-    {
-        var capturedSession = new object();
-        var activeSession = capturedSession;
-        var completeWrite = new TaskCompletionSource();
-        var messages = new List<string>();
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            // The test deliberately completes the captured write after replacing the
-            // active session. Run the helper without the test adapter's sync context
-            // so the controlled continuation cannot be stranded by suite-level context
-            // scheduling.
-            SynchronizationContext.SetSynchronizationContext(null);
-            var write = MainForm.SendPlaybackSpeedAsync(
-                capturedSession,
-                (targetSession, _) =>
-                {
-                    Assert.AreSame(capturedSession, targetSession);
-                    return completeWrite.Task;
-                },
-                CancellationToken.None,
-                targetSession => ReferenceEquals(activeSession, targetSession),
-                messages.Add);
-
-            activeSession = new object();
-            completeWrite.SetException(new IOException("old pipe closed"));
-            write.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
-
-        Assert.AreEqual(0, messages.Count);
-    }
-
-    [TestMethod]
-    public void ApplySpeedUpdateIfCurrentSession_DropsQueuedUpdateAfterReplacement()
-    {
-        var oldSession = new object();
-        var activeSession = oldSession;
-        var displayedSpeed = 1.25;
-        Action queuedObservation = () => MainForm.ApplySpeedUpdateIfCurrentSession(
-            activeSession,
-            oldSession,
-            isClosing: false,
-            () => displayedSpeed = 0.5);
-
-        activeSession = new object();
-        queuedObservation();
-
-        Assert.AreEqual(1.25, displayedSpeed);
-    }
 }

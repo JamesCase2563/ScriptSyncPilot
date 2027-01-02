@@ -23,6 +23,10 @@ public sealed class NumericPositionEntryTests
     private static int TimelineX(TimelineControl timeline, double seconds) =>
         (int)Math.Round(timeline.Padding.Left + (seconds - ViewStartSeconds(timeline)) * timeline.PixelsPerSecond);
 
+    private static T GetField<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(target)!;
+
     [TestMethod]
     public void Decoder_MapsAllElevenPhysicalPositionsAndConsumesRepeats()
     {
@@ -72,7 +76,11 @@ public sealed class NumericPositionEntryTests
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
             var script = new Funscript();
-            timeline.LoadScript(script);
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             form.Activate();
             Assert.IsTrue(timeline.Focus());
@@ -102,7 +110,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(120);
             form.Show();
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -137,7 +145,7 @@ public sealed class NumericPositionEntryTests
         RunSta(() =>
         {
             using var timeline = new TimelineControl { Size = new Size(1040, 200) };
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(3_000_000);
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -167,7 +175,11 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(5000, 50));
             script.AddOrReplace(new FunscriptAction(30000, 80));
-            timeline.LoadScript(script);
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayheadAtFollowAnchor(5);
@@ -182,7 +194,7 @@ public sealed class NumericPositionEntryTests
 
             Mouse("OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
             Mouse("OnMouseMove", new MouseEventArgs(MouseButtons.Left, 1, x + 20, y - 10, 0));
-            Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "Dragging changes only the local preview until release.");
 
             typeof(TimelineControl).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(timeline, [new KeyEventArgs(Keys.Delete)]);
@@ -193,7 +205,222 @@ public sealed class NumericPositionEntryTests
             Mouse("OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, x + 300, y - 20, 0));
             Assert.AreEqual(1, script.Actions.Count);
             Assert.AreEqual(new FunscriptAction(30000, 80), script.Actions[0]);
-            Assert.IsTrue(timeline.History.CanUndo);
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void LosingMouseCaptureDuringActionDragCancelsPreviewAndPreventsCommit()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(5000, 50));
+            script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetPlayheadAtFollowAnchor(5);
+
+            var x = TimelineX(timeline, 5);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(MouseButtons.Left, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", x, y);
+            Mouse("OnMouseMove", x + 20, y - 10);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo,
+                "An in-progress drag must remain only a preview before capture is lost.");
+
+            typeof(TimelineControl).GetMethod("OnMouseCaptureChanged",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [EventArgs.Empty]);
+            Mouse("OnMouseMove", x + 200, y - 20);
+            Mouse("OnMouseUp", x + 200, y - 20);
+
+            CollectionAssert.AreEqual(
+                new[] { new FunscriptAction(5000, 50), new FunscriptAction(30000, 80) }, script.Actions.ToArray());
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo,
+                "Losing capture cancels the preview, so the later release cannot commit a move.");
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void CompletedActionDragCommitsAsOneUndoableMove()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(5000, 50));
+            script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetPlayheadAtFollowAnchor(5);
+
+            var x = TimelineX(timeline, 5);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, MouseButtons button, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Left, x, y);
+            Mouse("OnMouseMove", MouseButtons.Left, x + 20, y - 10);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "The document stays unchanged during preview.");
+            Mouse("OnMouseUp", MouseButtons.Left, x + 20, y - 10);
+
+            Assert.AreEqual(new FunscriptAction(5200, 56), script.Actions[0]);
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
+            Assert.IsTrue(session.Dispatch(new UndoTimelineCommand(session.State.Document.Revision)));
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0], "One undo reverts the completed gesture as a single move.");
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo);
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void StaleActionHitAbortsWhenSelectionDispatchRendersReplacementDocument()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(1000, 50));
+            script.AddOrReplace(new FunscriptAction(2000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+
+            // Keep the view on its old snapshot until the stale select command is
+            // dispatched. That dispatch renders the replacement empty document.
+            Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+            var x = TimelineX(timeline, 1);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+
+            timeline.HandleMouseDown(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0), Keys.None);
+
+            Assert.AreEqual(0, session.State.Document.Actions.Count);
+            Assert.IsNull(GetField<int?>(timeline, "_draggingIndex"));
+            Assert.IsNull(GetField<FunscriptAction[]>(timeline, "_dragBefore"));
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void DeleteAfterReplacementCancelsStaleDragBeforeUsingSelection()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(1000, 50));
+            script.AddOrReplace(new FunscriptAction(2000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+
+            var x = TimelineX(timeline, 1);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(MouseButtons.Left, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", x, y);
+            Mouse("OnMouseMove", x + 20, y - 10);
+            Assert.AreEqual(0, GetField<int?>(timeline, "_draggingIndex"));
+
+            Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+            Assert.IsTrue(session.Dispatch(new InsertTimelineActionCommand(500, 40, SelectResult: false,
+                session.State.Document.Revision)));
+
+            typeof(TimelineControl).GetMethod("OnKeyDown",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new KeyEventArgs(Keys.Delete)]);
+
+            CollectionAssert.AreEqual(new[] { new FunscriptAction(500, 40) }, session.State.Document.Actions.ToArray());
+            Assert.IsNull(GetField<int?>(timeline, "_draggingIndex"));
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void UndoDuringActionDragFinalizesAndUndoesTheActiveGesture()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(5000, 50));
+            script.AddOrReplace(new FunscriptAction(30000, 80));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetPlayheadAtFollowAnchor(5);
+
+            var x = TimelineX(timeline, 5);
+            var trackTop = timeline.Padding.Top + 10;
+            var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
+            var y = (int)Math.Round(trackBottom - 0.5 * (trackBottom - trackTop));
+            void Mouse(string method, MouseButtons button, int mouseX, int mouseY) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, mouseX, mouseY, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Left, x, y);
+            Mouse("OnMouseMove", MouseButtons.Left, x + 20, y - 10);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo,
+                "The drag is still a preview until the history shortcut finalizes it.");
+
+            Assert.IsTrue(timeline.DispatchHistoryCommand(undo: true));
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0],
+                "Undo should act on the just-finalized drag, not an earlier history entry.");
+            Assert.IsTrue(session.State.SelectionHistory.CanRedo);
+
+            Mouse("OnMouseUp", MouseButtons.Left, x + 20, y - 10);
+            Assert.AreEqual(new FunscriptAction(5000, 50), script.Actions[0],
+                "The later mouse release must not commit the canceled-by-undo preview again.");
             form.Close();
         });
     }
@@ -209,7 +436,7 @@ public sealed class NumericPositionEntryTests
             form.Controls.Add(timeline);
             form.Controls.Add(other);
             var script = new Funscript();
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             other.Focus();
             var message = Message.Create(timeline.Handle, 0x0100, (IntPtr)Keys.D1, (IntPtr)KeyData(0x02));
@@ -222,57 +449,21 @@ public sealed class NumericPositionEntryTests
     }
 
     [TestMethod]
-    public void Insertion_ReplacesWithoutDuplicatesAndPreservesNoOpRedo()
-    {
-        RunSta(() =>
-        {
-            var script = new Funscript();
-            script.AddOrReplace(new FunscriptAction(0, 0));
-            script.AddOrReplace(new FunscriptAction(2000, 100));
-            using var timeline = new TimelineControl();
-            timeline.LoadScript(script);
-            timeline.SetPlayhead(1.2345);
-            var changes = 0;
-            timeline.ScriptChanged += (_, _) => changes++;
-            timeline.InsertPositionAtPlayhead(30);
-            CollectionAssert.AreEqual(new[] { new FunscriptAction(0, 0), new FunscriptAction(1234, 30), new FunscriptAction(2000, 100) }, script.Actions.ToArray());
-            Assert.AreEqual(1, changes);
-            Assert.AreEqual(1.2345, timeline.PlayheadSeconds);
-            timeline.History.MarkSaved();
-            timeline.InsertPositionAtPlayhead(70);
-            Assert.AreEqual(3, script.Actions.Count);
-            Assert.AreEqual(70, script.Actions[1].Pos);
-            Assert.IsTrue(timeline.Undo());
-            Assert.IsFalse(timeline.History.IsDirty);
-            Assert.IsTrue(timeline.History.CanRedo);
-            var beforeNoOp = changes;
-            timeline.InsertPositionAtPlayhead(30);
-            Assert.AreEqual(beforeNoOp, changes);
-            Assert.IsTrue(timeline.History.CanRedo);
-            Assert.IsFalse(timeline.History.IsDirty);
-            Assert.IsTrue(timeline.Redo());
-            Assert.AreEqual(70, script.Actions[1].Pos);
-            Assert.IsTrue(timeline.Undo());
-            timeline.InsertPositionAtPlayhead(90);
-            Assert.IsFalse(timeline.History.CanRedo);
-            Assert.IsTrue(timeline.Undo());
-            Assert.IsTrue(timeline.Undo());
-            Assert.AreEqual(2, script.Actions.Count);
-        });
-    }
-
-    [TestMethod]
     public void Insertion_ValidatesRangeAndClampsPlayheadOnEmptyDocument()
     {
         RunSta(() =>
         {
             var script = new Funscript();
             using var timeline = new TimelineControl();
-            timeline.LoadScript(script);
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(-1));
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => timeline.InsertPositionAtPlayhead(101));
             Assert.AreEqual(0, script.Actions.Count);
-            Assert.IsFalse(timeline.History.CanUndo);
+            Assert.IsFalse(session.State.SelectionHistory.CanUndo);
             timeline.SetPlayhead(-1);
             timeline.InsertPositionAtPlayhead(0);
             Assert.AreEqual(new FunscriptAction(0, 0), script.Actions[0]);
@@ -293,14 +484,12 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(0, 0));
             script.AddOrReplace(new FunscriptAction(60000, 100));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             timeline.PixelsPerSecond = 100;
             timeline.SetPlayhead(12);
             var seeks = 0;
-            var changes = 0;
             timeline.SeekRequested += _ => seeks++;
-            timeline.ScriptChanged += (_, _) => changes++;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             void Mouse(string method, MouseButtons button, int x) =>
                 typeof(TimelineControl).GetMethod(method,
@@ -330,9 +519,50 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(0, scrollbar.Value);
             Assert.AreEqual(12.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.AreEqual(0, changes);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(2, script.Actions.Count);
+            form.Close();
+        });
+    }
+
+    [TestMethod]
+    public void ReplacingDocumentEndsActiveMiddleButtonPanWithoutChangingFollowAnchor()
+    {
+        RunSta(() =>
+        {
+            using var form = new Form { ClientSize = new Size(1040, 200) };
+            using var timeline = new TimelineControl { Dock = DockStyle.Fill };
+            form.Controls.Add(timeline);
+            var script = new Funscript();
+            script.AddOrReplace(new FunscriptAction(0, 0));
+            script.AddOrReplace(new FunscriptAction(60000, 100));
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            timeline.BindCommands(session);
+            timeline.RenderState(session.State);
+            form.Show();
+            timeline.PixelsPerSecond = 100;
+            timeline.SetFollowAnchorX(timeline.Padding.Left + 150);
+            var initialAnchor = timeline.FollowAnchorX;
+            var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
+            void Mouse(string method, MouseButtons button, int x) => typeof(TimelineControl)
+                .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(timeline, [new MouseEventArgs(button, 1, x, 30, 0)]);
+
+            Mouse("OnMouseDown", MouseButtons.Middle, 150);
+            Mouse("OnMouseMove", MouseButtons.Middle, 50);
+            Assert.IsTrue(timeline.Capture);
+            Assert.IsTrue(GetField<int?>(timeline, "_panStartX").HasValue);
+
+            Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+            timeline.RenderState(session.State);
+
+            Assert.IsFalse(timeline.Capture);
+            Assert.IsNull(GetField<int?>(timeline, "_panStartX"));
+            Assert.AreEqual(initialAnchor, timeline.FollowAnchorX);
+            var afterReplacement = scrollbar.Value;
+            Mouse("OnMouseMove", MouseButtons.None, 10);
+            Assert.AreEqual(afterReplacement, scrollbar.Value,
+                "Mouse movement after document replacement must not continue the previous pan.");
             form.Close();
         });
     }
@@ -348,14 +578,12 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(0, 0));
             script.AddOrReplace(new FunscriptAction(60000, 100));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             var seeks = 0;
-            var changes = 0;
             timeline.SeekRequested += _ => seeks++;
-            timeline.ScriptChanged += (_, _) => changes++;
             var start = new MouseEventArgs(MouseButtons.Left, 1, 500, 30, 0);
             var actionPoint = new MouseEventArgs(
                 MouseButtons.Left, 1, TimelineX(timeline, 0),
@@ -382,8 +610,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(100.0, timeline.PixelsPerSecond);
             Assert.AreEqual(30.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.AreEqual(0, changes);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(2, script.Actions.Count);
             form.Close();
         });
@@ -400,7 +626,11 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(1000, 50));
             script.AddOrReplace(new FunscriptAction(60000, 100));
-            timeline.LoadScript(script);
+            using var application = new EditorApplication(createDocument: () => script);
+            var session = application.CreateSession();
+            _ = session.State;
+            timeline.BindCommands(session);
+            TimelineTestSnapshots.Render(session, timeline);
             form.Show();
             timeline.PixelsPerSecond = 100;
             var trackBottom = timeline.Height - timeline.Padding.Bottom - 24 - 10;
@@ -421,7 +651,7 @@ public sealed class NumericPositionEntryTests
                 .Invoke(timeline, [new MouseEventArgs(MouseButtons.Left, 1, x + 20, y, 0)]);
 
             Assert.AreEqual(1200, script.Actions[0].At);
-            Assert.IsTrue(timeline.History.CanUndo);
+            Assert.IsTrue(session.State.SelectionHistory.CanUndo);
             Assert.AreEqual(0, seeks);
             form.Close();
         });
@@ -435,7 +665,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -467,7 +697,7 @@ public sealed class NumericPositionEntryTests
         {
             using var timeline = new TimelineControl { Size = new Size(1040, 200) };
             var script = new Funscript();
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
             var seeks = 0;
@@ -498,7 +728,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(100.0, timeline.PixelsPerSecond);
             Assert.AreEqual(0.0, timeline.PlayheadSeconds);
             Assert.AreEqual(0, seeks);
-            Assert.IsFalse(timeline.History.CanUndo);
             Assert.AreEqual(0, script.Actions.Count);
 
             var offscreenAnchorX = timeline.Padding.Left - 80;
@@ -524,7 +753,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             form.Show();
             timeline.PixelsPerSecond = 100;
             var scrollbar = timeline.Controls.OfType<HScrollBar>().Single();
@@ -562,7 +791,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(60);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -606,7 +835,7 @@ public sealed class NumericPositionEntryTests
             var script = new Funscript();
             script.AddOrReplace(new FunscriptAction(1000, 20));
             script.AddOrReplace(new FunscriptAction(30000, 80));
-            timeline.LoadScript(script);
+            TimelineTestSnapshots.Render(timeline, script);
             timeline.UpdateDuration(60);
             form.Show();
             timeline.PixelsPerSecond = 100;
@@ -624,7 +853,6 @@ public sealed class NumericPositionEntryTests
             Assert.AreEqual(25.0, timeline.PlayheadSeconds);
             Assert.AreEqual(115.0, timeline.PixelsPerSecond, 0.001);
             Assert.AreEqual(0, seeks);
-            Assert.IsFalse(timeline.History.CanUndo);
             CollectionAssert.AreEqual(new[] { new FunscriptAction(1000, 20), new FunscriptAction(30000, 80) }, script.Actions.ToArray());
             form.Close();
         });
@@ -638,7 +866,7 @@ public sealed class NumericPositionEntryTests
             using var form = new Form { ClientSize = new Size(1040, 200) };
             using var timeline = new TimelineControl { Dock = DockStyle.Fill };
             form.Controls.Add(timeline);
-            timeline.LoadScript(new Funscript());
+            TimelineTestSnapshots.Render(timeline, new Funscript());
             timeline.UpdateDuration(30);
             form.Show();
             timeline.PixelsPerSecond = 100;

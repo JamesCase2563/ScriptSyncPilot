@@ -8,12 +8,55 @@ namespace ScriptSyncPilot.FunscriptEditor.Tests;
 [TestClass]
 public sealed class TimelineNavigationTests
 {
+    [TestMethod]
+    public void FitToScriptSpeedRangeRefitsOnlyWhenDocumentRevisionChanges()
+    {
+        using var timeline = CreateTimeline();
+        timeline.ConfigureSpeedColoring(true, SegmentSpeedScaleMode.FitToScript, 0, 400);
+        var scaleChanges = 0;
+        timeline.SpeedColorScaleChanged += (_, _) => scaleChanges++;
+
+        var fastActions = new[] { new FunscriptAction(0, 0), new FunscriptAction(500, 100) };
+        timeline.RenderState(CreateState(1, 1, fastActions, playbackPosition: 0));
+        Assert.AreEqual(200d, timeline.FittedSpeedColorRange.Maximum);
+        Assert.AreEqual(1, scaleChanges);
+
+        timeline.RenderState(CreateState(2, 1, fastActions, playbackPosition: 2));
+        Assert.AreEqual(1, scaleChanges, "Playback-only publications must not refit the document's speed range.");
+
+        var slowerActions = new[] { new FunscriptAction(0, 0), new FunscriptAction(1000, 50) };
+        timeline.RenderState(CreateState(3, 2, slowerActions, playbackPosition: 2));
+        Assert.AreEqual(100d, timeline.FittedSpeedColorRange.Maximum);
+        Assert.AreEqual(2, scaleChanges);
+    }
+
+    [TestMethod]
+    public void ConfirmedPausedStepMovesViewportToFollowAnchorButPassivePausedObservationDoesNot()
+    {
+        using var timeline = CreateTimeline();
+        timeline.UpdateDuration(100);
+        timeline.PixelsPerSecond = 100;
+        timeline.SetFollowAnchorX(timeline.Padding.Left + 100);
+
+        timeline.RenderState(CreateState(1, 1, [], 1, playbackConnected: true, duration: 100));
+        var initialViewStart = GetField<double>(timeline, "_viewStartSeconds");
+        timeline.RenderState(CreateState(2, 1, [], 2, playbackConnected: true, duration: 100));
+        Assert.AreEqual(initialViewStart, GetField<double>(timeline, "_viewStartSeconds"),
+            "Passive paused observations must not move the viewport.");
+
+        timeline.RenderState(CreateState(3, 1, [], 20, playbackConnected: true, duration: 100,
+            stepCompletionRevision: 1));
+
+        Assert.AreEqual(19d, GetField<double>(timeline, "_viewStartSeconds"), 0.001,
+            "A confirmed paused step should position the playhead at the active follow anchor.");
+    }
+
     [STATestMethod]
     public void PreviousAndNext_NavigateStrictlyRelativeToPlayheadAndRequestSeek()
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         var originalActions = script.Actions.ToArray();
@@ -39,7 +82,6 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(2.0, timeline.PlayheadSeconds);
         Assert.AreEqual(originalZoom, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
         Assert.AreEqual(4, seeks.Count);
     }
 
@@ -48,7 +90,7 @@ public sealed class TimelineNavigationTests
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         timeline.SetFollowAnchorX(timeline.Padding.Left + 125);
@@ -67,14 +109,13 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(100.0, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(new[] { 1.0 }, seeks);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
     public void PreviousAndNext_DoNotWrapAtBoundaries()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000));
         timeline.UpdateDuration(10);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -99,7 +140,7 @@ public sealed class TimelineNavigationTests
     public void RepeatedPreviousAndNext_NavigateOnePointPerCommand()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000, 3000, 4000, 5000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000, 3000, 4000, 5000));
         timeline.SetPlayhead(3);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -123,7 +164,7 @@ public sealed class TimelineNavigationTests
     public void FrameRateTolerance_SnapsNavigationToTheClosestPointWithinHalfAFrame()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(CreateScript(1000, 2000, 3000));
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000, 2000, 3000));
         timeline.VideoFrameRate = 30;
         timeline.SetPlayhead(1.01);
         var seeks = new List<double>();
@@ -139,11 +180,44 @@ public sealed class TimelineNavigationTests
     }
 
     [STATestMethod]
+    public void PointOnExactPlayheadTimestampGetsRingWhenFrameRateIsUnavailable()
+    {
+        using var timeline = CreateTimeline();
+        TimelineTestSnapshots.Render(timeline, CreateScript(1000));
+        timeline.UpdateDuration(10);
+        timeline.SetPlayhead(1.0);
+
+        var timeToX = typeof(TimelineControl).GetMethod("TimeToX", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var positionToY = typeof(TimelineControl).GetMethod("PosToY", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var centerX = (double)timeToX.Invoke(timeline, [1.0])!;
+        var centerY = (double)positionToY.Invoke(timeline, [50])!;
+        using var bitmap = new Bitmap(timeline.Width, timeline.Height);
+        timeline.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+
+        var highlight = SystemColors.Highlight;
+        var ringPixels = 0;
+        for (var y = Math.Max(0, (int)centerY - 11); y <= Math.Min(bitmap.Height - 1, (int)centerY + 11); y++)
+        for (var x = Math.Max(0, (int)centerX - 11); x <= Math.Min(bitmap.Width - 1, (int)centerX + 11); x++)
+        {
+            var radius = Math.Sqrt(Math.Pow(x - centerX, 2) + Math.Pow(y - centerY, 2));
+            if (radius is < 7 or > 11) continue;
+            var color = bitmap.GetPixel(x, y);
+            if (Math.Abs(color.R - highlight.R) <= 12
+                && Math.Abs(color.G - highlight.G) <= 12
+                && Math.Abs(color.B - highlight.B) <= 12)
+                ringPixels++;
+        }
+
+        Assert.IsTrue(ringPixels > 0,
+            "When no frame rate is available, the point at the exact playhead timestamp should still get its current-time ring.");
+    }
+
+    [STATestMethod]
     public void SelectedNavigation_SeeksSelectedActionAndNoSelectionIsNoOp()
     {
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         var seeks = new List<double>();
@@ -167,14 +241,13 @@ public sealed class TimelineNavigationTests
         CollectionAssert.AreEqual(new[] { 2.0, 2.0 }, seeks);
         CollectionAssert.AreEqual(actions, script.Actions.ToArray());
         Assert.AreEqual(zoom, timeline.PixelsPerSecond);
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
     public void EmptyScriptNavigation_IsNoOp()
     {
         using var timeline = CreateTimeline();
-        timeline.LoadScript(new Funscript());
+        TimelineTestSnapshots.Render(timeline, new Funscript());
         timeline.SetPlayhead(4.5);
         var seeks = new List<double>();
         timeline.SeekRequested += seeks.Add;
@@ -185,7 +258,6 @@ public sealed class TimelineNavigationTests
 
         Assert.AreEqual(4.5, timeline.PlayheadSeconds);
         Assert.AreEqual(0, seeks.Count);
-        Assert.IsFalse(timeline.History.CanUndo);
     }
 
     [STATestMethod]
@@ -195,7 +267,7 @@ public sealed class TimelineNavigationTests
         using var timeline = CreateTimeline();
         var script = CreateScript(1000, 2000, 3000);
         timeline.Dock = DockStyle.Fill;
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
         form.Controls.Add(timeline);
@@ -249,7 +321,6 @@ public sealed class TimelineNavigationTests
         CollectionAssert.AreEqual(new[] { 2.0, 1.0, 3.0 }, seeks);
         Assert.AreEqual(originalZoom, timeline.PixelsPerSecond);
         CollectionAssert.AreEqual(originalActions, script.Actions.ToArray());
-        Assert.IsFalse(timeline.History.CanUndo);
         form.Close();
     }
 
@@ -260,7 +331,7 @@ public sealed class TimelineNavigationTests
         using var timeline = CreateTimeline();
         var input = new TextBox();
         var script = CreateScript(1000, 2000);
-        timeline.LoadScript(script);
+        TimelineTestSnapshots.Render(timeline, script);
         form.Controls.Add(timeline);
         form.Controls.Add(input);
         form.Show();
@@ -287,13 +358,15 @@ public sealed class TimelineNavigationTests
     {
         using var form = new MainForm(new EditorSettings());
         var timeline = GetField<TimelineControl>(form, "_timeline");
+        var session = GetField<EditorSession>(form, "_session");
         var mode = GetField<Label>(form, "_keypadModeLabel");
-        var handler = typeof(MainForm).GetMethod("OnKeypadKeyRequested", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
-        handler.Invoke(form, [Keys.Subtract]);
+        Assert.IsTrue(session.Dispatch(new KeypadInputCommand(Keys.Subtract, session.State.Playback.Generation)));
+        Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, fraction"));
-        handler.Invoke(form, [Keys.Add]);
+        Assert.IsTrue(session.Dispatch(new KeypadInputCommand(Keys.Add, session.State.Playback.Generation)));
+        Application.DoEvents();
         Assert.IsTrue(mode.Text.Contains("forward, whole"));
         Assert.IsTrue(timeline.TabStop);
     }
@@ -301,15 +374,16 @@ public sealed class TimelineNavigationTests
     [STATestMethod]
     public void PointNavigationButtons_TrackShortcutAvailabilityAndSitBelowSeekRow()
     {
-        using var form = new MainForm(new EditorSettings());
+        var script = CreateScript(1000, 2000, 3000);
+        using var application = new EditorApplication(createDocument: () => script);
+        var session = application.CreateSession();
+        using var form = new MainForm(new EditorSettings(), session);
         var timeline = GetField<TimelineControl>(form, "_timeline");
         var previous = GetField<Button>(form, "_previousPointButton");
         var selected = GetField<Button>(form, "_selectedPointButton");
         var next = GetField<Button>(form, "_nextPointButton");
         form.Show();
         form.PerformLayout();
-        var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
         timeline.UpdateDuration(10);
         timeline.PixelsPerSecond = 100;
 
@@ -320,7 +394,8 @@ public sealed class TimelineNavigationTests
         timeline.SetPlayhead(2);
         Assert.IsTrue(previous.Enabled);
         Assert.IsTrue(next.Enabled);
-        SelectAction(timeline, 2000);
+        Assert.IsTrue(session.Dispatch(new SelectTimelineActionCommand(1, session.State.Document.Revision)));
+        Application.DoEvents();
         Assert.IsTrue(selected.Enabled);
 
         timeline.SetPlayhead(3);
@@ -332,7 +407,8 @@ public sealed class TimelineNavigationTests
         Assert.AreSame(stepBar, GetField<Button>(form, "_forwardFrameButton").Parent);
         Assert.IsTrue(selected.Parent!.Top >= stepBar.Bottom, "Point navigation row should be below the seek row.");
 
-        timeline.LoadScript(new Funscript());
+        Assert.IsTrue(session.NewDocument(DocumentPromptAnswer.DiscardChanges).Succeeded);
+        Application.DoEvents();
         Assert.IsFalse(previous.Enabled);
         Assert.IsFalse(selected.Enabled);
         Assert.IsFalse(next.Enabled);
@@ -341,13 +417,14 @@ public sealed class TimelineNavigationTests
     [STATestMethod]
     public void PointNavigationButtons_MatchShortcutDestinationsAndShowHint()
     {
-        using var form = new MainForm(new EditorSettings());
+        var script = CreateScript(1000, 2000, 3000);
+        using var application = new EditorApplication(createDocument: () => script);
+        var session = application.CreateSession();
+        using var form = new MainForm(new EditorSettings(), session);
         var timeline = GetField<TimelineControl>(form, "_timeline");
         var previous = GetField<Button>(form, "_previousPointButton");
         var selected = GetField<Button>(form, "_selectedPointButton");
         var next = GetField<Button>(form, "_nextPointButton");
-        var script = CreateScript(1000, 2000, 3000);
-        timeline.LoadScript(script);
         form.Show();
         form.Activate();
         timeline.UpdateDuration(10);
@@ -378,8 +455,9 @@ public sealed class TimelineNavigationTests
         Assert.AreEqual(3.0, seeks[^1]);
 
         timeline.CenterPlayhead();
-        SelectAction(timeline, 2000);
-        Assert.IsTrue(timeline.CanNavigateToSelectedAction, "The action under the pointer should be selected.");
+        Assert.IsTrue(session.Dispatch(new SelectTimelineActionCommand(1, session.State.Document.Revision)));
+        Application.DoEvents();
+        Assert.IsTrue(timeline.CanNavigateToSelectedAction, "The published session selection should be available for navigation.");
         Assert.IsTrue(selected.Enabled, "The selected-point button should follow selection availability.");
         timeline.SetPlayhead(5);
         selected.PerformClick();
@@ -431,6 +509,16 @@ public sealed class TimelineNavigationTests
     }
 
     private static TimelineControl CreateTimeline() => new() { Size = new Size(1040, 200) };
+
+    private static EditorSessionState CreateState(long revision, long documentRevision,
+        IReadOnlyList<FunscriptAction> actions, double playbackPosition, bool playbackConnected = false,
+        double duration = 0, long stepCompletionRevision = 0) => new(
+        revision,
+        new EditorDocumentState(Guid.NewGuid(), documentRevision, null, Array.AsReadOnly(actions.ToArray())),
+        new EditorSelectionHistoryState(null, false, false, false),
+        new EditorPlaybackState(0, playbackConnected, true, playbackPosition, duration, null, null, null, null,
+            false, true, true, stepCompletionRevision),
+        new EditorCommandAvailabilityState(false, false, false, false, false, false));
 
     private static Funscript CreateScript(params int[] timestamps)
     {

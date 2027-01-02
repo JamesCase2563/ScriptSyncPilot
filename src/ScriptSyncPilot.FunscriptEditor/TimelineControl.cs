@@ -13,7 +13,7 @@ namespace ScriptSyncPilot.FunscriptEditor;
 /// <see cref="SeekRequested"/>. Clicking the value bar to the right inserts a
 /// point at the current playhead time, at the clicked value.
 /// </summary>
-public sealed class TimelineControl : Control
+public sealed class TimelineControl : Control, IEditorSessionView
 {
     private const int PointRadius = 5;
     private const int PlayheadPointHaloRadius = PointRadius + 4;
@@ -31,7 +31,9 @@ public sealed class TimelineControl : Control
 
     private readonly HScrollBar _scrollBar = new() { Height = 17 };
 
-    private Funscript _script = new();
+    private EditorDocumentState? _publishedDocument;
+    private long _publishedStateRevision = -1;
+    private long _playbackStepCompletionRevision;
     private GeneratedPattern? _patternPreview;
     private int? _patternRangeStartMs;
     private int? _patternRangeEndMs;
@@ -46,6 +48,11 @@ public sealed class TimelineControl : Control
 
     private int? _draggingIndex;
     private FunscriptAction[]? _dragBefore;
+    private List<FunscriptAction>? _dragPreviewActions;
+    private int? _selectionBeforeDrag;
+    private int _dragSourceAt;
+    private long _dragDocumentRevision;
+    private EditorSession? _session;
     private int? _selectedIndex;
     private bool _scrubbing;
     private int? _panStartX;
@@ -61,7 +68,6 @@ public sealed class TimelineControl : Control
 
     public event Action<double>? SeekRequested;
     public event EventHandler? PlayPauseRequested;
-    public event EventHandler? ScriptChanged;
     public event EventHandler? ZoomChanged;
     public event EventHandler? NavigationAvailabilityChanged;
     public event Action<TimelineMovementReadout?>? MovementReadoutChanged;
@@ -92,10 +98,71 @@ public sealed class TimelineControl : Control
     public bool CanNavigateToNextAction => FindNextActionIndex() >= 0;
 
     [System.ComponentModel.Browsable(false)]
-    public bool CanNavigateToSelectedAction => _selectedIndex is { } index && index >= 0 && index < _script.Actions.Count;
+    public bool CanNavigateToSelectedAction => _selectedIndex is { } index && index >= 0 && index < DisplayActions.Count;
 
     [System.ComponentModel.Browsable(false)]
     public double PlayheadSeconds => _playheadSeconds;
+
+    internal void BindCommands(EditorSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        _session = session;
+    }
+
+    private long CurrentDocumentRevision => _publishedDocument?.Revision ?? 0;
+    private IReadOnlyList<FunscriptAction> DisplayActions =>
+        _dragPreviewActions ?? (IReadOnlyList<FunscriptAction>?)_publishedDocument?.Actions ?? Array.Empty<FunscriptAction>();
+
+    private bool DispatchCommand(EditorCommand command)
+    {
+        var session = _session;
+        if (session is null) return false;
+        var accepted = session.Dispatch(command);
+        RenderState(session.State);
+        return accepted;
+    }
+
+    private bool DispatchEdit(EditorDocumentCommand command) => DispatchCommand(command);
+
+    internal void RenderState(EditorSessionState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Revision < _publishedStateRevision) return;
+        var documentChanged = _publishedDocument?.Revision != state.Document.Revision;
+        if (documentChanged)
+        {
+            if (_dragBefore is not null && state.Document.Revision != _dragDocumentRevision) CancelDrag();
+            if (_panStartX is not null) PanEnd(setFollowAnchor: false);
+        }
+        _publishedStateRevision = state.Revision;
+        _publishedDocument = state.Document;
+        if (documentChanged && _speedScaleMode == SegmentSpeedScaleMode.FitToScript)
+            FitSpeedColorScaleToCurrentScript();
+        if (_dragBefore is null) _selectedIndex = state.SelectionHistory.SelectedActionIndex;
+        var mediaDurationSeconds = state.Playback.IsConnected ? state.Playback.DurationSeconds : 0;
+        if (!double.IsFinite(mediaDurationSeconds) || mediaDurationSeconds <= 0)
+            mediaDurationSeconds = 0;
+        if (documentChanged || mediaDurationSeconds != _mediaDurationSeconds)
+            UpdateDuration(mediaDurationSeconds);
+        if (state.Playback.IsConnected)
+        {
+            VideoFrameRate = state.Playback.FrameRate;
+            var stepCompleted = state.Playback.StepCompletionRevision != _playbackStepCompletionRevision;
+            _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
+            SetPlayhead(state.Playback.PositionSeconds, followPlayback: !state.Playback.IsPaused);
+            if (state.Playback.IsPaused && stepCompleted)
+                SetPlayheadAtFollowAnchor(state.Playback.PositionSeconds);
+        }
+        else
+        {
+            _playbackStepCompletionRevision = state.Playback.StepCompletionRevision;
+            VideoFrameRate = null;
+        }
+        UpdateMovementReadout();
+        Invalidate();
+    }
+
+    void IEditorSessionView.RenderState(EditorSessionState state) => RenderState(state);
 
     /// <summary>Horizontal client coordinate where eligible playback updates hold the playhead.</summary>
     [System.ComponentModel.Browsable(false)]
@@ -113,10 +180,6 @@ public sealed class TimelineControl : Control
             Invalidate();
         }
     }
-
-    /// <summary>Undo/redo history of the loaded script; reset by <see cref="LoadScript"/>.</summary>
-    [System.ComponentModel.Browsable(false)]
-    public ActionHistory History { get; } = new();
 
     [System.ComponentModel.Browsable(false)]
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -136,7 +199,8 @@ public sealed class TimelineControl : Control
     {
         get
         {
-            var scriptEnd = _script.Actions.Count > 0 ? _script.Actions[^1].At / 1000.0 : 0;
+            var actions = DisplayActions;
+            var scriptEnd = actions.Count > 0 ? actions[^1].At / 1000.0 : 0;
             var previewEnd = _patternPreview?.EndMs / 1000.0 ?? 0;
             var rangeEnd = Math.Max(_patternRangeStartMs ?? 0, _patternRangeEndMs ?? 0) / 1000.0;
             var longest = Math.Max(Math.Max(Math.Max(scriptEnd, _mediaDurationSeconds), previewEnd), rangeEnd);
@@ -160,7 +224,6 @@ public sealed class TimelineControl : Control
         TabStop = true;
         BackColor = Color.FromArgb(30, 30, 30);
         Padding = Padding.Empty;
-        ScriptChanged += (_, _) => ReclampZoom();
         Controls.Add(_scrollBar);
         LayoutScrollBar();
         _scrollBar.Scroll += (_, _) =>
@@ -169,21 +232,6 @@ public sealed class TimelineControl : Control
             _viewStartSeconds = _scrollBar.Value / _scrollbarUnitsPerSecond - ViewportSeconds();
             Invalidate();
         };
-    }
-
-    public void LoadScript(Funscript script)
-    {
-        PanEnd(setFollowAnchor: false);
-        _movementReadout = null;
-        MovementReadoutChanged?.Invoke(null);
-        _script = script;
-        FitSpeedColorScaleToCurrentScript();
-        _selectedIndex = null;
-        _draggingIndex = null;
-        _dragBefore = null;
-        History.Reset();
-        ReclampZoom();
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void ConfigureSpeedColoring(bool enabled, SegmentSpeedScaleMode mode, double manualMinimum, double manualMaximum)
@@ -204,7 +252,7 @@ public sealed class TimelineControl : Control
 
     public void FitSpeedColorScaleToCurrentScript()
     {
-        _fittedSpeedColorRange = SegmentSpeedScaleCalculator.FitToScript(_script.Actions);
+        _fittedSpeedColorRange = SegmentSpeedScaleCalculator.FitToScript(DisplayActions);
         SpeedColorScaleChanged?.Invoke(this, EventArgs.Empty);
         Invalidate();
     }
@@ -219,62 +267,72 @@ public sealed class TimelineControl : Control
         return ActiveSpeedColorRange.MapColor(speed);
     }
 
-    /// <summary>Replaces all actions as one history entry. Returns false for a no-op.</summary>
-    public bool ReplaceActions(IEnumerable<FunscriptAction> actions, int preferredSelectionAt)
-    {
-        FinishDrag();
-        var before = _script.Actions.ToArray();
-        if (!_script.ReplaceActionsAtomically(actions)) return false;
-        var edit = ActionEdit.Between(before, _script.Actions);
-        History.Record(edit);
-
-        _scrubbing = false;
-        _selectedIndex = edit is { Inserted.Count: > 0 } ? edit.Index : null;
-        UpdateMovementReadout();
-
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        Invalidate();
-        return true;
-    }
-
-    public bool Undo() => ApplyHistory(History.Undo);
-
-    public bool Redo() => ApplyHistory(History.Redo);
-
-    private bool ApplyHistory(Func<Funscript, ActionEdit?> step)
-    {
-        FinishDrag();
-        if (step(_script) is not { } applied) return false;
-        _scrubbing = false;
-        _selectedIndex = applied.Inserted.Count > 0 ? applied.Index : null;
-        UpdateMovementReadout();
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        Invalidate();
-        return true;
-    }
-
-    /// <summary>Applies a small edit and records the resulting delta; raises ScriptChanged only on a real change.</summary>
-    private bool Commit(Action mutate)
-    {
-        FinishDrag();
-        var before = _script.Actions.ToArray();
-        mutate();
-        if (!History.Record(ActionEdit.Between(before, _script.Actions))) return false;
-        ScriptChanged?.Invoke(this, EventArgs.Empty);
-        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-        return true;
-    }
-
     /// <summary>Records an in-progress drag as one history entry.</summary>
     private void FinishDrag()
     {
+        var before = _dragBefore;
+        var preview = _dragPreviewActions;
+        var selectedIndex = _draggingIndex;
+        var sourceAt = _dragSourceAt;
+        var dragRevision = _dragDocumentRevision;
         _draggingIndex = null;
-        if (_dragBefore is not { } before) return;
         _dragBefore = null;
-        if (History.Record(ActionEdit.Between(before, _script.Actions)))
-            ScriptChanged?.Invoke(this, EventArgs.Empty);
+        _dragPreviewActions = null;
+        if (before is null || preview is null) return;
+
+        if (_session is not null)
+        {
+            if (dragRevision != CurrentDocumentRevision || selectedIndex is not { } index || index < 0 || index >= preview.Count)
+            {
+                _selectedIndex = _selectionBeforeDrag;
+                _selectionBeforeDrag = null;
+                Invalidate();
+                return;
+            }
+            var selected = preview[index];
+            _selectionBeforeDrag = null;
+            if (!before.SequenceEqual(preview))
+                DispatchEdit(new MoveTimelineActionCommand(sourceAt, selected.At, selected.Pos, dragRevision));
+            return;
+        }
+        _selectedIndex = _selectionBeforeDrag;
+        _selectionBeforeDrag = null;
+    }
+
+    internal bool DispatchHistoryCommand(bool undo)
+    {
+        FinishDrag();
+        if (_session is null) return false;
+        var revision = CurrentDocumentRevision;
+        return DispatchEdit(undo
+            ? new UndoTimelineCommand(revision)
+            : new RedoTimelineCommand(revision));
+    }
+
+    private void CancelDrag()
+    {
+        if (_dragBefore is null) return;
+        _draggingIndex = null;
+        _dragBefore = null;
+        _dragPreviewActions = null;
+        _selectedIndex = _selectionBeforeDrag;
+        _selectionBeforeDrag = null;
+        UpdateMovementReadout();
+        Invalidate();
+    }
+
+    private void SelectAction(int? index)
+    {
+        var documentRevision = CurrentDocumentRevision;
+        if (_session is not null)
+            DispatchCommand(new SelectTimelineActionCommand(index, documentRevision));
+        // Dispatch can synchronously render the current snapshot when the command is
+        // rejected. Do not restore selection from a hit against the old document.
+        if (documentRevision != CurrentDocumentRevision) return;
+        _selectedIndex = index;
+        NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+        UpdateMovementReadout();
+        Invalidate();
     }
 
     public void SetPlayhead(double seconds) => SetPlayhead(seconds, followPlayback: false);
@@ -328,23 +386,24 @@ public sealed class TimelineControl : Control
     public bool NavigateToPreviousAction()
     {
         var index = FindPreviousActionIndex();
-        return index >= 0 && NavigateToAction(_script.Actions[index]);
+        return index >= 0 && NavigateToAction(DisplayActions[index]);
     }
 
     /// <summary>Moves to the closest action strictly after the playhead and requests a seek.</summary>
     public bool NavigateToNextAction()
     {
         var index = FindNextActionIndex();
-        return index >= 0 && NavigateToAction(_script.Actions[index]);
+        return index >= 0 && NavigateToAction(DisplayActions[index]);
     }
 
     /// <summary>Moves to the selected action and requests a seek, or returns false when none is selected.</summary>
     public bool NavigateToSelectedAction()
     {
-        if (_selectedIndex is not { } index || index < 0 || index >= _script.Actions.Count)
+        var actions = DisplayActions;
+        if (_selectedIndex is not { } index || index < 0 || index >= actions.Count)
             return false;
 
-        return NavigateToAction(_script.Actions[index]);
+        return NavigateToAction(actions[index]);
     }
 
     private bool NavigateToAction(FunscriptAction action)
@@ -357,7 +416,7 @@ public sealed class TimelineControl : Control
 
     private int FindPreviousActionIndex()
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var referenceSeconds = GetNavigationReferenceSeconds();
         var low = 0;
         var high = actions.Count;
@@ -372,7 +431,7 @@ public sealed class TimelineControl : Control
 
     private int FindNextActionIndex()
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var referenceSeconds = GetNavigationReferenceSeconds();
         var low = 0;
         var high = actions.Count;
@@ -387,8 +446,9 @@ public sealed class TimelineControl : Control
 
     private double GetNavigationReferenceSeconds()
     {
-        var alignedIndex = FindPlayheadAlignedActionIndex(_script.Actions, _playheadSeconds);
-        return alignedIndex >= 0 ? _script.Actions[alignedIndex].At / 1000.0 : _playheadSeconds;
+        var actions = DisplayActions;
+        var alignedIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);
+        return alignedIndex >= 0 ? actions[alignedIndex].At / 1000.0 : _playheadSeconds;
     }
 
     private int FindPlayheadAlignedActionIndex(IReadOnlyList<FunscriptAction> actions, double playheadSeconds)
@@ -410,6 +470,28 @@ public sealed class TimelineControl : Control
         // A half-frame window treats mpv's frame-based position as aligned while
         // choosing only the nearest timestamp, independent of timeline zoom.
         return closestDistance <= 0.5 / frameRate ? closestIndex : -1;
+    }
+
+    private int FindPlayheadRingActionIndex(IReadOnlyList<FunscriptAction> actions, double playheadSeconds)
+    {
+        var frameAlignedIndex = FindPlayheadAlignedActionIndex(actions, playheadSeconds);
+        if (frameAlignedIndex >= 0 || _videoFrameRate is not null || actions.Count == 0) return frameAlignedIndex;
+
+        // Without a connected player there is no video frame rate to align against.
+        // Still show the current point when the playhead is exactly on its timestamp.
+        var closestIndex = -1;
+        var closestDistance = double.PositiveInfinity;
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var distance = Math.Abs(actions[i].At / 1000.0 - playheadSeconds);
+            if (distance < closestDistance)
+            {
+                closestDistance = distance;
+                closestIndex = i;
+            }
+        }
+
+        return closestDistance <= 0.0005 ? closestIndex : -1;
     }
 
     public void SetPatternPreview(GeneratedPattern? pattern)
@@ -581,10 +663,12 @@ public sealed class TimelineControl : Control
             }
         }
 
-        var actions = _script.Actions;
+        // A point drag is an intentionally local, transient preview. The published
+        // document stays immutable until mouse-up records the completed edit.
+        var actions = DisplayActions;
         if (actions.Count > 0)
         {
-            var alignedActionIndex = FindPlayheadAlignedActionIndex(actions, _playheadSeconds);
+            var alignedActionIndex = FindPlayheadRingActionIndex(actions, _playheadSeconds);
             PaintActionSegments(g, actions);
 
             for (var i = 0; i < actions.Count; i++)
@@ -859,16 +943,21 @@ public sealed class TimelineControl : Control
         var hit = HitTest(e.Location);
         if (hit is { } index)
         {
+            var hitDocumentRevision = CurrentDocumentRevision;
             FinishDrag();
-            _selectedIndex = index;
+            if (CurrentDocumentRevision != hitDocumentRevision || index < 0 || index >= DisplayActions.Count) return;
+            SelectAction(index);
+            if (CurrentDocumentRevision != hitDocumentRevision || index < 0 || index >= DisplayActions.Count) return;
             _draggingIndex = index;
-            _dragBefore = _script.Actions.ToArray();
-            NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+            _dragBefore = DisplayActions.ToArray();
+            _dragPreviewActions = _dragBefore.ToList();
+            _selectionBeforeDrag = index;
+            _dragSourceAt = _dragBefore[index].At;
+            _dragDocumentRevision = CurrentDocumentRevision;
         }
         else
         {
-            _selectedIndex = null;
-            NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+            SelectAction(null);
             _scrubbing = true;
             Seek(e.X);
         }
@@ -885,7 +974,9 @@ public sealed class TimelineControl : Control
 
         var at = (int)Math.Round(Math.Clamp(XToTime(e.X), 0, DurationSeconds) * 1000);
         var pos = YToPos(e.Y);
-        Commit(() => _script.AddOrReplace(new FunscriptAction(at, pos)));
+        FinishDrag();
+        if (_session is not null)
+            DispatchEdit(new InsertTimelineActionCommand(at, pos, SelectResult: false, CurrentDocumentRevision));
         Invalidate();
     }
 
@@ -908,15 +999,14 @@ public sealed class TimelineControl : Control
 
         if (_draggingIndex is { } index)
         {
-            var actions = _script.Actions;
+            var actions = DisplayActions;
             var minAt = index > 0 ? actions[index - 1].At + 1 : 0;
             var maxAt = index < actions.Count - 1 ? actions[index + 1].At - 1 : (int)(DurationSeconds * 1000);
             var at = Math.Clamp((int)Math.Round(XToTime(e.X) * 1000), Math.Min(minAt, maxAt), Math.Max(minAt, maxAt));
             var pos = YToPos(e.Y);
-            var newIndex = _script.UpdateAt(index, new FunscriptAction(at, pos));
+            var newIndex = UpdateDragPreview(index, new FunscriptAction(at, pos));
             _draggingIndex = newIndex;
             _selectedIndex = newIndex;
-            NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
             UpdateMovementReadout(e.Location);
             Invalidate();
         }
@@ -929,6 +1019,17 @@ public sealed class TimelineControl : Control
         {
             UpdateMovementReadout(e.Location);
         }
+    }
+
+    private int UpdateDragPreview(int index, FunscriptAction action)
+    {
+        var actions = _dragPreviewActions;
+        if (actions is null) return index;
+        actions.RemoveAt(index);
+        var destination = actions.FindIndex(existing => existing.At > action.At);
+        if (destination < 0) destination = actions.Count;
+        actions.Insert(destination, action);
+        return destination;
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -1026,7 +1127,12 @@ public sealed class TimelineControl : Control
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
-        if (!Capture) PanEnd();
+        if (!Capture)
+        {
+            PanEnd();
+            _scrubbing = false;
+            CancelDrag();
+        }
         base.OnMouseCaptureChanged(e);
     }
 
@@ -1061,13 +1167,23 @@ public sealed class TimelineControl : Control
             e.SuppressKeyPress = true;
             return;
         }
-        if (e.KeyCode == Keys.Delete && _selectedIndex is { } index)
+        if (e.KeyCode == Keys.Delete && _session is not null)
         {
-            Commit(() => _script.RemoveAt(index));
-            _selectedIndex = null;
-            NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
-            UpdateMovementReadout();
-            Invalidate();
+            // A document replacement can be published by the session before its
+            // queued view update arrives. Refresh first so stale drag state is
+            // canceled before choosing the index to delete.
+            RenderState(_session.State);
+            if (_selectedIndex is not { } index) return;
+            FinishDrag();
+            RenderState(_session.State);
+            if (_selectedIndex is { } selectedIndex && selectedIndex >= 0 && selectedIndex < DisplayActions.Count)
+            {
+                DispatchCommand(new DeleteTimelineActionCommand(selectedIndex, CurrentDocumentRevision));
+                _selectedIndex = null;
+                NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+                UpdateMovementReadout();
+                Invalidate();
+            }
             e.Handled = true;
         }
     }
@@ -1146,8 +1262,12 @@ public sealed class TimelineControl : Control
         if (position is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(position), "Position must be between 0 and 100.");
         var at = (int)Math.Round(Math.Clamp(_playheadSeconds, 0, DurationSeconds) * 1000);
-        Commit(() => _script.AddOrReplace(new FunscriptAction(at, position)));
-        var actions = _script.Actions;
+        FinishDrag();
+        if (_session is not null)
+        {
+            DispatchCommand(new InsertTimelineActionCommand(at, position, SelectResult: true, CurrentDocumentRevision));
+        }
+        var actions = DisplayActions;
         for (var i = 0; i < actions.Count; i++)
         {
             if (actions[i].At != at) continue;
@@ -1161,7 +1281,7 @@ public sealed class TimelineControl : Control
 
     private int? HitTest(Point location)
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var left = Math.Max(location.X - HitRadius, ContentLeft - HitRadius);
         var right = Math.Min(location.X + HitRadius, ContentRight + HitRadius);
         var startIndex = FindFirstActionAtOrAfterX(actions, left);
@@ -1213,7 +1333,7 @@ public sealed class TimelineControl : Control
             || location.Y < TrackTop || location.Y > TrackBottom)
             return null;
 
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var left = location.X - SegmentHoverRadius;
         var right = location.X + SegmentHoverRadius;
         var firstAction = FindFirstActionAtOrAfterX(actions, left);
@@ -1256,7 +1376,7 @@ public sealed class TimelineControl : Control
 
     private void UpdateMovementReadout(Point? pointerLocation = null)
     {
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         int? pointIndex = _draggingIndex;
         var canHover = _panStartX is null && !_scrubbing && pointerLocation is { } pointer
             && TimelineContentBounds.Contains(pointer);
@@ -1304,7 +1424,7 @@ public sealed class TimelineControl : Control
     {
         var at = (int)Math.Round(Math.Clamp(_playheadSeconds, 0, DurationSeconds) * 1000);
         var candidate = new FunscriptAction(at, YToPos(location.Y));
-        var actions = _script.Actions;
+        var actions = DisplayActions;
         var index = FindFirstActionAtOrAfterTime(actions, at);
         var replacesExisting = index < actions.Count && actions[index].At == at;
         var hasIncoming = index > 0;

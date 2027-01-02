@@ -256,6 +256,27 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void AlreadyObservedSpeedDoesNotLeaveAStalePendingTarget() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var adapter = new ControlledDirectionPlaybackAdapter(blockDirection: false);
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
+        await workflow.AttachAsync("speed-player");
+
+        await workflow.SetSpeedAsync(1.0);
+
+        Assert.IsNull(workflow.PendingKeyboardSpeed);
+        Assert.AreEqual(0, adapter.SpeedWriteCount,
+            "Setting the player to its already observed speed needs no write or acknowledgement event.");
+
+        adapter.PublishSpeed(1.25);
+        await workflow.AdjustKeyboardSpeedAsync(1);
+
+        CollectionAssert.AreEqual(new[] { 1.30 }, adapter.SpeedWrites.ToArray(),
+            "A later keyboard adjustment should use the new player observation as its baseline.");
+    });
+
+    [TestMethod]
     public void SpeedTargetQueuedDuringWriteIsDrainedBeforeTheQueueBecomesIdle() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -565,6 +586,7 @@ public sealed class EditorPlaybackWorkflowTests
         public List<double> SeekTargets { get; } = [];
         public List<bool> DirectionWrites { get; } = [];
         private bool _failNextDirectionWrite = failNextDirectionWrite;
+        private double? _speed = 1;
 
         public event Action<double>? PositionChanged;
         public event Action<bool>? PauseChanged;
@@ -576,8 +598,14 @@ public sealed class EditorPlaybackWorkflowTests
         public bool IsPaused => true;
         public double PositionSeconds => 0;
         public double DurationSeconds => 0;
-        public double? Speed => 1;
+        public double? Speed => _speed;
         public double? FrameRate => 30;
+
+        public void PublishSpeed(double speed)
+        {
+            _speed = speed;
+            SpeedChanged?.Invoke(speed);
+        }
 
         public Task AttachAsync(string pipe, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SeekAsync(double seconds, CancellationToken cancellationToken)

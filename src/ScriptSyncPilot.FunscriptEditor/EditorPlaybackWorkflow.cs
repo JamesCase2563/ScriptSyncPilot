@@ -719,6 +719,10 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         {
             if (!IsCurrent(session, sessionGeneration) || cancellationToken.IsCancellationRequested)
                 return Task.CompletedTask;
+            if (_pendingKeyboardSpeed is null && !_keyboardSpeedWriteActive
+                && session.Speed is { } observedSpeed && double.IsFinite(observedSpeed)
+                && decimal.Round((decimal)observedSpeed, KeyboardSpeedDecimalPlaces) == target)
+                return Task.CompletedTask;
             _pendingKeyboardSpeed = target;
             _pendingKeyboardSpeedSession = session;
             keyboardGeneration = _keyboardSpeedGeneration;

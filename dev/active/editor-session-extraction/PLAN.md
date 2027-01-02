@@ -81,13 +81,22 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 Use the [concurrency improvement suggestion](concurrency-suggestion-001.md) as the design basis. Keep this milestone focused on playback state ownership, transport ordering, and deterministic race verification; retain the existing editor session and view boundaries.
 
 - [ ] Define and inject a serialized, non-reentrant playback dispatcher. State mutations, adapter observations, and operation completions must enter the dispatcher; it must never block on player I/O. Provide a test dispatcher with the same ordering contract.
+- [ ] Define the nonblocking exchange between the playback dispatcher and the session/UI owner: immutable commands and snapshots cross through ordered messages with operation identities; neither side synchronously invokes or waits on the other. Specify how snapshot delivery, stale-message rejection, and reentrancy are handled.
 - [ ] Move playback workflow state and copied adapter observations onto the dispatcher. Build published playback state and command availability from one owner-held snapshot; do not read live adapter properties from the UI thread.
 - [ ] Define adapter FIFO write admission, coalescing, and cancellation semantics. Writes must reach the player in admission order; superseded work may be coalesced only before it is written. Shutdown must cancel queued work and retire in-flight work for the old player generation.
 - [ ] Scope operation identities by player generation and operation type, so seek, speed, and other completions do not invalidate unrelated work. Define how unsolicited player observations reconcile with pending operations.
 - [ ] Keep attach, process ownership, replacement, detach, and shutdown in a lifecycle coordinator separate from ordinary adapter writes. Preserve owned-process cleanup, external-player survival on detach, and valid failed-attach diagnostics after cleanup.
 - [ ] Keep timeline gestures tied to the document revision that produced them and cancel them before selection/delete commands after replacement. Preserve TimelineControl geometry, hit testing, zoom/pan, follow, hover, and drag preview responsibilities.
-- [ ] Add deterministic tests controlling admission, player write, response, and completion processing. Cover newer/reentrant and relative seeks, frame-step ordering, independent operation completion, replacement during writes, stale errors, failed attach, coalescing, unsolicited observations, ownership, and shutdown. Assert response processing, not only pipe writes.
-- [ ] Run the full solution build and both test projects; update VERIFICATION.md with commands, results, environment, and remaining limits.
+- [ ] Add deterministic tests controlling admission, player write, response, and completion processing without timing sleeps. Cover newer/reentrant and relative seeks, frame-step ordering, independent operation completion, replacement during writes, stale errors, failed attach, coalescing, unsolicited observations, ownership, and shutdown. Assert response processing, not only pipe writes.
+- [ ] Add and run a deterministic timeline replacement/Delete regression test: begin a point drag, replace the document before the view receives its update, then press Delete; verify the stale gesture is canceled and no action in the replacement document is removed.
+- [ ] Update `dev/FunscriptEditor/ARCHITECTURE.md` for the implemented dispatcher and message boundaries. Repeat the relevant manual GUI/mpv checks after the redesign, then run the full solution build and both test projects. Record commands, results, environment, and limits in VERIFICATION.md; M7's pre-redesign verification does not satisfy this task.
+
+#### M8 completion criteria
+
+- [ ] Playback and session/UI dispatchers exchange immutable, ordered messages without synchronous cross-dispatcher calls or waits; neither dispatcher blocks on player I/O.
+- [ ] Deterministic tests without timing sleeps verify playback ordering and the timeline replacement/Delete regression, including that responses are processed and stale actions do not affect replacement state.
+- [ ] Permanent architecture documentation and relevant manual GUI/mpv checks reflect and verify the redesigned implementation; M7's earlier evidence is retained as historical verification only.
+- [ ] Full solution build and both test projects pass, with M8 evidence recorded in VERIFICATION.md.
 
 ### M9 - PR and archive closeout
 

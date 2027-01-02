@@ -1167,12 +1167,18 @@ public sealed class TimelineControl : Control, IEditorSessionView
             e.SuppressKeyPress = true;
             return;
         }
-        if (e.KeyCode == Keys.Delete && _selectedIndex is { } index)
+        if (e.KeyCode == Keys.Delete && _session is not null)
         {
+            // A document replacement can be published by the session before its
+            // queued view update arrives. Refresh first so stale drag state is
+            // canceled before choosing the index to delete.
+            RenderState(_session.State);
+            if (_selectedIndex is not { } index) return;
             FinishDrag();
-            if (_session is not null)
+            RenderState(_session.State);
+            if (_selectedIndex is { } selectedIndex && selectedIndex >= 0 && selectedIndex < DisplayActions.Count)
             {
-                DispatchCommand(new DeleteTimelineActionCommand(index, CurrentDocumentRevision));
+                DispatchCommand(new DeleteTimelineActionCommand(selectedIndex, CurrentDocumentRevision));
                 _selectedIndex = null;
                 NavigationAvailabilityChanged?.Invoke(this, EventArgs.Empty);
                 UpdateMovementReadout();

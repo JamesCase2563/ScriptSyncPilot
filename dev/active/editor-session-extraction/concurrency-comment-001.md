@@ -1,3 +1,5 @@
+**The recurring race findings point to a weakness in the playback workflow’s concurrency model, rather than in the session/view separation as a whole.**
+
 Playback state is shared across the UI thread, worker continuations, and player callbacks. The lifecycle lock protects snapshots and individual mutations, but many operations still validate state, release the lock, then later perform transport work or publish a callback. Each new race exposes another gap between those steps. The generation counters help reject stale results, but they’re doing a lot of coordination work across several independently timed paths.
 
 I’d consider moving playback orchestration to one serialized command lane: commands and player observations enter a queue, and only that lane changes workflow state or admits transport operations. Views still receive immutable snapshots on the UI thread. The player adapter can keep its own ordered I/O queue. That gives us one place to define what “current” means and reduces the need to pair locks, generations, and cancellation checks differently in each method.

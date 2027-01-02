@@ -275,6 +275,30 @@ public sealed class EditorPlaybackWorkflowTests
     });
 
     [TestMethod]
+    public void NewerSeekIsEnqueuedAfterTheSeekThatPublishedItsState() => RunPlaybackWork(async () =>
+    {
+        using var host = new RecordingPlaybackProcessHost();
+        var adapter = new ControlledDirectionPlaybackAdapter(blockDirection: false);
+        using var workflow = new EditorPlaybackWorkflow(() => adapter, host);
+        await workflow.AttachAsync("seek-player");
+
+        Task? newerSeek = null;
+        var startNewerSeek = true;
+        workflow.StateChanged += () =>
+        {
+            if (!startNewerSeek) return;
+            startNewerSeek = false;
+            newerSeek = workflow.SeekAsync(2);
+        };
+
+        await workflow.SeekAsync(1);
+        await newerSeek!;
+
+        CollectionAssert.AreEqual(new[] { 1d, 2d }, adapter.SeekTargets,
+            "A reentrant newer seek must enqueue after the current seek, never before it.");
+    });
+
+    [TestMethod]
     public void ConfirmedPausedStepIncrementsItsPublishedCompletionRevision() => RunPlaybackWork(async () =>
     {
         using var host = new RecordingPlaybackProcessHost();
@@ -538,6 +562,7 @@ public sealed class EditorPlaybackWorkflowTests
         public TaskCompletionSource ReleaseFirstSpeedWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int SpeedWriteCount { get; private set; }
         public List<double> SpeedWrites { get; } = [];
+        public List<double> SeekTargets { get; } = [];
         public List<bool> DirectionWrites { get; } = [];
         private bool _failNextDirectionWrite = failNextDirectionWrite;
 
@@ -555,7 +580,11 @@ public sealed class EditorPlaybackWorkflowTests
         public double? FrameRate => 30;
 
         public Task AttachAsync(string pipe, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SeekAsync(double seconds, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SeekAsync(double seconds, CancellationToken cancellationToken)
+        {
+            SeekTargets.Add(seconds);
+            return Task.CompletedTask;
+        }
         public Task<double> GetPositionAsync(CancellationToken cancellationToken) => Task.FromResult(0d);
         public Task<double?> GetFrameRateAsync(CancellationToken cancellationToken) => Task.FromResult<double?>(30);
         public Task SeekRelativeAsync(double deltaSeconds, CancellationToken cancellationToken) => Task.CompletedTask;

@@ -466,7 +466,8 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
     }
 
     private bool TryBeginSeek(double targetSeconds, out IEditorPlaybackAdapter session,
-        out CancellationToken cancellationToken, out PendingSeek? pending, out long generation)
+        out CancellationToken cancellationToken, out PendingSeek? pending, out long generation,
+        out Task transportWrite)
     {
         lock (_lifecycleSync)
         {
@@ -476,6 +477,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
                 cancellationToken = default;
                 pending = null;
                 generation = _seekGeneration;
+                transportWrite = Task.CompletedTask;
                 return false;
             }
             session = _session;
@@ -484,6 +486,16 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             pending = session.IsPaused ? new PendingSeek(session, targetSeconds, generation) : null;
             _pendingSeek = pending;
             if (pending is not null) _displayPositionSeconds = targetSeconds;
+            try
+            {
+                // Calling the adapter while still holding the admission lock preserves
+                // transport enqueue order with later seeks, steps, and relative seeks.
+                transportWrite = session.SeekAsync(targetSeconds, cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                transportWrite = Task.FromException(ex);
+            }
         }
         if (pending is not null) StateChanged?.Invoke();
         return true;
@@ -531,10 +543,11 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
 
     public async Task SeekAsync(double seconds)
     {
-        if (!TryBeginSeek(seconds, out var session, out var cancellationToken, out var pending, out var generation)) return;
+        if (!TryBeginSeek(seconds, out var session, out var cancellationToken, out var pending, out var generation,
+                out var transportWrite)) return;
         try
         {
-            await session.SeekAsync(seconds, cancellationToken).ConfigureAwait(false);
+            await transportWrite.ConfigureAwait(false);
             if (pending is not null) _ = VerifyPausedSeekAsync(pending, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
@@ -563,6 +576,7 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
         IEditorPlaybackAdapter? session;
         CancellationToken cancellationToken;
         long generation;
+        Task transportWrite;
         lock (_lifecycleSync)
         {
             session = _session;
@@ -570,9 +584,13 @@ internal sealed class EditorPlaybackWorkflow : IDisposable
             cancellationToken = _lifetime.Token;
             generation = ++_seekGeneration;
             _pendingSeek = null;
+            // Admission and adapter enqueue share the same lock so an earlier
+            // relative seek or frame step cannot be sent after a newer operation.
+            transportWrite = frameStep
+                ? session.StepFrameAsync(seconds > 0, cancellationToken)
+                : session.SeekRelativeAsync(seconds, cancellationToken);
         }
-        if (frameStep) await session.StepFrameAsync(seconds > 0, cancellationToken).ConfigureAwait(false);
-        else await session.SeekRelativeAsync(seconds, cancellationToken).ConfigureAwait(false);
+        await transportWrite.ConfigureAwait(false);
         if (session.IsPaused) _ = AlignPausedStepAsync(session, generation, cancellationToken);
     }
 

@@ -1,0 +1,10 @@
+**The recurring issue is an unclear concurrency boundary**, rather than a flaw in extracting an editor session itself. The session publishes state on an owner context, but playback state also changes on worker threads under locks, while asynchronous views retain their own snapshots and gesture state. Each boundary therefore needs its own freshness and ordering checks.
+
+Two current examples illustrate the pattern:
+
+- A [seek is admitted before its transport write](https://github.com/JamesCase2563/ScriptSyncPilot/blob/ef741d710c718fcc29fd7e2bd9ffbc72a8533e61/src/ScriptSyncPilot.FunscriptEditor/EditorPlaybackWorkflow.cs#L532-L537), leaving room for a newer seek to be sent first.
+- The [timeline Delete handler](https://github.com/JamesCase2563/ScriptSyncPilot/blob/ef741d710c718fcc29fd7e2bd9ffbc72a8533e61/src/ScriptSyncPilot.FunscriptEditor/TimelineControl.cs#L1170-L1175) captures an index before finishing a drag, then uses the *current* document revision—even though finishing the drag can render a replacement document.
+
+I’d establish **one serialized owner for playback state transitions and command admission**, with I/O completions posted back carrying operation identities. Define ordering at the transport queue too: rejecting stale *results* cannot undo a stale command already sent. For views, bind each gesture and command to the revision that produced its target, and cancel it on replacement.
+
+Some earlier findings have already been addressed with generation checks and atomic snapshots; those are useful safeguards. The architectural improvement is making the ownership and ordering rules consistent enough that every new path doesn’t need a bespoke race fix. Deterministic tests should control admission, writes, and completion delivery—not just wait for a response to be written.

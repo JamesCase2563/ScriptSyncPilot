@@ -1,6 +1,6 @@
 # FunscriptEditor session extraction
 
-Status: M1-M7 implementation and verification complete; addressing PR review feedback. Updated: 2026-12-30.
+Status: M1-M7 implementation and verification complete; M8 concurrency redesign planned; M9 PR and archive closeout pending. Updated: 2027-01-02.
 
 Issue: [#87](https://github.com/JamesCase2563/ScriptSyncPilot/issues/87). Parent: [FunscriptEditor GUI improvements #58](https://github.com/JamesCase2563/ScriptSyncPilot/issues/58).
 
@@ -71,11 +71,27 @@ M3 behavior choices are recorded in [DESIGN.md](DESIGN.md#m3-decisions-2026-12-2
 - [x] Remove dead event bridges, aliases, duplicate state and test-only compatibility shims after the final caller migrates. Removed TimelineControl's direct document-loading and selection/revision compatibility accessors, routed edits through its bound session, and removed session/workflow aliases that duplicated published document and playback state. Migrated affected view and playback tests to immutable snapshots and explicit session commands. See [M6.4 cleanup verification](VERIFICATION.md#m64-dead-bridge-and-duplicate-state-cleanup---2026-12-28).
 - [x] Update permanent FunscriptEditor architecture to describe implemented owners and remaining view responsibilities. `dev/FunscriptEditor/ARCHITECTURE.md` now documents EditorApplication/EditorSession composition, document/editing/playback ownership, the player adapter boundary, state delivery, and the remaining MainForm pattern-planning and TimelineControl presentation responsibilities. It includes C4 context and component diagrams. Older ownership descriptions for editing, history, pattern application, and playback were updated to match the implementation. See [M6.5 architecture update](VERIFICATION.md#m65-permanent-architecture-update---2026-12-29).
 
-### M7 - Full verification and closeout
+### M7 - Full verification
 
 - [x] Run full solution build and both complete test projects; record commands, results, environment and limitations in VERIFICATION.md. The solution build passed with 0 warnings/errors; Common passed 100/100 and FunscriptEditor passed 607/607 on Windows with .NET SDK 11.0.100. No real-player GUI trial was part of this automated milestone. See [M7.1 full automated verification](VERIFICATION.md#m71-full-build-and-test-verification---2026-12-29).
 - [x] Perform targeted GUI/mpv checks for file workflows, editing/history, pattern behavior, keyboard/timeline interactions, playback transport, external player ownership and shutdown; record unavailable hardware/player checks honestly. The user reports all requested software/player checks and the current-point ring retest passed. The ring fallback also has an automated regression. Physical-device testing is not applicable because FunscriptEditor does not command hardware. See [manual-verification.md](manual-verification.md) and [M7.2 manual GUI/player check status](VERIFICATION.md#m72-manual-gui-and-player-check-status---2026-12-30).
-- [ ] Record PR/outcome and remaining follow-up issues in this plan.
+
+### M8 - Serialize playback concurrency
+
+Use the [concurrency improvement suggestion](concurrency-suggestion-001.md) as the design basis. Keep this milestone focused on playback state ownership, transport ordering, and deterministic race verification; retain the existing editor session and view boundaries.
+
+- [ ] Define and inject a serialized, non-reentrant playback dispatcher. State mutations, adapter observations, and operation completions must enter the dispatcher; it must never block on player I/O. Provide a test dispatcher with the same ordering contract.
+- [ ] Move playback workflow state and copied adapter observations onto the dispatcher. Build published playback state and command availability from one owner-held snapshot; do not read live adapter properties from the UI thread.
+- [ ] Define adapter FIFO write admission, coalescing, and cancellation semantics. Writes must reach the player in admission order; superseded work may be coalesced only before it is written. Shutdown must cancel queued work and retire in-flight work for the old player generation.
+- [ ] Scope operation identities by player generation and operation type, so seek, speed, and other completions do not invalidate unrelated work. Define how unsolicited player observations reconcile with pending operations.
+- [ ] Keep attach, process ownership, replacement, detach, and shutdown in a lifecycle coordinator separate from ordinary adapter writes. Preserve owned-process cleanup, external-player survival on detach, and valid failed-attach diagnostics after cleanup.
+- [ ] Keep timeline gestures tied to the document revision that produced them and cancel them before selection/delete commands after replacement. Preserve TimelineControl geometry, hit testing, zoom/pan, follow, hover, and drag preview responsibilities.
+- [ ] Add deterministic tests controlling admission, player write, response, and completion processing. Cover newer/reentrant and relative seeks, frame-step ordering, independent operation completion, replacement during writes, stale errors, failed attach, coalescing, unsolicited observations, ownership, and shutdown. Assert response processing, not only pipe writes.
+- [ ] Run the full solution build and both test projects; update VERIFICATION.md with commands, results, environment, and remaining limits.
+
+### M9 - PR and archive closeout
+
+- [ ] Record PR #102 outcome and remaining follow-up issues in this plan.
 - [ ] Archive the complete work folder under `dev/archive/YYYY-MM-editor-session-extraction/` and update links following dev/README.md.
 
 ## Verification commands
